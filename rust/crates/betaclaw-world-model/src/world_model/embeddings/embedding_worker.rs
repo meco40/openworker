@@ -673,6 +673,8 @@ pub async fn run_embedding_worker_once(
 
 /// `scopeProvider?: () => WorldModelScope[] | Promise<WorldModelScope[]>` — `:420`.
 pub type ScopeProvider = Arc<dyn Fn() -> BoxFuture<'static, Vec<WorldModelScope>> + Send + Sync>;
+pub type EmbeddingProviderResolver =
+    Arc<dyn Fn() -> Option<Arc<dyn EmbeddingProvider>> + Send + Sync>;
 
 /// `startEmbeddingWorker(deps, intervalMs, scopeProvider)` — `embeddingWorker.ts:417-468`.
 ///
@@ -682,7 +684,7 @@ pub struct EmbeddingWorker {
     executor: Arc<dyn PgExecutor>,
     config: WorldModelConfig,
     env: HashMap<String, String>,
-    provider: Option<Arc<dyn EmbeddingProvider>>,
+    resolve_provider: EmbeddingProviderResolver,
     deps: EmbeddingWorkerDeps,
     scope_provider: Option<ScopeProvider>,
     tick_in_flight: AtomicBool,
@@ -694,7 +696,7 @@ impl EmbeddingWorker {
         executor: Arc<dyn PgExecutor>,
         config: WorldModelConfig,
         env: HashMap<String, String>,
-        provider: Option<Arc<dyn EmbeddingProvider>>,
+        resolve_provider: EmbeddingProviderResolver,
         deps: EmbeddingWorkerDeps,
         scope_provider: Option<ScopeProvider>,
     ) -> Self {
@@ -702,7 +704,7 @@ impl EmbeddingWorker {
             executor,
             config,
             env,
-            provider,
+            resolve_provider,
             deps,
             scope_provider,
             tick_in_flight: AtomicBool::new(false),
@@ -732,13 +734,14 @@ impl EmbeddingWorker {
             );
             return;
         }
+        let provider = (self.resolve_provider)();
         if self.scope_provider.is_some() {
             for scope in scopes {
                 let _ = run_embedding_worker_once(
                     self.executor.as_ref(),
                     &self.config,
                     &self.env,
-                    self.provider.clone(),
+                    provider.clone(),
                     &self.deps,
                     Some(&scope),
                 )
@@ -750,7 +753,7 @@ impl EmbeddingWorker {
             self.executor.as_ref(),
             &self.config,
             &self.env,
-            self.provider.clone(),
+            provider,
             &self.deps,
             None,
         )
@@ -1168,7 +1171,7 @@ mod tests {
             Arc::new(RecordingExecutor::new(vec![])),
             WorldModelConfig::default(),
             HashMap::new(),
-            None,
+            Arc::new(|| None),
             EmbeddingWorkerDeps::default(),
             None,
         );
@@ -1212,7 +1215,7 @@ mod tests {
                 ..Default::default()
             },
             HashMap::new(),
-            None,
+            Arc::new(|| None),
             EmbeddingWorkerDeps::default(),
             Some(list),
         ));
@@ -1256,7 +1259,7 @@ mod tests {
                 ..Default::default()
             },
             HashMap::new(),
-            None,
+            Arc::new(|| None),
             EmbeddingWorkerDeps::default(),
             Some(list),
         ));

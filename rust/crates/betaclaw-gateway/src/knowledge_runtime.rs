@@ -48,6 +48,9 @@ use betaclaw_core::messages_store::{
     Conversation, MessageRepositoryError, MessagesStore, StoredMessage,
 };
 use betaclaw_core::model_hub::env::EnvOverrides;
+use betaclaw_core::model_hub::http::{
+    BoxFuture, HttpError, HttpRequest, HttpResponse, HttpTransport,
+};
 use betaclaw_core::model_hub::openai_compatible::NOOP_ATTACHMENT_STORE;
 use betaclaw_core::model_hub::runtime::{get_model_hub_encryption_key, get_model_hub_service};
 use betaclaw_core::model_hub::service::gateway::NoopObserver;
@@ -65,6 +68,7 @@ use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
 use tracing::warn;
 
 const MODEL_HUB_DB_FALLBACK: &str = "model-hub.db";
+const EXTRACTION_TIMEOUT_MS: u64 = 120_000;
 type KnowledgeTaskFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>;
 type KnowledgeTask = fn(SharedState) -> KnowledgeTaskFuture;
@@ -580,6 +584,15 @@ struct KnowledgeModelHubExtractor {
     env: EnvOverrides,
 }
 
+/// Applies the Knowledge extraction deadline to each provider attempt.
+pub(crate) struct ExtractionTransport<'a>(pub &'a dyn HttpTransport);
+
+impl HttpTransport for ExtractionTransport<'_> {
+    fn send<'a>(&'a self, request: HttpRequest) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+        self.0.send(request.timeout_ms(EXTRACTION_TIMEOUT_MS))
+    }
+}
+
 impl ExtractionModel for KnowledgeModelHubExtractor {
     async fn run_extraction_model(&self, prompt: &str) -> Result<String, ExtractionModelError> {
         let db_path = self
@@ -591,8 +604,9 @@ impl ExtractionModel for KnowledgeModelHubExtractor {
             .map_err(|error| ExtractionModelError(error.to_string()))?;
         let encryption_key = get_model_hub_encryption_key(&self.env)
             .map_err(|error| ExtractionModelError(error.to_string()))?;
+        let transport = ExtractionTransport(&self.transport);
         let dependencies = ServiceDependencies {
-            transport: &self.transport,
+            transport: &transport,
             attachments: &NOOP_ATTACHMENT_STORE,
             observer: &NoopObserver,
             env: &self.env,
@@ -724,6 +738,27 @@ impl WorldModelPort for GatewayWorldModelPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn extraction_passes_a_120_second_deadline_to_the_http_transport() {
+        struct CheckDeadline;
+
+        impl HttpTransport for CheckDeadline {
+            fn send<'a>(
+                &'a self,
+                request: HttpRequest,
+            ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+                assert_eq!(request.timeout_ms, 120_000);
+                Box::pin(async { Err(HttpError::Timeout) })
+            }
+        }
+
+        let transport = ExtractionTransport(&CheckDeadline);
+        let result = transport
+            .send(HttpRequest::get("https://example.invalid").timeout_ms(60_000))
+            .await;
+        assert_eq!(result.unwrap_err(), HttpError::Timeout);
+    }
 
     #[test]
     fn knowledge_worker_requires_layer_and_an_ingestion_target() {

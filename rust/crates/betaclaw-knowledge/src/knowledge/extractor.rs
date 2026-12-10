@@ -473,11 +473,23 @@ struct ParsedPayload {
     raw_entities: Vec<Value>,
 }
 
+/// The JSON value of a model answer. Models wrap the object in a code fence or
+/// add text around it, so a failed strict parse retries on the span from the
+/// first `{` to the last `}`.
+fn parse_json_object(raw: &str) -> Option<Value> {
+    if let Ok(value) = serde_json::from_str(raw.trim()) {
+        return Some(value);
+    }
+    let start = raw.find('{')?;
+    let end = raw.rfind('}')?;
+    serde_json::from_str(raw.get(start..=end)?).ok()
+}
+
 /// `parseModelPayload` (`extractor.ts:277-318`). `None` for anything that is not
 /// a JSON object.
 fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<ParsedPayload> {
     let refs_fallback = pick_fallback_refs(&input.messages);
-    let parsed: Value = serde_json::from_str(raw).ok()?;
+    let parsed = parse_json_object(raw)?;
     let record = parsed.as_object()?;
 
     let facts: Vec<String> = sanitize_knowledge_facts(&to_string_array(record.get("facts")))
@@ -571,12 +583,19 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
         Self { model: Some(model) }
     }
 
-    /// `extract(input)`. Without a model, or when the call or its output fails,
-    /// the fallback result is returned.
-    pub async fn extract(&self, input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult {
-        let base_fallback = build_fallback(input);
+    /// `extract(input)`. Without a model the fallback result is returned.
+    ///
+    /// Deviation from `extractor.ts`: a failed model call or an answer that is not
+    /// the expected JSON is an error, not the fallback. The fallback has no entities
+    /// and no events, and the caller would move the checkpoint past the window, so
+    /// its messages would never reach the knowledge graph. With the error the window
+    /// stays pending and the next pass asks the model again.
+    pub async fn extract(
+        &self,
+        input: &KnowledgeExtractionInput,
+    ) -> Result<KnowledgeExtractionResult, ExtractionModelError> {
         let Some(model) = self.model.as_ref() else {
-            return base_fallback;
+            return Ok(build_fallback(input));
         };
 
         let prompt_input = KnowledgePromptInput {
@@ -587,11 +606,13 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
         };
         let prompt =
             build_knowledge_extraction_prompt(&prompt_input, input.persona_context.as_ref());
-        let Ok(response) = model.run_extraction_model(&prompt).await else {
-            return base_fallback;
-        };
+        let response = model.run_extraction_model(&prompt).await?;
         let Some(parsed) = parse_model_payload(&response, input) else {
-            return base_fallback;
+            // No answer text in the message: it is derived from the user's chat.
+            return Err(ExtractionModelError(format!(
+                "extraction model output is not the expected JSON ({} characters)",
+                response.chars().count()
+            )));
         };
 
         let minimal_messages: Vec<MinimalMessage> = input
@@ -611,14 +632,14 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
         let entities =
             EntityExtractor.normalize_entities(&Value::Array(parsed.raw_entities), &input.messages);
 
-        KnowledgeExtractionResult {
+        Ok(KnowledgeExtractionResult {
             facts: parsed.facts,
             teaser: fit_word_range(&parsed.teaser, 80, 150, "kontext"),
             episode: fit_word_range(&parsed.episode, 400, 800, "detail"),
             meeting_ledger: parsed.meeting_ledger,
             events,
             entities,
-        }
+        })
     }
 }
 
@@ -770,6 +791,14 @@ mod tests {
         assert!(parse_model_payload("not json", &messages).is_none());
     }
 
+    #[test]
+    fn a_fenced_or_prefixed_object_is_read() {
+        let messages = input(vec![]);
+        let fenced = "Here is the result:\n```json\n{\"entities\": [{\"name\": \"Anna\"}]}\n```\n";
+        let parsed = parse_model_payload(fenced, &messages).expect("fenced payload");
+        assert_eq!(parsed.raw_entities.len(), 1);
+    }
+
     #[tokio::test]
     async fn without_a_model_the_fallback_is_returned() {
         let extractor = KnowledgeExtractor::fallback_only();
@@ -779,13 +808,14 @@ mod tests {
                 "user",
                 "Wir haben vereinbart, dass wir uns treffen.",
             )]))
-            .await;
+            .await
+            .expect("fallback");
         assert!(result.events.is_empty());
         assert!(result.entities.is_empty());
     }
 
     #[tokio::test]
-    async fn a_failing_or_invalid_model_falls_back() {
+    async fn a_failing_or_invalid_model_is_an_error() {
         let failing =
             KnowledgeExtractor::with_model(FixedModel(Err(ExtractionModelError("timeout".into()))));
         let garbage = KnowledgeExtractor::with_model(FixedModel(Ok("kein json".into())));
@@ -794,8 +824,17 @@ mod tests {
             "user",
             "Wir haben vereinbart, dass wir uns treffen.",
         )]);
-        assert!(failing.extract(&messages).await.entities.is_empty());
-        assert!(garbage.extract(&messages).await.entities.is_empty());
+        assert_eq!(
+            failing.extract(&messages).await.expect_err("call error"),
+            ExtractionModelError("timeout".into())
+        );
+        // The message carries the length of the answer, never its text.
+        assert_eq!(
+            garbage.extract(&messages).await.expect_err("parse error"),
+            ExtractionModelError(
+                "extraction model output is not the expected JSON (9 characters)".into()
+            )
+        );
     }
 
     #[tokio::test]
@@ -814,7 +853,8 @@ mod tests {
                 "user",
                 "Anna kommt am Freitag zu uns.",
             )]))
-            .await;
+            .await
+            .expect("extraction");
         assert_eq!(result.events.len(), 1);
         // The speaker follows the message role; `gestern` resolves to a date.
         assert_eq!(result.events[0].speaker_role, SpeakerRole::User);
@@ -903,7 +943,10 @@ mod tests {
         .to_string();
         let extractor = KnowledgeExtractor::with_model(FixedModel(Ok(answer)));
 
-        let result = extractor.extract(&input(transcript)).await;
+        let result = extractor
+            .extract(&input(transcript))
+            .await
+            .expect("extraction");
 
         assert_eq!(
             result.facts,

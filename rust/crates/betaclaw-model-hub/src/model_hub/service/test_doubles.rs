@@ -207,7 +207,7 @@ pub struct RecordedRequest {
 #[allow(dead_code)]
 enum Scripted {
     Response(HttpResponse),
-    Failure(String),
+    Failure(HttpError),
     Status(StatusCode),
 }
 
@@ -225,6 +225,14 @@ pub struct StubTransport {
 }
 
 impl StubTransport {
+    pub fn with_first_error(mut self, error: HttpError) -> Self {
+        self.script
+            .get_mut()
+            .expect("lock")
+            .insert(0, Scripted::Failure(error));
+        self
+    }
+
     /// Answers every request with `status` and `body`.
     pub fn json(status: StatusCode, body: &serde_json::Value) -> Self {
         Self {
@@ -320,7 +328,7 @@ impl HttpTransport for StubTransport {
                     body: String::new(),
                     body_bytes: Vec::new(),
                 }),
-                Scripted::Failure(message) => Err(HttpError::Transport(message)),
+                Scripted::Failure(error) => Err(error),
             }
         })
     }

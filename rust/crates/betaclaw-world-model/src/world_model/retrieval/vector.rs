@@ -36,18 +36,13 @@
 //!   into `null`, which the `$7::text[] IS NULL OR …` predicates read as "no
 //!   filter"; `activeMemoryOnly` is `=== true` (`:100`), so everything else
 //!   (including `undefined`) is `false`.
-//! * The nine parameters are bound in the order `embedding, userId, personaId,
-//!   workspaceId, minSimilarity, limit, include, exclude, activeMemoryOnly`
-//!   while the statement uses `$5`, `$6` and `$7`/`$8`/`$9` in a different
-//!   textual order (`:61-101`) — positional binding only, so the order of the
-//!   values is what matters.
+//! * The original nine positional parameters retain their order. The model and
+//!   version follow as `$10` and `$11`.
 //! * `countEmbeddings` reads `result.rows[0]?.count ?? 0` through `Number(…)`
 //!   (`:152`), so a missing row, a `NULL` and a non-numeric text all become the
 //!   JavaScript number the helper produces (`NaN` for the last one).
-//! * `ORDER BY e.embedding <=> $1::vector` (`:89`) is ascending cosine
-//!   *distance* while the projected `similarity` is `1 - distance` (`:65`), so a
-//!   `NULL` embedding drops out of the `>= $5` comparison instead of sorting
-//!   first.
+//! * `similarity` is `1 - distance`. A vector with the wrong dimensions or a
+//!   `NULL` embedding drops out of the minimum similarity comparison.
 //!
 //! The `enabled`/`e2eEnabled` gate of `:46-47` (and `:122-123`, `:142-143`) runs
 //! before the statement; the scope is an explicit parameter because
@@ -55,7 +50,7 @@
 
 use crate::world_model::config::WorldModelConfig;
 use crate::world_model::db::{
-    scoped_query, NormalizedScope, PgError, PgExecutor, PgStatement, PgValue,
+    scoped_query, NormalizedScope, PgError, PgExecutor, PgStatement, PgValue, QueryEmbedding,
 };
 
 use super::{row_number, row_string};
@@ -85,7 +80,7 @@ pub struct VectorTargetFilter<'a> {
     pub active_memory_only: bool,
 }
 
-/// `vectorSearch` — `vector.ts:61-90`, token for token.
+/// Semantic search within the query model's vector space.
 ///
 /// `$1::vector` parses the pgvector text form of the query embedding
 /// ([`pgvector_text`]) and `e.embedding <=> $1::vector` is the cosine distance.
@@ -96,14 +91,17 @@ SELECT
 e.target_type,
 e.target_id,
 e.target_content AS text,
-1 - (e.embedding <=> $1::vector) AS similarity,
+1 - CASE WHEN vector_dims(e.embedding) = vector_dims($1::vector)
+  THEN e.embedding <=> $1::vector END AS similarity,
 e.model,
 e.model_version
 FROM world_model_embeddings e
 WHERE e.user_id = $2
 AND e.persona_id = $3
 AND e.workspace_id = $4
-AND 1 - (e.embedding <=> $1::vector) >= $5
+AND e.model = $10 AND e.model_version = $11
+AND 1 - CASE WHEN vector_dims(e.embedding) = vector_dims($1::vector)
+  THEN e.embedding <=> $1::vector END >= $5
 AND ($7::text[] IS NULL OR e.target_type = ANY($7::text[]))
 AND ($8::text[] IS NULL OR NOT (e.target_type = ANY($8::text[])))
 AND (
@@ -120,7 +118,7 @@ AND m.deleted_at IS NULL
 AND m.lifecycle_status IN ('new', 'confirmed')
 )
 )
-ORDER BY e.embedding <=> $1::vector
+ORDER BY similarity DESC
 LIMIT $6";
 
 /// `Math.max(20, Math.min(100, limit * 5))` — `postgresMemoryClient.ts:276`.
@@ -162,13 +160,12 @@ fn json_number(value: f64) -> serde_json::Value {
         .unwrap_or(Value::Null)
 }
 
-/// The statement of one search: [`SQL_VECTOR_SEARCH`] with the nine positional
-/// parameters in source order (`vector.ts:91-101`).
+/// The statement of one search, including the query model and version.
 ///
 /// Rust-only helper so the memory provider and this module cannot drift apart;
 /// the source builds the array inline at the call site.
 pub fn vector_search_statement(
-    query_embedding: &[f64],
+    query_embedding: &QueryEmbedding,
     scope: &NormalizedScope,
     limit: i64,
     min_similarity: f64,
@@ -197,7 +194,7 @@ pub fn vector_search_statement(
     PgStatement::with_params(
         SQL_VECTOR_SEARCH,
         vec![
-            PgValue::text(pgvector_text(query_embedding)),
+            PgValue::text(pgvector_text(&query_embedding.values)),
             PgValue::text(scope.user_id.as_str()),
             PgValue::text(scope.persona_id.as_str()),
             PgValue::text(scope.workspace_id.as_str()),
@@ -206,6 +203,8 @@ pub fn vector_search_statement(
             PgValue::nullable_text_array(include),
             PgValue::nullable_text_array(exclude),
             PgValue::boolean(filter.active_memory_only),
+            PgValue::text(&query_embedding.model),
+            PgValue::text(&query_embedding.model_version),
         ],
     )
 }
@@ -219,7 +218,7 @@ pub async fn vector_search(
     executor: &dyn PgExecutor,
     config: &WorldModelConfig,
     scope: &NormalizedScope,
-    query_embedding: &[f64],
+    query_embedding: &QueryEmbedding,
     limit: i64,
     min_similarity: f64,
     filter: VectorTargetFilter<'_>,

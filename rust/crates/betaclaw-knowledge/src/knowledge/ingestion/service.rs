@@ -385,8 +385,12 @@ mod tests {
     struct FixedExtractor;
 
     impl KnowledgeExtractorLike for FixedExtractor {
-        async fn extract(&self, _input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult {
-            KnowledgeExtractionResult {
+        async fn extract(
+            &self,
+            _input: &KnowledgeExtractionInput,
+        ) -> Result<KnowledgeExtractionResult, crate::knowledge::extractor::ExtractionModelError>
+        {
+            Ok(KnowledgeExtractionResult {
                 facts: vec!["Ich wohne in Berlin".to_string()],
                 teaser: "Wohnort".to_string(),
                 episode: "Der Nutzer erzaehlt vom Wohnort.".to_string(),
@@ -403,7 +407,7 @@ mod tests {
                 },
                 events: vec![],
                 entities: vec![],
-            }
+            })
         }
     }
 

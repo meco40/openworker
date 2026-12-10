@@ -5,7 +5,7 @@ import {
   Scene,
   PerspectiveCamera,
   WebGLRenderer,
-  Clock,
+  Timer,
   AmbientLight,
   DirectionalLight,
   SRGBColorSpace,
@@ -85,7 +85,7 @@ export function useMasterFaceThreeRuntime({
     scene: Scene;
     camera: PerspectiveCamera;
     renderer: WebGLRenderer;
-    clock: Clock;
+    clock: Timer;
   } | null>(null);
   const runtimeRef = useRef<AvatarRuntime>({
     head: null,
@@ -161,7 +161,7 @@ export function useMasterFaceThreeRuntime({
     container.appendChild(renderer.domElement);
     renderer.domElement.style.touchAction = 'none';
 
-    const clock = new Clock();
+    const clock = new Timer();
 
     const onPointerDown = (event: PointerEvent) => {
       pointerStateRef.current.active = true;
@@ -406,6 +406,8 @@ export function useMasterFaceThreeRuntime({
     const animate = () => {
       frameRef.current = requestAnimationFrame(animate);
 
+      // Timer.getDelta() only reads; update() advances it once per frame.
+      scene.clock.update();
       const dt = Math.min(scene.clock.getDelta(), 0.05);
       timeRef.current += dt;
       const t = timeRef.current;

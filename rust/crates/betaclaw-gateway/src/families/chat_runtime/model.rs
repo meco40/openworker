@@ -92,9 +92,8 @@ impl ModelGateway for ModelHubGateway {
                 .dispatch_with_fallback(&profile_id, &encryption_key, &request, Some(&options))
                 .await
                 .map_err(|error| match error {
-                    // A provider abort or timeout: the dispatcher answers `Generation aborted.`
-                    // as for the TypeScript `AbortError`, not `AI dispatch failed: …`.
-                    ServiceError::Aborted(_) => PortError::Aborted,
+                    // Preserve cancellation and timeout behavior for streamed chat.
+                    ServiceError::Aborted(_) | ServiceError::Timeout(_) => PortError::Aborted,
                     other => failed(other),
                 })
         })
@@ -122,8 +121,9 @@ impl ExtractionModel for SharedModelHub {
             step_id: None,
             node_id: None,
         });
+        let transport = crate::knowledge_runtime::ExtractionTransport(self.0.transport.as_ref());
         let dependencies = ServiceDependencies {
-            transport: self.0.transport.as_ref(),
+            transport: &transport,
             attachments: &NOOP_ATTACHMENT_STORE,
             observer: &NoopObserver,
             env: &self.0.env,

@@ -40,6 +40,13 @@
 //! 3. **A missing `RETURNING` row is an error instead of a `TypeError`.** The
 //!    source reads `res.rows[0]` (`:134`) into `toAssertion`, which would fail on
 //!    a missing row; the port answers [`MISSING_ASSERTION_ROW`].
+//! 4. **Free-text predicates accumulate.** The source closes every active
+//!    assertion of the same subject and predicate (`:104-111`). The extraction
+//!    writes each fact of a persona with the predicate `fact`, so every fact closed
+//!    the one before it and one fact per persona stayed active. For
+//!    [`ACCUMULATING_PREDICATES`] the port closes only an active assertion with the
+//!    same object ([`SQL_SUPERSEDE_SAME_OBJECT`]). Every other predicate keeps the
+//!    source's single-valued behaviour.
 
 use serde_json::Value;
 
@@ -116,6 +123,19 @@ pub fn replay_sql() -> String {
 
 /// `assertionRepository.ts:105-109`.
 pub const SQL_SUPERSEDE: &str = "UPDATE world_model_assertions\nSET known_to = $4, status = 'superseded'\nWHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3\n  AND subject_id = $5 AND predicate = $6 AND known_to IS NULL\nRETURNING id";
+
+/// Predicates whose object is free text. A subject holds many of them at once, so
+/// a new one closes only an identical active one (deviation 4).
+pub const ACCUMULATING_PREDICATES: [&str; 3] = ["fact", "knowledge_fact", "meeting_decision"];
+
+/// [`SQL_SUPERSEDE`] narrowed to the same object, for [`ACCUMULATING_PREDICATES`].
+pub const SQL_SUPERSEDE_SAME_OBJECT: &str = "UPDATE world_model_assertions
+SET known_to = $4, status = 'superseded'
+WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3
+  AND subject_id = $5 AND predicate = $6 AND known_to IS NULL
+  AND object_id IS NOT DISTINCT FROM $7::uuid
+  AND object_value IS NOT DISTINCT FROM $8
+RETURNING id";
 
 /// `assertionRepository.ts:114-118` with `RETURNING ${SELECT_COLUMNS}` expanded.
 pub fn insert_sql() -> String {
@@ -231,20 +251,25 @@ pub async fn insert_assertion<E: From<PgError> + Send + 'static>(
 
     let stamp = now.map(str::to_string).unwrap_or_else(now_iso);
     // Alte aktive Wahrheit schliessen (bitemporal: known_to = now).
+    let mut supersede_params = vec![
+        PgValue::text(input.user_id.as_str()),
+        PgValue::text(input.persona_id.as_str()),
+        PgValue::text(input.workspace_id.as_str()),
+        PgValue::text(stamp.as_str()),
+        PgValue::text(input.subject_id.as_str()),
+        PgValue::text(input.predicate.as_str()),
+    ];
+    let supersede_sql = if ACCUMULATING_PREDICATES.contains(&input.predicate.as_str()) {
+        supersede_params.push(PgValue::nullable_text(input.object_id.clone()));
+        supersede_params.push(PgValue::nullable_text(input.object_value.clone()));
+        SQL_SUPERSEDE_SAME_OBJECT
+    } else {
+        SQL_SUPERSEDE
+    };
     let superseded = ambient_query::<E>(
         executor,
         scope,
-        PgStatement::with_params(
-            SQL_SUPERSEDE,
-            vec![
-                PgValue::text(input.user_id.as_str()),
-                PgValue::text(input.persona_id.as_str()),
-                PgValue::text(input.workspace_id.as_str()),
-                PgValue::text(stamp.as_str()),
-                PgValue::text(input.subject_id.as_str()),
-                PgValue::text(input.predicate.as_str()),
-            ],
-        ),
+        PgStatement::with_params(supersede_sql, supersede_params),
     )
     .await?;
 
@@ -461,6 +486,37 @@ mod tests {
                  `superseded.rows[0]?.id ?? null`"
             ),
             other => panic!("expected the insert, got {other:?}"),
+        }
+    }
+
+    /// A `fact` closes only an active assertion with the same object, so the facts
+    /// of one subject accumulate.
+    #[test]
+    fn a_free_text_predicate_supersedes_only_the_same_object() {
+        let executor = RecordingExecutor::new(vec![
+            Ok(PgQueryResult::from_rows(vec![])),
+            Ok(PgQueryResult::from_rows(vec![assertion_row()])),
+        ]);
+        let mut fact = input();
+        fact.predicate = "fact".to_string();
+        drive_sync(insert_assertion::<PgError>(
+            &executor,
+            Some(&WorldModelScope::new("u1", "p1", Some("w1".to_string()))),
+            &fact,
+            Some(STAMP),
+        ))
+        .expect("bridge")
+        .expect("insert");
+        match &executor.calls()[2] {
+            Recorded::Statement(statement) => {
+                assert_eq!(statement.sql, SQL_SUPERSEDE_SAME_OBJECT);
+                assert_eq!(
+                    statement.params[6..],
+                    [PgValue::Null, PgValue::text("coffee")],
+                    "the object id and the object value narrow the close"
+                );
+            }
+            other => panic!("expected the supersede, got {other:?}"),
         }
     }
 

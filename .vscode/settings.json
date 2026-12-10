@@ -25,5 +25,6 @@
   "vitest.disableWorkspaceWarning": true,
   "search.exclude": {
     "**/demo/**": true
-  }
+  },
+  "python.terminal.useEnvFile": true
 }

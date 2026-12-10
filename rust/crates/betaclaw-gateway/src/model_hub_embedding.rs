@@ -24,7 +24,7 @@ use betaclaw_core::model_hub::service::types::{EmbeddingInput, EmbeddingOperatio
 use betaclaw_core::model_hub::service::ServiceDependencies;
 use betaclaw_core::model_hub::sqlite::SqliteModelHubRepository;
 use betaclaw_core::model_hub::types::{PipelineModelEntry, PipelineStatus};
-use betaclaw_core::world_model::db::{PgError, PgExecutor, QueryEmbedder};
+use betaclaw_core::world_model::db::{PgError, PgExecutor, QueryEmbedder, QueryEmbedding};
 use betaclaw_core::world_model::embeddings::provider::{
     clip_embedding_input, configured_embedding_provider, embedding_max_input_chars,
     generate_embedding_once,
@@ -152,7 +152,10 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 pub(crate) struct ConfiguredQueryEmbedder;
 
 impl QueryEmbedder for ConfiguredQueryEmbedder {
-    fn embed<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<Option<Vec<f64>>, PgError>> {
+    fn embed<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
         Box::pin(async move {
             let env: HashMap<String, String> = std::env::vars().collect();
             let transport: Arc<dyn HttpTransport> =
@@ -162,10 +165,16 @@ impl QueryEmbedder for ConfiguredQueryEmbedder {
             else {
                 return Ok(None);
             };
-            generate_embedding_once(provider, text)
+            let model = provider.model().to_string();
+            let model_version = provider.model_version().to_string();
+            let values = generate_embedding_once(provider, text)
                 .await
-                .map(Some)
-                .map_err(|error| PgError::new(error.message))
+                .map_err(|error| PgError::new(error.message))?;
+            Ok(Some(QueryEmbedding {
+                values,
+                model,
+                model_version,
+            }))
         })
     }
 }

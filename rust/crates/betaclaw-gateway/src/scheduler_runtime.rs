@@ -497,11 +497,15 @@ pub async fn start_scheduler_runtime(
                 let model_hub_fallback = move || {
                     crate::model_hub_embedding::model_hub_embedding_provider(model_hub_http.clone())
                 };
-                let provider = configured_embedding_provider(
-                    &env,
-                    transport.clone(),
-                    Some(&model_hub_fallback),
-                );
+                let embedding_env = env.clone();
+                let embedding_transport = transport.clone();
+                let resolve_provider = Arc::new(move || {
+                    configured_embedding_provider(
+                        &embedding_env,
+                        embedding_transport.clone(),
+                        Some(&model_hub_fallback),
+                    )
+                });
                 let scope_exec = executor.clone();
                 let scope_env = env.clone();
                 let scope_role = world_model_config.runtime_role;
@@ -516,7 +520,7 @@ pub async fn start_scheduler_runtime(
                     executor.clone(),
                     world_model_config.clone(),
                     env.clone(),
-                    provider,
+                    resolve_provider,
                     EmbeddingWorkerDeps::default(),
                     Some(scope_provider),
                 ));

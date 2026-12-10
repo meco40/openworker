@@ -33,6 +33,7 @@ use std::collections::HashSet;
 use crate::model_hub::repository::ModelHubRepository;
 use crate::model_hub::types::{
     GatewayReasoningEffort, GatewayRequest, GatewayResponse, PipelineModelEntry, PipelineStatus,
+    ProviderAccountRecord,
 };
 
 use super::gateway::dispatch_gateway_request;
@@ -132,7 +133,7 @@ pub async fn dispatch_with_fallback(
                         ),
                     );
 
-                    let result = dispatch_gateway_request(
+                    let result = dispatch_pipeline_attempt(
                         &usable_account,
                         encryption_key,
                         &merged,
@@ -194,7 +195,7 @@ pub async fn dispatch_with_fallback(
             map_pipeline_reasoning_effort(entry.reasoning_effort.as_ref(), &entry.provider_id),
         );
 
-        let result = dispatch_gateway_request(
+        let result = dispatch_pipeline_attempt(
             &usable_account,
             encryption_key,
             &merged,
@@ -225,6 +226,28 @@ pub async fn dispatch_with_fallback(
         "",
         format!("All models failed: {}", errors.join(" | ")),
     ))
+}
+
+async fn dispatch_pipeline_attempt(
+    account: &ProviderAccountRecord,
+    encryption_key: &str,
+    request: &GatewayRequest,
+    options: Option<&DispatchWithFallbackOptions>,
+    dependencies: &ServiceDependencies<'_>,
+) -> Result<GatewayResponse, ServiceError> {
+    match dispatch_gateway_request(account, encryption_key, request, options, dependencies).await {
+        // A streamed attempt may already have sent partial output to the caller.
+        Err(ServiceError::Timeout(message))
+            if options.is_none_or(|options| options.on_stream_delta.is_none()) =>
+        {
+            Ok(GatewayResponse::failure(
+                request.model.clone(),
+                account.provider_id.clone(),
+                message,
+            ))
+        }
+        result => result,
+    }
 }
 
 /// `{ ...request, model: entry.modelName, reasoning_effort: effort ?? request.reasoning_effort }`
@@ -271,6 +294,7 @@ mod tests {
 
     use super::*;
     use crate::model_hub::crypto::encrypt_secret_with_iv;
+    use crate::model_hub::http::HttpError;
     use crate::model_hub::service::test_doubles::{
         no_attachments, RecordingObserver, StubRepository, StubTransport,
     };
@@ -478,6 +502,33 @@ mod tests {
             vec![("p1".to_string(), PipelineStatus::RateLimited)],
             "only the 429 marks an entry; 403 is not a rate limit"
         );
+    }
+
+    #[tokio::test]
+    async fn a_provider_timeout_tries_the_next_model() {
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("p1", "gpt-4.1", 1, PipelineStatus::Active),
+                entry("p2", "gpt-4.1-mini", 2, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai")]);
+        let override_options = DispatchWithFallbackOptions::with_model_override("gpt-4.1");
+        for options in [None, Some(&override_options)] {
+            let transport = StubTransport::json(
+                StatusCode::OK,
+                &serde_json::json!({ "choices": [{ "message": { "content": "fallback" } }] }),
+            )
+            .with_first_error(HttpError::Timeout);
+            let deps = ServiceDependencies::for_test(&transport, no_attachments());
+
+            let response =
+                dispatch_with_fallback(&repository, "p1", KEY, &request(), options, &deps)
+                    .await
+                    .expect("a provider timeout allows fallback");
+            assert!(response.ok, "{response:?}");
+            assert_eq!(response.model, "gpt-4.1-mini");
+            assert_eq!(transport.request_count(), 2);
+        }
     }
 
     /// A successful entry ends the chain immediately, so the second entry is

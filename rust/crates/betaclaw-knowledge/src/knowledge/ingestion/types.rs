@@ -25,7 +25,7 @@ use std::future::Future;
 
 use serde_json::{Map, Value};
 
-use crate::knowledge::extractor::{ExtractionModel, KnowledgeExtractor};
+use crate::knowledge::extractor::{ExtractionModel, ExtractionModelError, KnowledgeExtractor};
 use crate::knowledge::ingestion_cursor::{
     IngestionCheckpointStore, IngestionCursorError, IngestionMessageSource,
     KnowledgeIngestionCursor,
@@ -70,15 +70,19 @@ where
 
 /// `KnowledgeExtractorLike` (`types.ts:16-18`).
 pub trait KnowledgeExtractorLike {
-    /// `extract(input)`. Never fails: the extractor falls back to a result.
+    /// `extract(input)`. An error leaves the window pending (see
+    /// [`KnowledgeExtractor::extract`]).
     fn extract(
         &self,
         input: &KnowledgeExtractionInput,
-    ) -> impl Future<Output = KnowledgeExtractionResult> + Send;
+    ) -> impl Future<Output = Result<KnowledgeExtractionResult, ExtractionModelError>> + Send;
 }
 
 impl<M: ExtractionModel + Sync> KnowledgeExtractorLike for KnowledgeExtractor<M> {
-    async fn extract(&self, input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult {
+    async fn extract(
+        &self,
+        input: &KnowledgeExtractionInput,
+    ) -> Result<KnowledgeExtractionResult, ExtractionModelError> {
         KnowledgeExtractor::extract(self, input).await
     }
 }

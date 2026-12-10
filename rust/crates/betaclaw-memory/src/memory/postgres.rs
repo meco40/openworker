@@ -204,6 +204,7 @@ const MEMORY_NOT_FOUND_PREFIX: &str = "Memory node not found: ";
 
 // ─── The PostgreSQL seam (moved to the World Model slice in S6) ─────────────
 
+use crate::world_model::db::QueryEmbedding;
 /// The seam types now live in `world_model/db.rs`.
 ///
 /// Until S6 this file declared them, because the memory provider was the first
@@ -222,6 +223,10 @@ pub use crate::world_model::db::{
     PgSession, PgStatement, PgValue, QueryEmbedder, UnconfiguredPgExecutor, SQL_BEGIN, SQL_COMMIT,
     SQL_ROLLBACK, SQL_SET_SCOPE, SYNC_BRIDGE_MESSAGE, UNCONFIGURED_EXECUTOR_MESSAGE,
 };
+use crate::world_model::retrieval::vector::vector_search_statement;
+pub use crate::world_model::retrieval::vector::VectorTargetFilter;
+#[cfg(test)]
+use crate::world_model::retrieval::vector::{pgvector_text, SQL_VECTOR_SEARCH};
 
 /// The `(db) => …` callback of the memory provider: the same shape as
 /// [`crate::world_model::db::ScopedBody`], with this provider's error type.
@@ -258,18 +263,6 @@ pub struct VectorHit {
     pub similarity: f64,
     pub model: String,
     pub model_version: String,
-}
-
-/// `targetFilter` of `vectorSearch` — `retrieval/vector.ts:40-44`.
-///
-/// The three knobs travel as the `$7`, `$8` and `$9` parameters of the
-/// statement; `None` and an empty slice both become `null`, like
-/// `include?.length ? [...] : null`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct VectorTargetFilter<'a> {
-    pub include: Option<&'a [&'a str]>,
-    pub exclude: Option<&'a [&'a str]>,
-    pub active_memory_only: bool,
 }
 
 // ─── SQL ────────────────────────────────────────────────────────────────────
@@ -329,44 +322,6 @@ const SQL_INSERT_HISTORY_CREATE: &str = "\
 INSERT INTO world_model_memory_item_history
 (memory_id, user_id, persona_id, workspace_id, action, version, content, metadata)
 VALUES ($1,$2,$3,$4,'create',$5,$6,$7::jsonb)";
-
-/// `vectorSearch` — `world-model/retrieval/vector.ts:61-90`.
-///
-/// `$1::vector` parses the pgvector text form of the query embedding and
-/// `e.embedding <=> $1::vector` is the cosine distance; a row whose `embedding`
-/// is `NULL` yields a `NULL` distance, so the comparison drops it — the same rule
-/// a `NULL` embedding has in TypeScript.
-const SQL_VECTOR_SEARCH: &str = "\
-SELECT
-e.target_type,
-e.target_id,
-e.target_content AS text,
-1 - (e.embedding <=> $1::vector) AS similarity,
-e.model,
-e.model_version
-FROM world_model_embeddings e
-WHERE e.user_id = $2
-AND e.persona_id = $3
-AND e.workspace_id = $4
-AND 1 - (e.embedding <=> $1::vector) >= $5
-AND ($7::text[] IS NULL OR e.target_type = ANY($7::text[]))
-AND ($8::text[] IS NULL OR NOT (e.target_type = ANY($8::text[])))
-AND (
-$9::boolean = false
-OR e.target_type <> 'memory'
-OR EXISTS (
-SELECT 1
-FROM world_model_memory_items m
-WHERE m.id::text = e.target_id
-AND m.user_id = e.user_id
-AND m.persona_id = e.persona_id
-AND m.workspace_id = e.workspace_id
-AND m.deleted_at IS NULL
-AND m.lifecycle_status IN ('new', 'confirmed')
-)
-)
-ORDER BY e.embedding <=> $1::vector
-LIMIT $6";
 
 /// The row lookup of the semantic branch — `postgresMemoryClient.ts:284-292`.
 const SQL_SEARCH_BY_IDS: &str = "\
@@ -832,25 +787,6 @@ fn counted(row: Option<&PgRow>) -> i64 {
     }
 }
 
-/// `JSON.stringify(queryEmbedding)` — `retrieval/vector.ts:52`.
-///
-/// The pgvector text form is the JSON array of the coordinates, parsed by the
-/// `$1::vector` cast of the statement. The coordinates go through
-/// [`js_json_number`], so a non-finite one is written as `null` (what
-/// `JSON.stringify` does) and an integral one without the `.0` that
-/// `serde_json` would add. The dimension is not validated here either — the cast
-/// is the only place that checks it against the column type, and a `NULL`
-/// `embedding` column makes the distance `NULL`, which the `>= $5` comparison
-/// then drops (the same rule for a `NULL` embedding in TypeScript).
-///
-/// Known formatting difference: JavaScript writes magnitudes from `1e21` on as
-/// `1e+21`, `ryu` writes `1e21`. The cast parses both identically, and no
-/// embedding model of this project emits such a coordinate.
-fn pgvector_text(values: &[f64]) -> String {
-    let encoded: Vec<Value> = values.iter().map(|value| js_json_number(*value)).collect();
-    Value::Array(encoded).to_string()
-}
-
 /// `{ ...metadata(row.metadata), lifecycleStatus: 'deleted', version: nextVersion }`
 /// followed by `JSON.stringify` — `:525-529` and `:588-592`.
 fn deleted_metadata(row: &PgRow, next_version: i64) -> String {
@@ -1117,51 +1053,18 @@ impl PostgresMemoryClient {
     /// `vectorSearch(queryEmbedding, userId, personaId, workspaceId, limit,
     /// minSimilarity, targetFilter)` — `world-model/retrieval/vector.ts:33-116`.
     ///
-    /// The statement and its nine parameters are verbatim; the caller of S6 owns
-    /// the public `retrieval::vector` module this copy will move into.
     async fn vector_search(
         &self,
-        query_embedding: &[f64],
+        query_embedding: &QueryEmbedding,
         scope: &NormalizedScope,
         limit: i64,
         min_similarity: f64,
         filter: VectorTargetFilter<'_>,
     ) -> Result<Vec<VectorHit>, MemoryError> {
-        let include = filter
-            .include
-            .filter(|values| !values.is_empty())
-            .map(|values| {
-                values
-                    .iter()
-                    .map(|value| (*value).to_string())
-                    .collect::<Vec<String>>()
-            });
-        let exclude = filter
-            .exclude
-            .filter(|values| !values.is_empty())
-            .map(|values| {
-                values
-                    .iter()
-                    .map(|value| (*value).to_string())
-                    .collect::<Vec<String>>()
-            });
-
-        let params = vec![
-            // `JSON.stringify(queryEmbedding)` — `vector.ts:52`.
-            PgValue::text(pgvector_text(query_embedding)),
-            PgValue::text(scope.user_id.as_str()),
-            PgValue::text(scope.persona_id.as_str()),
-            PgValue::text(scope.workspace_id.as_str()),
-            PgValue::float(min_similarity),
-            PgValue::int(limit),
-            PgValue::nullable_text_array(include),
-            PgValue::nullable_text_array(exclude),
-            PgValue::boolean(filter.active_memory_only),
-        ];
         let result = scoped_query(
             self.executor.as_ref(),
             scope,
-            PgStatement::with_params(SQL_VECTOR_SEARCH, params),
+            vector_search_statement(query_embedding, scope, limit, min_similarity, filter),
         )
         .await?;
 
@@ -1979,7 +1882,10 @@ mod tests {
     }
 
     impl QueryEmbedder for RecordingEmbedder {
-        fn embed<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<Option<Vec<f64>>, PgError>> {
+        fn embed<'a>(
+            &'a self,
+            text: &'a str,
+        ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
             self.seen
                 .lock()
                 .expect("embedder log")
@@ -1987,7 +1893,11 @@ mod tests {
             let result = if self.fails {
                 Err(PgError::new("embedding unavailable"))
             } else {
-                Ok(self.embedding.clone())
+                Ok(self.embedding.clone().map(|values| QueryEmbedding {
+                    values,
+                    model: "test-model".to_string(),
+                    model_version: "test-version".to_string(),
+                }))
             };
             Box::pin(async move { result })
         }
@@ -2517,6 +2427,8 @@ plainto_tsquery('simple', $4)) ORDER BY updated_at DESC LIMIT $5";
                 PgValue::TextArray(vec!["memory".to_string()]),
                 PgValue::Null,
                 PgValue::Bool(true),
+                text("test-model"),
+                text("test-version"),
             ]
         );
         assert_eq!(

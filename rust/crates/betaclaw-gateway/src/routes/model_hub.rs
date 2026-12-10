@@ -527,18 +527,30 @@ async fn test_all_accounts(
         {
             return server_error(&error.to_string());
         }
-        results.push(json!({
+        let mut result = json!({
             "accountId": account.id,
             "providerId": account.provider_id,
             "label": account.label,
             "ok": connectivity.ok,
             "message": connectivity.message,
-        }));
+        });
+        if let Some(rate_limits) = connectivity.rate_limits {
+            result["rateLimits"] = json!(rate_limits);
+        }
+        results.push(result);
     }
 
+    let total = results.len();
+    let success_count = results.iter().filter(|result| result["ok"] == true).count();
     (
         StatusCode::OK,
-        Json(json!({ "ok": true, "results": results })),
+        Json(json!({
+            "ok": true,
+            "total": total,
+            "successCount": success_count,
+            "failureCount": total - success_count,
+            "results": results,
+        })),
     )
         .into_response()
 }

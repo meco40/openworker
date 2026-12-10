@@ -372,6 +372,7 @@ fn record_prompt_dispatch(
 #[cfg(test)]
 mod tests {
     use crate::model_hub::http::HttpTransport;
+    use crate::model_hub::service::ServiceError;
     use std::sync::Mutex;
 
     use http::{HeaderMap, StatusCode};
@@ -650,12 +651,9 @@ mod tests {
         );
     }
 
-    /// A provider call that is aborted or times out in flight is not a transport
-    /// failure: `fetchWithTimeout` rethrows the `AbortError` and it escapes
-    /// `dispatchGatewayRequest` (`Models/shared/http.ts:45-47`). The chat path then
-    /// answers `Generation aborted.` (`aiDispatcher.ts:41-46`).
+    /// The single-provider dispatch preserves cancellation and timeout separately.
     #[tokio::test]
-    async fn a_provider_abort_escapes_as_an_aborted_error() {
+    async fn a_provider_interrupt_keeps_its_error_kind() {
         struct Aborting(HttpError);
         impl HttpTransport for Aborting {
             fn send<'a>(
@@ -680,7 +678,11 @@ mod tests {
 
             assert_eq!(error.to_string(), aborted.to_string());
             assert!(
-                matches!(error, crate::model_hub::service::ServiceError::Aborted(_)),
+                matches!(
+                    (&aborted, &error),
+                    (HttpError::Aborted, ServiceError::Aborted(_))
+                        | (HttpError::Timeout, ServiceError::Timeout(_))
+                ),
                 "{error:?}"
             );
         }

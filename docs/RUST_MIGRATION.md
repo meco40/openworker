@@ -229,6 +229,29 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+### PostgreSQL-Abnahme der Assertion-Migration 020
+
+- PostgreSQL 17 mit pgvector, Migrationen 001 bis 020 in einer leeren Datenbank.
+- Migration 020 entfernt den alten UNIQUE-Constraint. Ein Fakt mit identischem
+  Inhalt kann wieder aktiv werden, nachdem seine Vorgängerversion abgelöst wurde.
+- Eine zweite identische aktive Assertion scheitert weiterhin an
+  `idx_wm_assertions_active_identity`.
+
+### Model Hub: Kontoproben und Timeouts
+
+- `POST /api/model-hub/accounts/test-all` liefert wieder `total`, `successCount`,
+  `failureCount` und vorhandene `rateLimits` pro Konto. Kontoproben prüfen die
+  Erreichbarkeit von Provider-Endpunkten.
+- Wenn ein Provider-Aufruf in einer Pipeline ohne Streaming sein Zeitlimit erreicht,
+  versucht der Model Hub das nächste aktive Modell. Das gilt auch für die
+  Knowledge-Extraktion. Ein Regressionstest deckt die Prioritätsreihenfolge und
+  den expliziten Modell-Override ab.
+- Die Knowledge-Extraktion wartet bis zu 120 Sekunden pro Modellversuch. Das
+  Limit gilt für den Hintergrundlauf und die Extraktion vor dem Chat-Recall.
+- Die World-Model- und Memory-Suche verwenden Modell, Version und Dimension
+  des Anfragevektors. Der Embedding-Worker lädt das aktive Profil pro Durchlauf,
+  damit ein Modellwechsel im Model Hub im laufenden Betrieb greift.
+
 ### 2026-11-01 — TS-Backend entfernt: Abschluss Phase 2, 5 und 6
 
 Abschluss von `docs/TS_BACKEND_REMOVAL_PLAN.md`. Die Einträge darunter beschreiben die

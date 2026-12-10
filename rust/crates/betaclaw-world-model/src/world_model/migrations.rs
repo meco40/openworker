@@ -2,7 +2,7 @@
 //!
 //! `docs/RUST_MIGRATION.md:71-73` fixes two properties that this module keeps:
 //!
-//! * the 19 `.sql` files live in `rust/crates/betaclaw-world-model/migrations` and
+//! * the 20 `.sql` files live in `rust/crates/betaclaw-world-model/migrations` and
 //!   are applied by Rust with the same advisory-lock procedure, so there is no
 //!   second copy that could drift. They were moved there from
 //!   `src/server/world-model/migrations` in Phase 1 of
@@ -527,9 +527,9 @@ mod tests {
         );
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
         let files = migration_files(&fixtures).expect("the moved migrations");
-        assert_eq!(files.len(), 19, "all 19 migration files moved");
+        assert_eq!(files.len(), 20, "all 20 migration files");
         assert_eq!(files[0].0, "001_world_model");
-        assert_eq!(files[18].0, "019_worker_runtime_grants");
+        assert_eq!(files[19].0, "020_drop_truncated_assertion_constraint");
     }
 
     #[test]

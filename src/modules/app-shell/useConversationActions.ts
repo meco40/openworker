@@ -43,7 +43,11 @@ export function useConversationActions({
       });
       const data = await response.json();
       if (data.ok && data.conversation) {
-        setConversations((previous) => [data.conversation, ...previous]);
+        // The gateway's `inbox.updated` event can add the conversation before this response.
+        setConversations((previous) => [
+          data.conversation,
+          ...removeConversationById(previous, data.conversation.id),
+        ]);
         setActiveConversationId(data.conversation.id);
         setMessages([]);
         addEventLog('SYS', 'Neue Conversation erstellt.');

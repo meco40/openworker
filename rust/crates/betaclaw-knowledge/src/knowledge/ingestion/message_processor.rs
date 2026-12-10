@@ -24,7 +24,9 @@
 use serde_json::{json, Value};
 use tracing::{error, warn};
 
-use crate::knowledge::extractor::{KnowledgeExtractionInput, KnowledgeExtractionResult};
+use crate::knowledge::extractor::{
+    ExtractionModelError, KnowledgeExtractionInput, KnowledgeExtractionResult,
+};
 use crate::knowledge::ingestion::constants::GERMAN_SELF_REFERENCES;
 use crate::knowledge::ingestion::emotion_tracker::detect_dominant_emotion;
 use crate::knowledge::ingestion::entity_extractor::{
@@ -82,6 +84,8 @@ pub enum ProcessWindowError {
     /// The SQLite projection failed and the World Model is off, so there is no
     /// retry path (`messageProcessor.ts:357`).
     Knowledge(KnowledgeError),
+    /// The extraction model failed or its answer was unusable. Nothing was written.
+    Extraction(ExtractionModelError),
 }
 
 impl std::fmt::Display for ProcessWindowError {
@@ -90,6 +94,7 @@ impl std::fmt::Display for ProcessWindowError {
             ProcessWindowError::WorldModel(error) => write!(f, "{error}"),
             ProcessWindowError::Messages(error) => write!(f, "{error}"),
             ProcessWindowError::Knowledge(error) => write!(f, "{error}"),
+            ProcessWindowError::Extraction(error) => write!(f, "{}", error.0),
         }
     }
 }
@@ -378,7 +383,8 @@ where
             messages: window.messages.clone(),
             persona_context: Some(persona_context),
         })
-        .await;
+        .await
+        .map_err(ProcessWindowError::Extraction)?;
 
     normalize_extraction_self_references(&mut extraction, &persona_name, &window.persona_id);
     validate_event_speaker_roles(&mut extraction.events, &extraction.entities, &persona_name);
@@ -741,8 +747,11 @@ mod tests {
     struct FixedExtractor(KnowledgeExtractionResult);
 
     impl KnowledgeExtractorLike for FixedExtractor {
-        async fn extract(&self, _input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult {
-            self.0.clone()
+        async fn extract(
+            &self,
+            _input: &KnowledgeExtractionInput,
+        ) -> Result<KnowledgeExtractionResult, ExtractionModelError> {
+            Ok(self.0.clone())
         }
     }
 
@@ -843,6 +852,52 @@ mod tests {
         assert!(marker.marks.lock().expect("lock").is_empty());
         assert!(world_model.enqueued.lock().expect("lock").is_empty());
     }
+
+    /// Fails every extraction.
+    struct FailingExtractor;
+
+    impl KnowledgeExtractorLike for FailingExtractor {
+        async fn extract(
+            &self,
+            _input: &KnowledgeExtractionInput,
+        ) -> Result<KnowledgeExtractionResult, ExtractionModelError> {
+            Err(ExtractionModelError("timeout".to_string()))
+        }
+    }
+
+    /// A failed extraction is an error of the window, so the caller leaves the
+    /// checkpoint where it is. Nothing is projected, marked or stored.
+    #[tokio::test]
+    async fn a_failed_extraction_is_an_error_and_writes_nothing() {
+        let world_model = FakeWorldModel {
+            canonical: true,
+            ..Default::default()
+        };
+        let marker = RecordingMarker::default();
+        let repo = SqliteKnowledgeRepository::open(":memory:").expect("open in-memory store");
+        let window = window(vec![message(5, "user", "Hallo"), message(6, "agent", "Hi")]);
+
+        let error = process_window(ProcessWindowContext {
+            window: &window,
+            extractor: &FailingExtractor,
+            repo: &repo,
+            memory: Some(&FakeMemory),
+            world_model: &world_model,
+            resolve_persona_name: None,
+            marker: Some(&marker),
+        })
+        .await
+        .expect_err("the window fails");
+
+        assert!(
+            matches!(error, ProcessWindowError::Extraction(_)),
+            "{error}"
+        );
+        assert_eq!(error.to_string(), "timeout");
+        assert!(marker.marks.lock().expect("lock").is_empty());
+        assert!(world_model.enqueued.lock().expect("lock").is_empty());
+    }
+
     /// Without canonical projection the window keeps the legacy path: nothing is
     /// projected and nothing is queued for a retry.
     #[tokio::test]

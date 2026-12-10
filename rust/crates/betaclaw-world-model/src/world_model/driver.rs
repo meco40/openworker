@@ -273,6 +273,39 @@ impl<'q> sqlx_core::encode::Encode<'q, sqlx_postgres::Postgres> for PgEnumParam<
 /// literals of the ported repositories plus the `WHERE`/`SET` fragments that the
 /// helpers build from column-name literals — and every value travels through a
 /// bind parameter. No caller passes user input as SQL.
+/// A text parameter that does not parse as its PostgreSQL type. The bare chrono
+/// message ("premature end of input") names neither the parameter nor the value.
+fn invalid_parameter(
+    index: usize,
+    type_name: &str,
+    value: &str,
+    error: &dyn std::fmt::Display,
+) -> PgError {
+    PgError::new(format!(
+        "parameter ${} is not a valid {type_name}: {value:?} ({error})",
+        index + 1
+    ))
+}
+
+/// A `TIMESTAMPTZ` text parameter. node-postgres sent the text and PostgreSQL parsed
+/// it, so a timestamp without an offset and a bare date were accepted. Extracted
+/// event dates arrive as `2026-11-10`. Both are read as UTC here.
+fn parse_timestamptz(value: &str) -> Result<chrono::DateTime<chrono::Utc>, chrono::ParseError> {
+    let value = value.trim();
+    let strict = match chrono::DateTime::parse_from_rfc3339(value) {
+        Ok(instant) => return Ok(instant.with_timezone(&chrono::Utc)),
+        Err(error) => error,
+    };
+    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"] {
+        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(value, format) {
+            return Ok(naive.and_utc());
+        }
+    }
+    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .map(|date| date.and_time(chrono::NaiveTime::MIN).and_utc())
+        .map_err(|_| strict)
+}
+
 async fn run_statement(
     connection: &mut sqlx_postgres::PgConnection,
     statement: PgStatement,
@@ -324,17 +357,16 @@ async fn run_statement(
                 uuid::Uuid::parse_str(value).map_err(|error| PgError::new(error.to_string()))?,
             ),
             (PgValue::Text(value), "TIMESTAMPTZ") => query.bind(
-                chrono::DateTime::parse_from_rfc3339(value)
-                    .map_err(|error| PgError::new(error.to_string()))?
-                    .with_timezone(&chrono::Utc),
+                parse_timestamptz(value)
+                    .map_err(|error| invalid_parameter(index, "TIMESTAMPTZ", value, &error))?,
             ),
             (PgValue::Text(value), "TIMESTAMP") => query.bind(
                 chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
-                    .map_err(|error| PgError::new(error.to_string()))?,
+                    .map_err(|error| invalid_parameter(index, "TIMESTAMP", value, &error))?,
             ),
             (PgValue::Text(value), "DATE") => query.bind(
                 chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                    .map_err(|error| PgError::new(error.to_string()))?,
+                    .map_err(|error| invalid_parameter(index, "DATE", value, &error))?,
             ),
             (PgValue::Text(value), "JSON" | "JSONB") => query.bind(
                 serde_json::from_str::<Value>(value)
@@ -586,4 +618,27 @@ fn decode_column(
             "column {index} of type {type_name} could not be decoded: {error}"
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_timestamptz;
+
+    #[test]
+    fn timestamptz_text_accepts_what_postgresql_accepted() {
+        let utc = |text: &str| parse_timestamptz(text).expect(text).to_rfc3339();
+        assert_eq!(
+            utc("2026-11-10T05:12:43.047Z"),
+            "2026-11-10T05:12:43.047+00:00"
+        );
+        assert_eq!(
+            utc("2026-11-10T07:00:00+02:00"),
+            "2026-11-10T05:00:00+00:00"
+        );
+        assert_eq!(utc("2026-11-10T05:12:43"), "2026-11-10T05:12:43+00:00");
+        assert_eq!(utc("2026-11-10 05:12:43"), "2026-11-10T05:12:43+00:00");
+        assert_eq!(utc("2026-11-10"), "2026-11-10T00:00:00+00:00");
+        assert!(parse_timestamptz("").is_err());
+        assert!(parse_timestamptz("morgen").is_err());
+    }
 }

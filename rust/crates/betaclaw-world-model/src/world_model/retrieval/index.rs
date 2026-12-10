@@ -756,7 +756,9 @@ mod tests {
     use super::super::test_config;
     use super::*;
     use crate::world_model::db::testing::{Recorded, RecordingExecutor};
-    use crate::world_model::db::{drive_sync, PgQueryResult, PgStatement, PgValue, SQL_BEGIN};
+    use crate::world_model::db::{
+        drive_sync, PgQueryResult, PgStatement, PgValue, QueryEmbedding, SQL_BEGIN,
+    };
     use crate::world_model::types::Modality;
     use serde_json::json;
     use std::sync::Mutex;
@@ -799,7 +801,10 @@ mod tests {
     }
 
     impl QueryEmbedder for FixedEmbedder {
-        fn embed<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<Option<Vec<f64>>, PgError>> {
+        fn embed<'a>(
+            &'a self,
+            text: &'a str,
+        ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
             self.calls
                 .lock()
                 .expect("calls mutex")
@@ -810,7 +815,11 @@ mod tests {
                 if let Some(message) = failure {
                     return Err(PgError::new(message));
                 }
-                Ok(embedding)
+                Ok(embedding.map(|values| QueryEmbedding {
+                    values,
+                    model: "test-model".to_string(),
+                    model_version: "test-version".to_string(),
+                }))
             })
         }
     }
@@ -1215,6 +1224,9 @@ mod tests {
         assert_eq!(statements.len(), 7, "six lanes plus pgvector");
         let vector = &statements[6];
         assert!(vector.sql.contains("embedding <=> $1::vector"));
+        assert!(vector
+            .sql
+            .contains("e.model = $10 AND e.model_version = $11"));
         assert_eq!(
             vector.params,
             vec![
@@ -1227,6 +1239,8 @@ mod tests {
                 PgValue::Null,
                 PgValue::text_array(vec!["memory".to_string()]),
                 PgValue::boolean(false),
+                PgValue::text("test-model"),
+                PgValue::text("test-version"),
             ]
         );
     }

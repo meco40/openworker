@@ -110,12 +110,12 @@ pub enum ServiceError {
     /// The provider call failed at the transport layer.
     #[error("{0}")]
     Transport(String),
-    /// The caller's abort signal fired, or the request timed out, while the provider
-    /// call was in flight. `fetchWithTimeout` (`Models/shared/http.ts:45-47`) rethrows
-    /// the `AbortError` and it escapes the dispatch, so the caller reports
-    /// `Generation aborted.` instead of a provider failure (`aiDispatcher.ts:41-46`).
+    /// The caller cancelled an in-flight provider call.
     #[error("{0}")]
     Aborted(String),
+    /// The provider call exceeded its HTTP deadline.
+    #[error("{0}")]
+    Timeout(String),
 }
 
 impl From<crate::model_hub::crypto::CryptoError> for ServiceError {
@@ -127,8 +127,8 @@ impl From<crate::model_hub::crypto::CryptoError> for ServiceError {
 impl From<HttpError> for ServiceError {
     fn from(error: HttpError) -> Self {
         match error {
-            // Both are `AbortError` in Node, and both escape the dispatch in TypeScript.
-            HttpError::Aborted | HttpError::Timeout => ServiceError::Aborted(error.to_string()),
+            HttpError::Aborted => Self::Aborted(error.to_string()),
+            HttpError::Timeout => Self::Timeout(error.to_string()),
             other => ServiceError::Transport(other.to_string()),
         }
     }

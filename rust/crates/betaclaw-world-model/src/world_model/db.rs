@@ -282,6 +282,14 @@ impl PgExecutor for UnconfiguredPgExecutor {
     }
 }
 
+/// A query vector and the model that defines its vector space.
+#[derive(Debug, Clone)]
+pub struct QueryEmbedding {
+    pub values: Vec<f64>,
+    pub model: String,
+    pub model_version: String,
+}
+
 /// The embedding step of a semantic search branch —
 /// `getConfiguredEmbeddingProvider()` plus `generateEmbeddingOnce`
 /// (`embeddings/provider.ts:17-34`, `:92-95`).
@@ -290,7 +298,8 @@ impl PgExecutor for UnconfiguredPgExecutor {
 /// configured" (the `if (provider && …)` guard) and `Err` is the throw the
 /// surrounding `catch` logs before the lexical fallback.
 pub trait QueryEmbedder: Send + Sync {
-    fn embed<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<Option<Vec<f64>>, PgError>>;
+    fn embed<'a>(&'a self, text: &'a str)
+        -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>>;
 }
 
 /// The embedder of an installation without a configured provider: every query
@@ -299,7 +308,10 @@ pub trait QueryEmbedder: Send + Sync {
 pub struct NoQueryEmbedder;
 
 impl QueryEmbedder for NoQueryEmbedder {
-    fn embed<'a>(&'a self, _text: &'a str) -> BoxFuture<'a, Result<Option<Vec<f64>>, PgError>> {
+    fn embed<'a>(
+        &'a self,
+        _text: &'a str,
+    ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -716,7 +728,7 @@ mod tests {
         let value = drive_sync(NoQueryEmbedder.embed("hello"))
             .expect("bridge")
             .expect("no provider");
-        assert_eq!(value, None);
+        assert!(value.is_none());
     }
 
     #[test]
