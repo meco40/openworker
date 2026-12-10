@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Änderungen im Mission-Control-Bereich.
 - Scope: "src/modules/master/**", "src/modules/app-shell/**", "src/modules/agent-room/**", "src/components/Sidebar.tsx", "src/lib/config.ts", "app/layout.tsx", "app/globals.css", "app/icon.svg", "src/components/Dashboard.tsx", "src/components/config/**", "src/components/shared/**", "src/shared/domain/types.ts", "rust/crates/betaclaw-gateway/src/routes/**", "rust/crates/betaclaw-gateway/src/families/**", "rust/crates/betaclaw-master/**".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

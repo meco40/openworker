@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Ops Observability.
 - Scope: "rust/crates/betaclaw-store/src/stats/**", "rust/crates/betaclaw-base/src/logging/**", "rust/crates/betaclaw-gateway/src/routes/**", "rust/crates/betaclaw-gateway/src/families/**", "src/components/stats/**", "src/components/logs/**", "src/modules/ops/**", "src/modules/conversation-debugger/**".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

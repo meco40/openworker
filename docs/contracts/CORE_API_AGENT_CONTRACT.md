@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Core API.
 - Scope: "rust/crates/betaclaw-gateway/src/routes/**", "rust/crates/betaclaw-gateway/src/families/**", "rust/crates/betaclaw-base/src/db.rs", "rust/crates/betaclaw-store/**", "src/lib/events.ts", "src/lib/types.ts", "src/shared/eventsTypes.ts".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

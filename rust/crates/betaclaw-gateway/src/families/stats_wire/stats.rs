@@ -808,13 +808,15 @@ mod tests {
         let scratch = Scratch::new();
         let state = state_in(&scratch, false);
         let services = services_in(&scratch);
+        let newer = Utc::now();
+        let older = newer - chrono::TimeDelta::minutes(1);
         services
             .prompt_dispatch
             .record_dispatch(dispatch(
                 "openai",
                 RiskLevel::Low,
                 TokensSource::Exact,
-                "2026-10-10T10:00:00.000Z",
+                &iso_millis(older),
             ))
             .expect("seed");
         services
@@ -823,7 +825,7 @@ mod tests {
                 "gemini",
                 RiskLevel::High,
                 TokensSource::Estimated,
-                "2026-10-11T10:00:00.000Z",
+                &iso_millis(newer),
             ))
             .expect("seed");
         let router = app(&state, &services);
@@ -847,7 +849,7 @@ mod tests {
         let (status, body) = send(
             &router,
             Method::GET,
-            "/api/stats/prompt-logs?before=2026-10-11T10:00:00.000Z",
+            &format!("/api/stats/prompt-logs?before={}", iso_millis(newer)),
             Some(OWNER),
             None,
         )
@@ -907,7 +909,7 @@ mod tests {
                 "openai",
                 RiskLevel::Low,
                 TokensSource::Exact,
-                "2026-10-10T10:00:00.000Z",
+                &iso_millis(Utc::now()),
             ))
             .expect("seed");
         services

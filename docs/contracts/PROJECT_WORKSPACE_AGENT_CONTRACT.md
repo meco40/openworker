@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Project Workspace.
 - Scope: "rust/crates/betaclaw-master/src/master/workspace_scope.rs", "rust/crates/betaclaw-features/src/tasks/**", "rust/crates/betaclaw-gateway/src/workspace_cleanup.rs".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

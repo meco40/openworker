@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Session.
 - Scope: "rust/crates/betaclaw-gateway/src/routes/channel_state.rs", "rust/crates/betaclaw-gateway/src/routes/conversations.rs", "rust/crates/betaclaw-channels/**".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

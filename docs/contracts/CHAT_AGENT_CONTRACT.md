@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Änderungen im Chat-/Omnichannel-Pfad.
 - Scope: "src/modules/chat/**", "rust/crates/betaclaw-channels/src/channels/messages/**", "rust/crates/betaclaw-gateway/src/families/chat_runtime/**", "rust/crates/betaclaw-gateway/src/routes/messages.rs", "src/components/ChatInterface.tsx", "src/components/ConnectionStatus.tsx".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

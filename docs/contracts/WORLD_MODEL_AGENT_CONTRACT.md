@@ -4,7 +4,7 @@ Stand: 2026-11-07
 
 ## Metadata
 
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ## Zweck
 

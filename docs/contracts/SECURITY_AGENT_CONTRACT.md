@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Security.
 - Scope: "rust/crates/betaclaw-base/src/auth/**", "rust/crates/betaclaw-skills/src/security/**", "rust/crates/betaclaw-skills/src/net_guard/**", "rust/crates/betaclaw-skills/src/skills/exec_approval.rs", "rust/crates/betaclaw-master/src/master/safety.rs", "src/modules/security/**", "src/components/SecurityView.tsx".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 

@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Regeln fuer agentische Aenderungen im Bereich Automation.
 - Scope: "rust/crates/betaclaw-features/src/automation/**", "rust/crates/betaclaw-master/src/master/reminders.rs", "rust/crates/betaclaw-master/src/master/cron_bridge.rs", "rust/crates/betaclaw-gateway/src/routes/**", "rust/crates/betaclaw-gateway/src/families/**", "src/modules/cron/**".
 - Source of Truth: Diese Datei und docs/contracts/DOMAIN_REGISTRY.json.
-- Last Reviewed: 2026-11-07
+- Last Reviewed: 2026-12-10
 
 ---
 
