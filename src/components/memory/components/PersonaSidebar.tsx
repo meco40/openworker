@@ -17,7 +17,7 @@ export const PersonaSidebar: React.FC<PersonaSidebarProps> = ({
   onCancelEdit,
 }) => {
   return (
-    <aside className="w-80 border-r border-zinc-800 bg-zinc-900/40 p-4">
+    <aside className="max-h-56 shrink-0 overflow-y-auto border-b border-zinc-800 bg-zinc-900/40 p-4 lg:max-h-none lg:w-64 lg:border-r lg:border-b-0 xl:w-80">
       <div className="mb-4">
         <h2 className="text-sm font-black tracking-widest text-white uppercase">Personas</h2>
         <p className="mt-1 text-xs text-zinc-500">Wähle eine Persona, um Memory zu verwalten.</p>

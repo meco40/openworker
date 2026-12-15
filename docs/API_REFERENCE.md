@@ -1,5 +1,13 @@
 # API Reference
 
+Für den kanonischen Modus beschreibt [Hindsight](HINDSIGHT.md) den optionalen Parameter `args.includeEvidence` von `POST /api/memory`, den Fehlerstatus 503 sowie `workspaceId` und die Belege von `GET /api/knowledge/graph`.
+
+Bei `POST /api/memory` legt `fcName` die Aktion fest. Der authentifizierte Benutzer, `args.personaId` und optional `args.workspaceId` bestimmen den Bereich.
+
+- `core_memory_store` akzeptiert für Fakten `purpose: "goal"` und optional einen einwertigen `factKey`.
+- `core_memory_overview` liefert unter `result.data` die Felder `summary`, `total` und `items`. Optional sind `page` ab 1 mit 25 Einträgen, `query` und `filter` für Art, Zweck, Entscheidung, Synchronisierung oder `pinned`.
+- `core_memory_policy` erwartet `id`, `revision` aus der Übersicht und `action` aus `pin`, `unpin`, `archive`, `restore`. Eine nicht passende Belegrevision oder unerreichbare ID ergibt 409. `updated` zählt betroffene Belege einschließlich gleicher Quellen beim Archivieren.
+
 ## Metadata
 
 - Purpose: Verbindliche Referenz aller aktuell implementierten HTTP-API-Routen unter `app/api` mit exportierten Methoden.

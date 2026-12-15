@@ -229,6 +229,12 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+2026-12-15 – Migration 022 ergänzt die Bewertung der Belege, sechs Gedächtnisarten, Synchronisierungsstatus und reversible Archivierung. Das Gateway prüft Revisionen und gewichtet den Kontext. Der Graph bündelt gleichartige Beziehungen. Die isolierten [Hindsight-Tests](HINDSIGHT.md) prüfen auch den Lebenszyklus und die Benutzergrenzen über HTTP.
+
+2026-12-15 – Migration 021 registriert neue Belege für [Hindsight](HINDSIGHT.md).
+Gateway und Scheduler nutzen die Hindsight-API 1.3.2 für den kanonischen Abruf und die Synchronisierung.
+Die Graph-Route liest das PostgreSQL-Weltmodell. Bestandsimport und SQLite-Abgleich bleiben getrennte Betriebsschritte.
+
 ### Agent Room entfernt
 
 Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.swarm`, die Swarm-Metriken und der Hintergrunddienst entfallen. Der Gateway bietet 30 WebSocket-Methoden und sechs Kanäle an. Agent-v2-Sitzungen und Master bleiben eigenständig. Das bestehende SQLite-Schema und die Filter für frühere Raumgespräche bleiben erhalten, damit diese Daten weiterhin von Inbox, Memory und Zusammenfassungen getrennt sind. Frühere Einträge zu Swarms beschreiben den historischen Stand.

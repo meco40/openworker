@@ -102,7 +102,37 @@ async fn graph(
         category: None,
         owner: None,
     };
-    let built = {
+    let config =
+        betaclaw_core::world_model::config::resolve_world_model_config(&std::env::vars().collect());
+    let built = if config.mode.is_canonical() {
+        let scope = betaclaw_core::world_model::db::NormalizedScope {
+            user_id: filter.user_id.clone(),
+            persona_id: filter.persona_id.clone(),
+            workspace_id: query_value(query, "workspaceId")
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        };
+        let Ok(db) = state.get_world_model_pg_executor(&config).await else {
+            return error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Graph database unavailable",
+            );
+        };
+        let at = match query_value(query, "asOf") {
+            Some(raw) => match chrono::DateTime::parse_from_rfc3339(&raw) {
+                Ok(date) if date <= chrono::Utc::now() => date.to_rfc3339(),
+                _ => {
+                    return error_response(
+                        StatusCode::BAD_REQUEST,
+                        "asOf must be a past RFC 3339 timestamp.",
+                    )
+                }
+            },
+            None => chrono::Utc::now().to_rfc3339(),
+        };
+        canonical_graph(db.as_ref(), &scope, node_limit, edge_limit, &at).await
+    } else {
         let connection = services.knowledge.lock();
         build_graph(&connection, &filter, node_limit, edge_limit)
     };
@@ -144,6 +174,59 @@ struct GraphParts {
     categories: Map<String, Value>,
     node_truncated: bool,
     edge_truncated: bool,
+}
+
+async fn canonical_graph(
+    db: &dyn betaclaw_core::world_model::db::PgExecutor,
+    scope: &betaclaw_core::world_model::db::NormalizedScope,
+    node_limit: i64,
+    edge_limit: i64,
+    at: &str,
+) -> Result<GraphParts, String> {
+    use betaclaw_core::world_model::db::PgValue;
+    let mut nodes = crate::hindsight::rows(
+        db,
+        scope,
+        r#"SELECT id::text,canonical_name AS label,category,owner,0 AS "aliasCount"
+          FROM world_model_entities WHERE user_id=$1 AND persona_id=$2 AND workspace_id=$3
+          AND created_at<=$5::timestamptz
+          ORDER BY updated_at DESC,id LIMIT $4"#,
+        vec![PgValue::Int64(node_limit + 1), PgValue::Text(at.into())],
+    )
+    .await?;
+    let node_truncated = nodes.len() > node_limit as usize;
+    nodes.truncate(node_limit as usize);
+    let mut categories = Map::new();
+    let mut ids = Vec::new();
+    for node in &nodes {
+        let category = node["category"].as_str().ok_or("Invalid graph category")?;
+        let count = categories
+            .get(category)
+            .and_then(Value::as_u64)
+            .unwrap_or_default();
+        categories.insert(category.to_owned(), json!(count + 1));
+        ids.push(node["id"].as_str().ok_or("Invalid graph node")?.to_owned());
+    }
+    let mut edges = crate::hindsight::rows(
+        db,
+        scope,
+        include_str!("graph.sql"),
+        vec![
+            PgValue::TextArray(ids),
+            PgValue::Int64(edge_limit + 1),
+            PgValue::Text(at.into()),
+        ],
+    )
+    .await?;
+    let edge_truncated = edges.len() > edge_limit as usize;
+    edges.truncate(edge_limit as usize);
+    Ok(GraphParts {
+        nodes: nodes.into_iter().map(Value::Object).collect(),
+        edges: edges.into_iter().map(Value::Object).collect(),
+        categories,
+        node_truncated,
+        edge_truncated,
+    })
 }
 
 /// The node and edge sets of the response. A relation is an edge only when both
@@ -265,6 +348,71 @@ mod tests {
     use super::*;
 
     const OWNER: &str = "user-1";
+
+    #[tokio::test]
+    #[ignore = "Uses disposable synthetic PostgreSQL only"]
+    async fn hindsight_graph_scope_and_expiry() {
+        use betaclaw_core::world_model::{
+            db::NormalizedScope,
+            driver::{PgPoolSettings, SqlxPgExecutor},
+        };
+        let db = SqlxPgExecutor::connect(&PgPoolSettings {
+            database_url: "postgresql://world_model_app@127.0.0.1:55394/postgres".into(),
+            pool_max: 2,
+            pool_idle_timeout_ms: 10000,
+        })
+        .await
+        .unwrap();
+        let mut scope = NormalizedScope {
+            user_id: "fixture".into(),
+            persona_id: uuid::Uuid::new_v4().to_string(),
+            workspace_id: "one".into(),
+        };
+        crate::hindsight::rows(&db,&scope,"INSERT INTO world_model_entities(user_id,persona_id,workspace_id,canonical_name,category,owner)
+          VALUES($1,$2,$3,'Kranzblume','project','user'),($1,$2,$3,'Bremen','place','user')",vec![]).await.unwrap();
+        crate::hindsight::rows(&db,&scope,"INSERT INTO world_model_entity_relations(user_id,persona_id,workspace_id,source_entity_id,target_entity_id,relation_type)
+          SELECT $1,$2,$3,s.id,t.id,'located_in' FROM world_model_entities s CROSS JOIN world_model_entities t WHERE s.category='project' AND t.category='place'",vec![]).await.unwrap();
+        let at = chrono::Utc::now().to_rfc3339();
+        let graph = canonical_graph(&db, &scope, 10, 10, &at).await.unwrap();
+        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.edges.len(), 1);
+        assert_eq!(graph.edges[0]["relationType"], "located_in");
+        assert_eq!(graph.edges[0]["support"], 1);
+        crate::hindsight::rows(&db,&scope,"INSERT INTO world_model_assertions(user_id,persona_id,workspace_id,subject_id,object_id,predicate)
+          SELECT $1,$2,$3,source_entity_id,target_entity_id,relation_type FROM world_model_entity_relations",vec![]).await.unwrap();
+        let current = chrono::Utc::now().to_rfc3339();
+        let combined = canonical_graph(&db, &scope, 10, 10, &current)
+            .await
+            .unwrap();
+        assert_eq!(combined.edges.len(), 1);
+        assert_eq!(combined.edges[0]["support"], 2);
+        assert_eq!(combined.edges[0]["conflict"], false);
+        crate::hindsight::rows(&db,&scope,"UPDATE world_model_assertions SET valid_to=now() WHERE user_id=$1 AND persona_id=$2 AND workspace_id=$3",vec![]).await.unwrap();
+        let short = canonical_graph(&db, &scope, 1, 1, &at).await.unwrap();
+        assert!(short.node_truncated && short.edges.is_empty());
+        crate::hindsight::rows(&db,&scope,"UPDATE world_model_entity_relations SET valid_to=now() WHERE user_id=$1 AND persona_id=$2 AND workspace_id=$3",vec![]).await.unwrap();
+        assert_eq!(
+            canonical_graph(&db, &scope, 10, 10, &at)
+                .await
+                .unwrap()
+                .edges
+                .len(),
+            1
+        );
+        assert!(
+            canonical_graph(&db, &scope, 10, 10, &chrono::Utc::now().to_rfc3339())
+                .await
+                .unwrap()
+                .edges
+                .is_empty()
+        );
+        scope.workspace_id = "two".into();
+        assert!(canonical_graph(&db, &scope, 10, 10, &at)
+            .await
+            .unwrap()
+            .nodes
+            .is_empty());
+    }
     const PERSONA: &str = "persona-1";
 
     fn seed(services: &Services) {

@@ -248,19 +248,22 @@ pub fn resolve_world_model_config(env: &HashMap<String, String>) -> WorldModelCo
             3_600_000,
         ),
         e2e_enabled: parse_boolean(get("WORLD_MODEL_E2E"), defaults.e2e_enabled),
-        graphiti_shadow_enabled: parse_boolean(
-            get("GRAPHITI_SHADOW_ENABLED"),
-            defaults.graphiti_shadow_enabled,
-        ),
+        graphiti_shadow_enabled: !mode.is_canonical()
+            && parse_boolean(
+                get("GRAPHITI_SHADOW_ENABLED"),
+                defaults.graphiti_shadow_enabled,
+            ),
         // `GRAPHITI_PROJECTOR_ENABLED ?? GRAPHITI_ENABLED` (`config.ts:148`).
-        graphiti_backend_enabled: parse_boolean(
-            get("GRAPHITI_PROJECTOR_ENABLED").or_else(|| get("GRAPHITI_ENABLED")),
-            defaults.graphiti_backend_enabled,
-        ),
-        graphiti_recall_enabled: parse_boolean(
-            get("GRAPHITI_RECALL_ENABLED"),
-            defaults.graphiti_recall_enabled,
-        ),
+        graphiti_backend_enabled: !mode.is_canonical()
+            && parse_boolean(
+                get("GRAPHITI_PROJECTOR_ENABLED").or_else(|| get("GRAPHITI_ENABLED")),
+                defaults.graphiti_backend_enabled,
+            ),
+        graphiti_recall_enabled: !mode.is_canonical()
+            && parse_boolean(
+                get("GRAPHITI_RECALL_ENABLED"),
+                defaults.graphiti_recall_enabled,
+            ),
         mem0_preferences_only: legacy_mem0_preferences_only || mode.is_canonical(),
         mode,
         prospective_interval_ms: parse_number(

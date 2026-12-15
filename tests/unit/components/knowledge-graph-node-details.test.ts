@@ -24,6 +24,17 @@ const payload: KnowledgeGraphApiPayload = {
 };
 
 describe('buildNodeRelationDetails', () => {
+  it('keeps conflict and supporting evidence visible from either end of a relation', () => {
+    const edge = { ...payload.graph.edges[0], support: 3, conflict: true };
+    for (const id of [edge.source, edge.target]) {
+      const details = buildNodeRelationDetails(
+        { ...payload, graph: { ...payload.graph, edges: [edge] } },
+        id,
+      );
+      expect(details?.relations[0]).toMatchObject({ support: 3, conflict: true });
+    }
+  });
+
   it('returns selected node and readable relation lines with direction', () => {
     const details = buildNodeRelationDetails(payload, 'n1');
     expect(details?.node.id).toBe('n1');

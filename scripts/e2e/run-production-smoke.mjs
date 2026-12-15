@@ -23,6 +23,8 @@ const env = {
   NEXTAUTH_URL: 'http://gateway:3000',
   SCHEDULER_HEALTH_TOKEN: '',
   WORLD_MODEL_DISPATCH_SCOPES: '',
+  HINDSIGHT_API_KEY: randomBytes(32).toString('hex'),
+  GRAPHITI_MODEL_HUB_TOKEN: randomBytes(32).toString('hex'),
   RUST_LOG: 'info',
 };
 const compose = [

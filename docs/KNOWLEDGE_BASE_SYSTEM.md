@@ -1,5 +1,11 @@
 # Knowledge Base System
 
+Im kanonischen Modus liest `GET /api/knowledge/graph` Entitäten, gültige Beziehungen und positive Verknüpfungen aus PostgreSQL.
+Der optionale Parameter `workspaceId` grenzt die Daten auf einen Workspace ein. Ohne Angabe gilt der persönliche Bereich.
+Die bisherige SQLite-Abfrage gehört zu den Legacy-Modi. Für Chat und Memory gilt [Hindsight](HINDSIGHT.md).
+
+Der kanonische Graph gruppiert gerichtete Kanten mit gleichem Start, Ziel und normalisiertem Beziehungstyp. Die stärkste Kante repräsentiert die Gruppe. `support` zählt Belege und `conflict` markiert aktuell erkannte Widersprüche. Der Zeitfilter berücksichtigt Gültigkeit und Kenntniszeit. Namen und Konfliktprüfung beziehen sich auf den heutigen Stand.
+
 ## Metadata
 
 - Purpose: Verbindliche Referenz fuer internen Knowledge-Layer und Ingestion-Pipeline.

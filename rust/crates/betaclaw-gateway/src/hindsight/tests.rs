@@ -1,0 +1,222 @@
+use super::*;
+use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
+
+fn scope(u: &str, p: &str, w: &str) -> NormalizedScope {
+    NormalizedScope {
+        user_id: u.into(),
+        persona_id: p.into(),
+        workspace_id: w.into(),
+    }
+}
+#[tokio::test]
+#[ignore = "Uses disposable PostgreSQL on the isolated smoke port"]
+async fn review_lifecycle() {
+    let db = SqlxPgExecutor::connect(&PgPoolSettings {
+        database_url: "postgresql://world_model_app@127.0.0.1:55394/postgres".into(),
+        pool_max: 2,
+        pool_idle_timeout_ms: 10000,
+    })
+    .await
+    .unwrap();
+    let s = scope("fixture", &uuid::Uuid::new_v4().to_string(), "");
+    rows(&db,&s,r#"INSERT INTO world_model_memory_items (user_id,persona_id,workspace_id,memory_type,content,importance,updated_at,metadata) VALUES
+ ($1,$2,$3,'fact','Mein Wohnort ist Kiel',3,now(),'{}'), ($1,$2,$3,'fact','Mein Wohnort ist Köln',3,now(),'{}'),
+ ($1,$2,$3,'fact','ABC',3,now(),'{}'),($1,$2,$3,'fact','abc ',3,now(),'{}'),
+ ($1,$2,$3,'fact','Altdaten',1,now()-interval '181 days','{}'),
+ ($1,$2,$3,'preference','Tee',3,now(),'{}'), ($1,$2,$3,'avoidance','Tee',3,now(),'{}'),
+ ($1,$2,$3,'workflow_pattern','A',3,now(),'{}'), ($1,$2,$3,'fact','Ziel',3,now(),'{"purpose":"goal"}'),
+ ($1,$2,$3,'fact','Passwort: example',3,now(),'{}')"#,vec![]).await.unwrap();
+    rows(&db,&s,"INSERT INTO world_model_events(user_id,persona_id,workspace_id,title,event_type) VALUES($1,$2,$3,'Demo','meeting')",vec![]).await.unwrap();
+    let report = || async {
+        rows(
+            &db,
+            &s,
+            include_str!("../routes/memory/overview.sql"),
+            vec![
+                PgValue::Text(String::new()),
+                PgValue::Text(String::new()),
+                PgValue::Int64(0),
+            ],
+        )
+        .await
+        .unwrap()[0]["report"]
+            .clone()
+    };
+    let data = report().await;
+    assert_eq!(data["summary"]["conflicts"], 4);
+    assert_eq!(data["summary"]["duplicates"], 1);
+    assert_eq!(data["summary"]["protected"], 1);
+    assert!(!data.to_string().contains("Passwort"));
+    let items = data["items"].as_array().unwrap();
+    for kind in [
+        "personal",
+        "semantic",
+        "episodic",
+        "procedural",
+        "prospective",
+    ] {
+        assert!(items.iter().any(|i| i["kind"] == kind));
+    }
+    let change = |who: NormalizedScope, item: Value, action: &str| {
+        let params = vec![
+            PgValue::Text(item["id"].as_str().unwrap().into()),
+            PgValue::Text(item["revision"].as_str().unwrap().into()),
+            PgValue::Text(action.into()),
+        ];
+        let pool = &db;
+        async move {
+            rows(
+                pool,
+                &who,
+                include_str!("../routes/memory/policy.sql"),
+                params,
+            )
+            .await
+            .unwrap()
+            .len()
+        }
+    };
+    let pair = items
+        .iter()
+        .find(|i| i["decision"] == "conflict")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        change(scope("other", &s.persona_id, ""), pair.clone(), "archive").await,
+        0
+    );
+    let mut stale = pair.clone();
+    stale["revision"] = json!("0".repeat(64));
+    assert_eq!(change(s.clone(), stale, "archive").await, 0);
+    assert_eq!(change(s.clone(), pair.clone(), "archive").await, 1);
+    assert_eq!(report().await["summary"]["conflicts"], 2);
+    assert_eq!(change(s.clone(), pair, "restore").await, 1);
+    assert_eq!(report().await["summary"]["conflicts"], 4);
+    let old = items
+        .iter()
+        .find(|i| i["decision"] == "inactive")
+        .unwrap()
+        .clone();
+    assert_eq!(change(s.clone(), old.clone(), "pin").await, 1);
+    assert_eq!(report().await["summary"]["archived"], 0);
+    assert_eq!(change(s.clone(), old.clone(), "unpin").await, 1);
+    assert_eq!(report().await["summary"]["archived"], 1);
+    assert_eq!(change(s.clone(), old, "restore").await, 1);
+    assert_eq!(report().await["summary"]["archived"], 0);
+    let dup = items.iter().find(|i| i["decision"] == "duplicate").unwrap();
+    assert_eq!(change(s.clone(), dup.clone(), "archive").await, 2);
+    assert_eq!(report().await["summary"]["archived"], 2);
+}
+
+#[test]
+fn banks_are_isolated_and_unambiguous() {
+    let base = bank(&scope("a", "b:c", ""));
+    for other in [
+        scope("a:b", "c", ""),
+        scope("x", "b:c", ""),
+        scope("a", "b", ""),
+        scope("a", "b:c", "x"),
+    ] {
+        assert_ne!(base, bank(&other));
+    }
+}
+#[test]
+fn ignores_untrusted_text_stale_revisions_and_duplicates() {
+    let hits = serde_json::from_value(json!({"results":[
+        {"document_id":"b","metadata":{"revision":"0"},"scores":{"reranker":0.9}},
+        {"document_id":"a","text":"forged","metadata":{"revision":"1"},"scores":{"reranker":0.8}},
+        {"document_id":"a","metadata":{"revision":"1"},"scores":{"reranker":0.8}},
+        {"document_id":"deleted","metadata":{"revision":"1"},"scores":{"reranker":0.7}}
+    ]}))
+    .unwrap();
+    let data = serde_json::from_value::<Vec<PgRow>>(json!([
+        {"document_id":"b","revision":"1","content":"stale"},
+        {"document_id":"a","revision":"1","content":"verified"}
+    ]))
+    .unwrap();
+    let output = Value::Array(ranking::context(hits, &data, "test", 5)).to_string();
+    assert_eq!(output.matches("verified").count(), 1);
+    assert!(!output.contains("forged") && !output.contains("stale") && !output.contains("deleted"));
+}
+
+#[test]
+fn relevance_obeys_budget_and_scope_verified_scores() {
+    let hits = serde_json::from_value(json!({"results":[
+        {"document_id":"b","metadata":{"revision":"1"},"scores":{"reranker":0.55}},
+        {"document_id":"a","metadata":{"revision":"1"},"scores":{"reranker":0.52}},
+        {"document_id":"c","metadata":{"revision":"1"},"scores":{"reranker":0.002}}
+    ]}))
+    .unwrap();
+    let data=serde_json::from_value::<Vec<PgRow>>(json!([
+        {"document_id":"b","revision":"1","content":"Projekt Sand","age_days":240},
+        {"document_id":"a","revision":"1","content":"Projekt Eiche","confirmed":true,"pinned":true,"kind":"prospective","purpose":"goal"},
+        {"document_id":"c","revision":"1","content":"Selten","pinned":true}
+    ])).unwrap();
+    let output = ranking::context(hits, &data, "Ziele Projekt Eiche", 20);
+    assert_eq!(output[0]["source"], "a");
+    assert_eq!(output.len(), 2);
+    assert_eq!(ranking::budget("Was ist das?", 20).0, 5);
+    assert_eq!(ranking::budget("Vergleiche alle Ziele", 20).0, 20);
+    assert_eq!(ranking::budget("Vergleiche alle Ziele", 2).0, 2);
+}
+
+#[tokio::test]
+async fn outage_is_an_error() {
+    let client = Hindsight::new("http://127.0.0.1:1", "test".into()).unwrap();
+    assert_eq!(
+        client
+            .recall(
+                &betaclaw_core::world_model::db::UnconfiguredPgExecutor,
+                &scope("a", "b", ""),
+                "test",
+                1
+            )
+            .await,
+        Err(UNAVAILABLE)
+    );
+}
+
+#[tokio::test]
+#[ignore = "Requires disposable PostgreSQL and Hindsight on the isolated smoke ports"]
+async fn synthetic_roundtrip() {
+    let db = SqlxPgExecutor::connect(&PgPoolSettings {
+        database_url: "postgresql://world_model_worker@127.0.0.1:55394/postgres".into(),
+        pool_max: 2,
+        pool_idle_timeout_ms: 10000,
+    })
+    .await
+    .unwrap();
+    let hs = Hindsight::new("http://127.0.0.1:58889", "synthetic-test-only".into()).unwrap();
+    let s = scope(
+        "synthetic",
+        &format!("demo-{}", chrono::Utc::now().timestamp_millis()),
+        "isolated",
+    );
+    let query = "Wo sitzt das fiktive Projekt Kranzblume?";
+    rows(&db,&s,"INSERT INTO world_model_memory_items (user_id,persona_id,workspace_id,memory_type,content) VALUES ($1,$2,$3,'fact','Das fiktive Projekt Kranzblume sitzt in Bremen.')",vec![]).await.unwrap();
+    assert!(hs.sync_one(&db, &s).await.unwrap());
+    assert!(!hs.sync_one(&db, &s).await.unwrap());
+    assert!(hs
+        .strict_evidence(&db, &s, "Welches Flugzeug hat der Pilot gekauft?")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(hs
+        .recall(&db, &s, query, 3)
+        .await
+        .unwrap()
+        .contains("Bremen"));
+    assert!(hs
+        .recall(&db, &scope("synthetic", &s.persona_id, "other"), query, 3)
+        .await
+        .unwrap()
+        .is_empty());
+    rows(&db,&s,&format!("UPDATE world_model_memory_items SET content='Das fiktive Projekt Kranzblume sitzt in Kiel.' WHERE {SCOPE}"),vec![]).await.unwrap();
+    assert!(hs.recall(&db, &s, query, 3).await.unwrap().is_empty());
+    assert!(hs.sync_one(&db, &s).await.unwrap());
+    assert!(hs.recall(&db, &s, query, 3).await.unwrap().contains("Kiel"));
+    rows(&db,&s,&format!("UPDATE world_model_memory_items SET lifecycle_status='deleted',deleted_at=now() WHERE {SCOPE}"),vec![]).await.unwrap();
+    assert!(hs.recall(&db, &s, query, 3).await.unwrap().is_empty());
+    assert!(hs.sync_one(&db, &s).await.unwrap());
+    assert!(hs.recall(&db, &s, query, 3).await.unwrap().is_empty());
+}

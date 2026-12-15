@@ -69,7 +69,9 @@ Admin-Konto an. Verbinde unter **Model Hub** einen Provider, wähle im Profil
 Persona, starte einen Chat und prüfe eine Antwort. Memory-/Embedding-Funktionen
 benötigen zusätzlich ein aktives kompatibles Modell im Profil `p1-embeddings`.
 Die Anmeldung ist eingeschaltet; Code-/Befehlsausführung benötigt eine Freigabe.
-Mem0 und Graphiti sind für diesen Standardstart nicht erforderlich.
+Der kanonische Chat benötigt [Hindsight](docs/HINDSIGHT.md). Setze
+`HINDSIGHT_API_KEY` und `GRAPHITI_MODEL_HUB_TOKEN` auf unabhängige Zufallswerte.
+Die Extraktion nutzt das Model-Hub-Profil `p1-graphiti`. Der Graphiti-Dienst und Mem0 bleiben aus.
 
 Für Ollama/LM Studio auf dem Docker-Host verwendet Compose
 `host.docker.internal`. Bei einem anderen Server setze `OLLAMA_BASE_URL`
@@ -133,6 +135,7 @@ Copy-Item .env.local.example .env.local
 # Secrets und den ersten Admin wie oben setzen.
 docker compose -f docker-compose.postgres.yml up -d
 pnpm run world-model:migrate
+docker compose -p betaclaw-hindsight --env-file .env.local -f docker-compose.hindsight.yml up -d
 
 # Baut Gateway und Scheduler (dev-Profil) und beobachtet rust/crates.
 pnpm run dev

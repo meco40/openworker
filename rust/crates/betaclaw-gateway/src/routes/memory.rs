@@ -65,6 +65,8 @@ use crate::model_hub_transport::ReqwestTransport;
 use crate::proxy::proxy_to_upstream;
 use crate::state::SharedState;
 
+mod review;
+
 // `ALLOWED_TYPES` (`shared.ts:11-18`) is `MemoryType::ALL`
 // (`betaclaw_core::memory::types`), which already carries the six spellings in
 // declaration order, so the validator does not restate the list.
@@ -920,6 +922,59 @@ async fn handle_post(
     let fc_name = js_or_empty(raw.get("fcName")).trim().to_string();
     let args = object_or_empty(raw.get("args"));
 
+    if matches!(
+        fc_name.as_str(),
+        "core_memory_overview" | "core_memory_policy"
+    ) {
+        return match review::review(&state, user_id, &args, fc_name == "core_memory_policy").await {
+            Ok(data) => {
+                Json(json!({"ok":true,"result":{"action":fc_name,"data":data}})).into_response()
+            }
+            Err(error) => error_response(error),
+        };
+    }
+
+    if fc_name == "core_memory_recall" {
+        let config = resolve_world_model_config(&std::env::vars().collect());
+        if config.mode.is_canonical() {
+            let parsed = match parse_recall_args(&args) {
+                Ok(v) => v,
+                Err(e) => return error_response(e),
+            };
+            let scope = betaclaw_core::world_model::db::NormalizedScope {
+                user_id,
+                persona_id: parsed.persona_id,
+                workspace_id: parsed.workspace_id.unwrap_or_default(),
+            };
+            let result = async {
+                let client = crate::hindsight::Hindsight::configured()?;
+                let db = state
+                    .get_world_model_pg_executor(&config)
+                    .await
+                    .map_err(|_| "Memory database unavailable")?;
+                if args.get("includeEvidence") == Some(&Value::Bool(true)) {
+                    return client
+                        .evidence(db.as_ref(), &scope, &parsed.query, parsed.limit as usize)
+                        .await
+                        .map(Value::Array);
+                }
+                client
+                    .recall(db.as_ref(), &scope, &parsed.query, parsed.limit as usize)
+                    .await
+                    .map(Value::String)
+            }
+            .await;
+            return match result {
+                Ok(data) => Json(json!({"ok":true,"result":{"action":"recall","data":data}}))
+                    .into_response(),
+                Err(message) => json_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    json!({"ok":false,"error":message}),
+                ),
+            };
+        }
+    }
+
     let context = match MemoryContext::build(&state).await {
         Ok(context) => context,
         Err(error) => return error_response(error),
@@ -934,6 +989,20 @@ async fn handle_post(
             Ok(parsed) => parsed,
             Err(error) => return error_response(error),
         };
+        let mut metadata = empty_metadata();
+        if args.get("purpose").and_then(Value::as_str) == Some("goal")
+            && parsed.node_type == MemoryType::Fact
+        {
+            metadata.insert("purpose".into(), json!("goal"));
+        }
+        if let Some(key) = args
+            .get("factKey")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|k| !k.is_empty() && k.len() <= 100)
+        {
+            metadata.insert("factKey".into(), json!(key));
+        }
         let node = match service.store_memory(&MemoryStoreInput {
             persona_id: parsed.persona_id,
             workspace_id: parsed.workspace_id,
@@ -941,7 +1010,7 @@ async fn handle_post(
             content: parsed.content,
             importance: parsed.importance,
             user_id: Some(user_id),
-            metadata: empty_metadata(),
+            metadata,
         }) {
             Ok(node) => node,
             Err(error) => return error_response(map_memory_error(error)),
@@ -1196,6 +1265,66 @@ mod tests {
     use betaclaw_core::world_model::db::UnconfiguredPgExecutor;
 
     static MEMORY_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "Run separately with disposable PostgreSQL app URL and canonical mode"]
+    async fn canonical_memory_policy_http() {
+        let _lock = MEMORY_ENV_LOCK.lock().await;
+        let config = resolve_world_model_config(&std::env::vars().collect());
+        assert!(config.mode.is_canonical());
+        assert_eq!(
+            config.database_url,
+            "postgresql://world_model_app@127.0.0.1:55394/postgres"
+        );
+        assert_eq!(std::env::var("MEMORY_PROVIDER").unwrap(), "postgres");
+        let scratch = ScratchDir::new();
+        let state = state_in(&scratch);
+        let id = uuid::Uuid::new_v4().to_string();
+        let request = |user: &'static str, action: &str, mut args: Value| {
+            args["personaId"] = json!(id);
+            let text = json!({"fcName":action,"args":args}).to_string();
+            let app = &state;
+            async move { send(app, Method::POST, "/api/memory", Some(user), Some(&text)).await }
+        };
+        for (kind, purpose) in [
+            ("fact", "goal"),
+            ("preference", "preference"),
+            ("avoidance", "avoidance"),
+            ("workflow_pattern", "knowledge"),
+        ] {
+            let (status, result) = request(
+                "fixture",
+                "core_memory_store",
+                json!({"content":format!("Fixture {kind}"),"type":kind,"purpose":purpose}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{result}");
+        }
+        let overview = "core_memory_overview";
+        let (_, v) = request("other", overview, json!({"userId":"fixture"})).await;
+        assert_eq!(v["result"]["data"]["total"], 0, "{v}");
+        let (_, v) = request("fixture", overview, json!({})).await;
+        let items = v["result"]["data"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 4);
+        let goal = items
+            .iter()
+            .find(|i| i["purpose"] == "goal")
+            .expect("goal visible");
+        assert_eq!(goal["kind"], "prospective");
+        let action = json!({"id":goal["id"],"revision":goal["revision"],"action":"pin"});
+        assert_eq!(
+            request("other", "core_memory_policy", action.clone())
+                .await
+                .0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            request("fixture", "core_memory_policy", action).await.0,
+            StatusCode::OK
+        );
+        let (_, v) = request("fixture", overview, json!({"filter":"pinned"})).await;
+        assert_eq!(v["result"]["data"]["total"], 1);
+    }
 
     struct MemoryEnvRestore(Vec<(&'static str, Option<OsString>)>);
 

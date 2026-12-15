@@ -10,8 +10,13 @@ interface UseKnowledgeGraphResult {
   reload: () => Promise<void>;
 }
 
-export function useKnowledgeGraph(selectedPersonaId: string | null): UseKnowledgeGraphResult {
+export function useKnowledgeGraph(
+  selectedPersonaId: string | null,
+  asOf = '',
+): UseKnowledgeGraphResult {
   const [payload, setPayload] = useState<KnowledgeGraphApiPayload | null>(null);
+  const scope = JSON.stringify([selectedPersonaId, asOf]);
+  const [loadedScope, setLoadedScope] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -39,6 +44,7 @@ export function useKnowledgeGraph(selectedPersonaId: string | null): UseKnowledg
         limit: '500',
         edgeLimit: '3000',
       });
+      if (asOf) params.set('asOf', asOf);
       const response = await fetch(`/api/knowledge/graph?${params.toString()}`, {
         cache: 'no-store',
         signal: controller.signal,
@@ -56,6 +62,7 @@ export function useKnowledgeGraph(selectedPersonaId: string | null): UseKnowledg
         setError(String(data.error || 'Knowledge Graph konnte nicht geladen werden.'));
         return;
       }
+      setLoadedScope(scope);
       setPayload({
         graph: data.graph,
         stats: data.stats,
@@ -70,7 +77,7 @@ export function useKnowledgeGraph(selectedPersonaId: string | null): UseKnowledg
         setLoading(false);
       }
     }
-  }, [selectedPersonaId]);
+  }, [selectedPersonaId, asOf, scope]);
 
   useEffect(() => {
     // Start after the effect returns; the loader sets state.
@@ -81,7 +88,7 @@ export function useKnowledgeGraph(selectedPersonaId: string | null): UseKnowledg
   }, [load]);
 
   return {
-    payload,
+    payload: loadedScope === scope ? payload : null,
     loading,
     error,
     reload: load,

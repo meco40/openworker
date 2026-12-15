@@ -8,6 +8,10 @@ export type KnowledgeNodeRelationDetail = {
   targetLabel: string;
   relationType: string;
   confidence: number;
+  validFrom?: string;
+  sourceObservationId?: string | null;
+  support?: number;
+  conflict?: boolean;
   direction: 'incoming' | 'outgoing';
 };
 
@@ -36,6 +40,10 @@ export function buildNodeRelationDetails(
       targetLabel: nodeMap.get(edge.target)?.label || edge.target,
       relationType: edge.relationType,
       confidence: edge.confidence,
+      validFrom: edge.validFrom,
+      sourceObservationId: edge.sourceObservationId,
+      support: edge.support,
+      conflict: edge.conflict,
       direction: edge.source === nodeId ? ('outgoing' as const) : ('incoming' as const),
     }))
     .sort((left, right) => {

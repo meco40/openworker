@@ -210,7 +210,7 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
   return (
     <section
       data-testid="knowledge-graph-panel"
-      className="flex h-full min-h-[70vh] flex-1 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70"
+      className="flex min-h-full flex-1 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70"
     >
       <header className="border-b border-zinc-800 px-4 py-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -275,7 +275,7 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Node suchen..."
             aria-label="Search knowledge nodes"
-            className="min-w-[220px] flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-cyan-500"
+            className="min-w-0 flex-1 basis-52 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-cyan-500"
           />
         </div>
 
@@ -329,7 +329,7 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
         )}
       </header>
 
-      <div className="flex min-h-[520px] flex-1">
+      <div className="flex min-h-[520px] flex-1 flex-col xl:flex-row">
         <div ref={graphViewportRef} className="relative min-h-[520px] min-w-0 flex-1">
           {!payload && !loading && !error && (
             <div className="p-4 text-sm text-zinc-500">Keine Graph-Daten verfügbar.</div>
@@ -338,7 +338,7 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
             <div className="p-4 text-sm text-zinc-500">Knowledge Graph wird geladen...</div>
           )}
           {!!payload && !loading && (
-            <div className="h-full w-full">
+            <div className="absolute inset-0">
               {viewport.width > 0 && viewport.height > 0 ? (
                 <ReactFlow<KnowledgeFlowNode, KnowledgeFlowEdge>
                   nodes={nodes}
@@ -399,16 +399,14 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
         </div>
 
         {nodeDetails ? (
-          <aside className="flex w-[360px] flex-col border-l border-zinc-800 bg-zinc-950/70">
+          <aside className="flex w-full flex-col border-t border-zinc-800 bg-zinc-950/70 xl:w-[360px] xl:border-t-0 xl:border-l">
             <div className="border-b border-zinc-800 px-4 py-3">
-              <div className="text-[10px] tracking-widest text-zinc-500 uppercase">
-                Node Details
-              </div>
+              <div className="text-[10px] tracking-widest text-zinc-500 uppercase">Details</div>
               <div className="mt-1 text-sm font-semibold text-zinc-100">
                 {nodeDetails.node.label}
               </div>
               <div className="mt-1 text-xs text-zinc-400">
-                Kategorie: {nodeDetails.node.category} • Relations: {nodeDetails.relations.length}
+                {nodeDetails.node.category} • {nodeDetails.relations.length} Verbindungen
               </div>
             </div>
 
@@ -425,9 +423,28 @@ function KnowledgeGraphCanvas({ payload, loading, error, onReload }: KnowledgeGr
                         {relation.targetLabel}
                       </div>
                       <div className="mt-1 text-[10px] text-zinc-500">
-                        {relation.direction === 'outgoing' ? 'ausgehend' : 'eingehend'} • conf:{' '}
-                        {relation.confidence.toFixed(2)}
+                        {relation.direction === 'outgoing' ? 'Ausgehend' : 'Eingehend'} •{' '}
+                        {Math.round(relation.confidence * 100)} % Konfidenz
+                        {relation.support && relation.support > 1
+                          ? ` · ${relation.support} Belege`
+                          : null}
                       </div>
+                      {relation.conflict && (
+                        <p className="mt-1 text-xs text-amber-300">
+                          Widerspruch · In Memory prüfen
+                        </p>
+                      )}
+                      {relation.validFrom && (
+                        <div className="mt-1 text-xs text-zinc-400">
+                          Gültig seit {new Date(relation.validFrom).toLocaleDateString('de-DE')}
+                        </div>
+                      )}
+                      {relation.sourceObservationId && (
+                        <details className="mt-1 text-xs text-zinc-400">
+                          <summary className="cursor-pointer">Quellbeleg</summary>
+                          <code className="break-all">{relation.sourceObservationId}</code>
+                        </details>
+                      )}
                     </div>
                   ))}
                 </div>

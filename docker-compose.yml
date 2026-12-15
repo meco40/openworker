@@ -32,6 +32,8 @@ x-betaclaw-runtime-env: &runtime-env
   MEMORY_PROVIDER: postgres
   WORLD_MODEL_ENABLED: 'true'
   WORLD_MODEL_MODE: canonical
+  HINDSIGHT_URL: http://hindsight:8888
+  HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:?Set HINDSIGHT_API_KEY}
   WORLD_MODEL_RUNTIME_ROLE: app
   WORLD_MODEL_APP_DATABASE_URL: postgresql://world_model_app:${WORLD_MODEL_APP_ROLE_PASSWORD}@postgres:5432/betaclaw
   WORLD_MODEL_WORKER_DATABASE_URL: postgresql://world_model_worker:${WORLD_MODEL_WORKER_ROLE_PASSWORD}@postgres:5432/betaclaw
@@ -44,6 +46,13 @@ x-betaclaw-runtime-env: &runtime-env
   BETACLAW_WORKSPACE_CLEANUP: ${BETACLAW_WORKSPACE_CLEANUP:-rust}
 
 services:
+  hindsight:
+    extends:
+      file: docker-compose.hindsight.yml
+      service: hindsight
+    ports: !override []
+    environment:
+      HINDSIGHT_API_LLM_BASE_URL: http://gateway:3000/api/internal/model-hub/graphiti/v1
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
@@ -96,6 +105,7 @@ services:
     environment:
       <<: *runtime-env
       PORT: '3000'
+      GRAPHITI_MODEL_HUB_TOKEN: ${GRAPHITI_MODEL_HUB_TOKEN:?Set GRAPHITI_MODEL_HUB_TOKEN}
       # UI_STATIC_DIR serves the static export. The proxy origin is only used by
       # `pnpm run dev` (Next dev server), so it stays empty here.
       GATEWAY_UPSTREAM_ORIGIN: ${GATEWAY_UPSTREAM_ORIGIN:-}
@@ -105,6 +115,8 @@ services:
       - app-data:/app/.local
       - workspaces:/app/workspaces
     depends_on:
+      hindsight:
+        condition: service_started
       migrate:
         condition: service_completed_successfully
     healthcheck:
@@ -150,6 +162,7 @@ services:
       start_period: 30s
 
 volumes:
+  hindsight-data:
   postgres-data:
   app-data:
   workspaces:

@@ -349,6 +349,7 @@ pub struct SchedulerRuntime {
     outbox_dispatcher: Option<Arc<OutboxDispatcher>>,
     prospective_timer: Mutex<Option<BackgroundTask>>,
     embedding_worker: Option<EmbeddingWorkerHandle>,
+    hindsight: Option<BackgroundTask>,
     projection_retry_worker: Option<ProjectionRetryWorkerHandle>,
     workspace_cleanup: Option<crate::workspace_cleanup::WorkspaceCleanupHandle>,
 }
@@ -357,6 +358,9 @@ impl SchedulerRuntime {
     /// Ordered shutdown mirroring `shutdown()` in `scheduler.ts:40-61`.
     pub async fn shutdown(self) {
         tracing::info!("[automation-scheduler] shutting down...");
+        if let Some(worker) = self.hindsight {
+            worker.stop().await;
+        }
         if let Some(chat) = self.state.chat.get() {
             chat.shutdown();
         }
@@ -408,6 +412,7 @@ pub async fn start_scheduler_runtime(
     let mut outbox_dispatcher = None;
     let mut prospective_timer = None;
     let mut embedding_worker = None;
+    let mut hindsight = None;
     let mut projection_retry_worker = None;
 
     if world_model_config.enabled || world_model_config.e2e_enabled {
@@ -506,16 +511,21 @@ pub async fn start_scheduler_runtime(
                         list_runtime_world_model_scopes(&env, Some(exec.as_ref()), scope_role).await
                     })
                 });
-                let emb_worker = Arc::new(EmbeddingWorker::new(
-                    executor.clone(),
-                    world_model_config.clone(),
-                    env.clone(),
-                    resolve_provider,
-                    EmbeddingWorkerDeps::default(),
-                    Some(scope_provider),
-                ));
-                embedding_worker = Some(emb_worker.start(DEFAULT_WORLD_MODEL_WORKER_INTERVAL_MS));
-                tracing::info!("[automation-scheduler] world-model embedding worker started");
+                if world_model_config.mode.is_canonical() {
+                    hindsight = Some(crate::hindsight::start(executor.clone(), scope_provider));
+                } else {
+                    let emb_worker = Arc::new(EmbeddingWorker::new(
+                        executor.clone(),
+                        world_model_config.clone(),
+                        env.clone(),
+                        resolve_provider,
+                        EmbeddingWorkerDeps::default(),
+                        Some(scope_provider),
+                    ));
+                    embedding_worker =
+                        Some(emb_worker.start(DEFAULT_WORLD_MODEL_WORKER_INTERVAL_MS));
+                    tracing::info!("[automation-scheduler] world-model embedding worker started");
+                }
 
                 // 4. ProjectionRetryWorker (`scheduler.ts:94-95`).
                 let memory_sink: Arc<dyn MemoryFactSink> = Arc::new(SchedulerMemoryFactSink {
@@ -576,6 +586,7 @@ pub async fn start_scheduler_runtime(
         outbox_dispatcher,
         prospective_timer: Mutex::new(prospective_timer),
         embedding_worker,
+        hindsight,
         projection_retry_worker,
         workspace_cleanup,
     })

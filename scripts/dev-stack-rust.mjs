@@ -415,6 +415,9 @@ function startRustScheduler(binaryPath) {
     ...process.env,
     ...hostDataEnv(repoRoot),
     BETACLAW_DEV_CHILD: 'scheduler',
+    WORLD_MODEL_RUNTIME_ROLE: process.env.WORLD_MODEL_WORKER_DATABASE_URL
+      ? 'worker'
+      : process.env.WORLD_MODEL_RUNTIME_ROLE,
     // A fixed id lets the restarted scheduler take over its own lease at once.
     SCHEDULER_INSTANCE_ID: process.env.SCHEDULER_INSTANCE_ID || 'dev-scheduler',
     RUST_LOG: process.env.RUST_LOG || 'info',

@@ -92,16 +92,35 @@ pub fn scopes_from_message_store(db_path: &str) -> Vec<WorldModelScope> {
     let Ok(connection) = crate::db::open(options) else {
         return Vec::new();
     };
-    let Ok(mut statement) = connection.prepare(CONVERSATION_SCOPE_SQL) else {
+    let sql = if connection
+        .prepare("SELECT master_workspace_id FROM conversations LIMIT 0")
+        .is_ok()
+    {
+        "SELECT DISTINCT user_id, persona_id, COALESCE(master_workspace_id,'') FROM conversations WHERE user_id IS NOT NULL AND persona_id IS NOT NULL"
+    } else {
+        CONVERSATION_SCOPE_SQL
+    };
+    let Ok(mut statement) = connection.prepare(sql) else {
         return Vec::new();
     };
     let Ok(rows) = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        let workspace = if row.as_ref().column_count() > 2 {
+            row.get::<_, String>(2)?
+        } else {
+            String::new()
+        };
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            workspace,
+        ))
     }) else {
         return Vec::new();
     };
     rows.filter_map(Result::ok)
-        .map(|(user_id, persona_id)| WorldModelScope::new(user_id, persona_id, Some(String::new())))
+        .map(|(user_id, persona_id, workspace)| {
+            WorldModelScope::new(user_id, persona_id, Some(workspace))
+        })
         .collect()
 }
 

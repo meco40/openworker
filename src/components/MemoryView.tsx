@@ -9,6 +9,8 @@ import { useBulkOperations } from '@/components/memory/hooks/useBulkOperations';
 import { useMemoryEdit } from '@/components/memory/hooks/useMemoryEdit';
 import { PersonaSidebar } from '@/components/memory/components/PersonaSidebar';
 import { MemoryToolbar } from '@/components/memory/components/MemoryToolbar';
+import { MemoryRecall } from '@/components/memory/components/MemoryRecall';
+import { MemoryReview } from '@/components/memory/components/MemoryReview';
 import { MemoryNodeItem } from '@/components/memory/components/MemoryNodeItem';
 import { MemoryPagination } from '@/components/memory/components/MemoryPagination';
 import { resolveSelectedPersonaId } from '@/modules/personas/resolveSelectedPersonaId';
@@ -22,6 +24,7 @@ const MemoryView: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'all' | MemoryType>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [recallVersion, setRecallVersion] = useState(0);
 
   // Debounce query
   useEffect(() => {
@@ -120,7 +123,7 @@ const MemoryView: React.FC = () => {
   }, [selectedPersonaId, clearAllHistory, setErrorMessage]);
 
   return (
-    <div className="animate-in fade-in flex h-full min-h-[70vh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/40 duration-300">
+    <div className="animate-in fade-in flex min-h-[70vh] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/40 duration-300 lg:h-full lg:flex-row">
       <PersonaSidebar
         personas={personas}
         selectedPersonaId={selectedPersonaId}
@@ -128,7 +131,7 @@ const MemoryView: React.FC = () => {
         onCancelEdit={cancelEdit}
       />
 
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
         <MemoryToolbar
           query={query}
           onQueryChange={setQuery}
@@ -155,7 +158,17 @@ const MemoryView: React.FC = () => {
           onApplyBulkDelete={applyBulkDelete}
         />
 
-        <div className="flex-1 scrollbar-thin space-y-3 overflow-y-auto p-4">
+        <div className="min-h-52 flex-1 scrollbar-thin space-y-3 overflow-y-auto p-4">
+          {selectedPersonaId && (
+            <React.Fragment key={selectedPersonaId}>
+              {!loading && <MemoryRecall key={recallVersion} personaId={selectedPersonaId} />}
+              <MemoryReview
+                personaId={selectedPersonaId}
+                onChanged={() => setRecallVersion((value) => value + 1)}
+                onStored={reloadCurrent}
+              />
+            </React.Fragment>
+          )}
           {!selectedPersonaId && (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4 text-sm text-zinc-500">
               Erstelle zuerst eine Persona oder wähle eine bestehende aus.

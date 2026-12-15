@@ -16,6 +16,10 @@ export type KnowledgeGraphApiEdge = {
   target: string;
   relationType: string;
   confidence: number;
+  validFrom?: string;
+  sourceObservationId?: string | null;
+  support?: number;
+  conflict?: boolean;
 };
 
 export type KnowledgeGraphApiPayload = {

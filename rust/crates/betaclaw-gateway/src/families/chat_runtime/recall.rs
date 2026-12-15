@@ -1,6 +1,6 @@
 //! Chat recall: the `RecallPort`.
 //!
-//! Port of `src/server/channels/messages/service/recall/index.ts`. The core `RecallService`
+//! Canonical chats use Hindsight exclusively. For other modes the core `RecallService`
 //! runs the recall, and this adapter supplies its four sources. The chat source searches the
 //! real messages store, the memory source is [`Memory`], the world-model source is
 //! [`WorldRetrieval`], and Knowledge retrieval uses the shared SQLite repositories. Inline
@@ -378,6 +378,8 @@ type Service = RecallService<WorldRetrieval, Knowledge, Memory, ChatSearch>;
 
 pub struct Recall {
     service: Arc<Service>,
+    canonical: Option<Arc<PgHandle>>,
+    strict: bool,
 }
 
 impl Recall {
@@ -393,6 +395,7 @@ impl Recall {
         model: Arc<ModelHubGateway>,
         pg: Arc<PgHandle>,
     ) -> Self {
+        let canonical = world_model.mode.is_canonical().then(|| pg.clone());
         let service = RecallService::new(
             world,
             Knowledge::new(
@@ -411,6 +414,8 @@ impl Recall {
         );
         Self {
             service: Arc::new(service),
+            canonical,
+            strict: is_strict_evidence_recall_enabled(env),
         }
     }
 }
@@ -442,10 +447,42 @@ impl RecallPort for Recall {
         user_input: String,
     ) -> BoxFuture<'_, PortResult<Option<String>>> {
         Box::pin(async move {
-            Ok(self
-                .service
-                .build_recall_context(&conversation, &user_input)
-                .await)
+            let existing = if let Some(pg) = &self.canonical {
+                use betaclaw_core::channels::messages::service::{
+                    recall::utils::memory_user_ids, types::should_recall_memory_for_input,
+                };
+                use betaclaw_core::world_model::db::NormalizedScope;
+                let mut found = None;
+                if let Some(persona) = conversation.persona_id.as_ref().filter(|_| {
+                    conversation.channel_type != "AgentRoom"
+                        && should_recall_memory_for_input(&user_input)
+                }) {
+                    let client =
+                        crate::hindsight::Hindsight::configured().map_err(super::failed)?;
+                    let db = pg.executor().map_err(super::failed)?;
+                    for user_id in memory_user_ids(&conversation) {
+                        let scope = NormalizedScope {
+                            user_id,
+                            persona_id: persona.clone(),
+                            workspace_id: conversation.workspace_id.clone().unwrap_or_default(),
+                        };
+                        let facts = client
+                            .recall(db.as_ref(), &scope, &user_input, 20)
+                            .await
+                            .map_err(super::failed)?;
+                        if !facts.is_empty() {
+                            found = Some(facts);
+                            break;
+                        }
+                    }
+                }
+                found
+            } else {
+                self.service
+                    .build_recall_context(&conversation, &user_input)
+                    .await
+            };
+            Ok(existing)
         })
     }
 
@@ -470,6 +507,52 @@ impl RecallPort for Recall {
         user_input: String,
     ) -> BoxFuture<'_, PortResult<Option<StrictRecallReply>>> {
         Box::pin(async move {
+            if let Some(pg) = &self.canonical {
+                if !self.strict || conversation.channel_type == "AgentRoom" {
+                    return Ok(None);
+                }
+                let Some(persona_id) = conversation.persona_id.clone() else {
+                    return Ok(None);
+                };
+                let client = crate::hindsight::Hindsight::configured().map_err(super::failed)?;
+                let db = pg.executor().map_err(super::failed)?;
+                let mut facts = Vec::new();
+                for user_id in
+                    betaclaw_core::channels::messages::service::recall::utils::memory_user_ids(
+                        &conversation,
+                    )
+                {
+                    let scope = betaclaw_core::world_model::db::NormalizedScope {
+                        user_id,
+                        persona_id: persona_id.clone(),
+                        workspace_id: conversation.workspace_id.clone().unwrap_or_default(),
+                    };
+                    facts = client
+                        .strict_evidence(db.as_ref(), &scope, &user_input)
+                        .await
+                        .map_err(super::failed)?;
+                    if !facts.is_empty() {
+                        break;
+                    }
+                }
+                let content = if facts.is_empty() {
+                    "Dazu habe ich keine belegte Erinnerung.".to_owned()
+                } else {
+                    facts
+                        .iter()
+                        .filter_map(|v| v["content"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                return Ok(Some(StrictRecallReply {
+                    content,
+                    metadata: Some(serde_json::json!({
+                        "ok":true, "runtime":"hindsight", "strictRecall":true,
+                        "candidateCount":facts.len(),
+                        "sources":facts.iter().map(|f|&f["source"]).collect::<Vec<_>>()
+                    })),
+                }));
+            }
             Ok(self
                 .service
                 .build_strict_evidence_reply(&conversation, &user_input)

@@ -62,7 +62,7 @@ export const MemoryToolbar: React.FC<MemoryToolbarProps> = ({
         <div>
           <h3 className="text-sm font-black tracking-widest text-white uppercase">Memory</h3>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onReload}
             disabled={!selectedPersonaId || loading}
@@ -91,7 +91,7 @@ export const MemoryToolbar: React.FC<MemoryToolbarProps> = ({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder="Suche nach Inhalt oder Typ..."
-          className="min-w-[260px] flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-indigo-500"
+          className="min-w-0 flex-1 basis-64 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-indigo-500"
         />
         <select
           value={typeFilter}
@@ -118,7 +118,7 @@ export const MemoryToolbar: React.FC<MemoryToolbarProps> = ({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/40 p-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onToggleSelectPage}
             className="rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"

@@ -5,20 +5,21 @@
 - Purpose: Verbindliche Referenz fuer den Memory-Layer und dessen Betriebsverhalten.
 - Scope: Memory-Erfassung, Recall, Feedback-Learning, Versionierung und API-Anbindung.
 - Source of Truth: This is the active system documentation for this domain and overrides archived documents on conflicts.
-- Last Reviewed: 2026-09-12
+- Last Reviewed: 2026-12-15
 - Related Runbooks: N/A
 
 ---
 
 ## 1. Funktionserläuterung
 
-Das Memory-System liefert persona-, user- und workspace-skopierten Langzeitkontext. PostgreSQL/pgvector im World Model ist kanonisch; Speicherung, Recall, Feedback-Lernen und Versionierung laufen über `MemoryService` mit `PostgresMemoryClient`. Das bestehende Mem0-förmige Interface bleibt nur aus Kompatibilitätsgründen erhalten.
+Das Memory-System trennt Benutzer, Personas und Workspaces. PostgreSQL verwaltet gültige Belege, Versionen und Löschungen. [Hindsight](HINDSIGHT.md) übernimmt den kanonischen Abruf für Chat, strikte Belegsuche und `core_memory_recall`.
 
 ### Kernkonzepte
 
 - **Memory Node**: Eintrag mit `type`, `content`, `importance`, `confidence` und Metadaten
 - **Memory Type**: `fact`, `preference`, `avoidance`, `lesson`, `personality_trait`, `workflow_pattern`
-- **Recall**: Relevante Nodes per PostgreSQL/pgvector-Score + Volltext-Fallback; Mem0 ist nur ein expliziter Legacy-Provider
+- **Recall** prüft die Treffer von Hindsight gegen die aktuelle PostgreSQL-Revision und gewichtet sie nach Anfrage, Aktualität und Belegqualität. Bei Ausfall endet der Abruf mit einem Fehler.
+- **Pflege** zeigt sechs Gedächtnisarten, Ziele, Konflikte, Dubletten und Synchronisierungsstatus. [Regeln und Fristen](HINDSIGHT.md#prüfung-und-pflege-in-memory) steuern die reversible Archivierung und den Kontext.
 - **Feedback Learning**: Positive/negative Rückmeldung verändert Confidence/Importance
 - **Versionierung**: Optimistische Updates via `expectedVersion`
 - **Workspace-Isolation**: Kanonische Lese-/Schreib-/Delete-Pfade führen `userId`,
@@ -34,12 +35,9 @@ Das Memory-System liefert persona-, user- und workspace-skopierten Langzeitkonte
 
 ### 2.1 Komponenten
 
-- `core/memory/types.ts` - zentrale Typdefinitionen
-- `src/server/memory/service.ts` - Business-Logik
-- `src/server/memory/postgresMemoryClient.ts` / `src/server/memory/mem0/` / `src/server/memory/sqliteMemoryClient.ts` - Provider-Adapter
-- `src/server/memory/runtime.ts` - Runtime-Wiring + Produktions-Guards
-- `src/server/memory/userScope.ts` - User-/Channel-Scope-Auflösung
-- `app/api/memory/route.ts` - HTTP-Schnittstelle
+- `rust/crates/betaclaw-memory` verwaltet Einträge und deren Lebenszyklus.
+- `rust/crates/betaclaw-gateway/src/routes/memory.rs` implementiert die HTTP-Schnittstelle.
+- `rust/crates/betaclaw-gateway/src/hindsight.rs` synchronisiert Dokumente und prüft Belege.
 
 ### 2.2 Produktions-Guardrails
 
@@ -49,9 +47,7 @@ Im kanonischen `production`-Betrieb erzwingt der Runtime-Check:
 - `WORLD_MODEL_MODE=canonical`
 - erreichbares kanonisches PostgreSQL mit den World-Model-Runtime-Rollen
 
-Mem0 kann nur durch eine ausdrückliche Legacy-Konfiguration aktiviert werden;
-SQLite bleibt ein scope-gebundener Offline-Fallback. Beide Adapter
-implementieren denselben Service-Vertrag, sind aber nicht kanonisch.
+Mem0 und SQLite sind nur in eigenständig konfigurierten Legacy-Modi verfügbar.
 
 Im `WORLD_MODEL_MODE=canonical`-Modus verwendet der Chat-Recall SQLite nicht.
 SQLite darf nur als wiederaufbaubare Episode-/Ledger-Projektion für bestehende
@@ -176,6 +172,5 @@ npm run lint
 ## Kanonisches Weltmodell
 
 Strukturierte Wahrheit und generische Langzeit-Memory werden im kanonischen
-PostgreSQL-Weltmodell gefuehrt (`src/server/world-model/`). Graphiti und Mem0
-sind wiederaufbaubare Projektionen; Mem0 wird im kanonischen Runtime-Pfad nicht
-benötigt. Details und Aktivierung: `docs/runbooks/WORLD_MODEL_ROLLOUT.md`.
+PostgreSQL-Weltmodell geführt (`rust/crates/betaclaw-world-model`).
+Die Einrichtung und die getrennte Bestandsübernahme beschreibt [Hindsight](HINDSIGHT.md).

@@ -15,15 +15,35 @@ const KnowledgeView: React.FC = () => {
     void refreshPersonas();
   }, [refreshPersonas]);
 
-  const { payload, loading, error, reload } = useKnowledgeGraph(selectedPersonaId);
+  const [localDate, setLocalDate] = useState('');
+  const asOf = localDate ? new Date(localDate).toISOString() : '';
+  const { payload, loading, error, reload } = useKnowledgeGraph(selectedPersonaId, asOf);
 
   return (
-    <div className="animate-in fade-in flex h-full min-h-[70vh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/40 duration-300">
-      <aside className="w-72 border-r border-zinc-800 bg-zinc-900/40 p-4">
+    <div className="animate-in fade-in flex min-h-[70vh] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/40 duration-300 lg:h-full lg:flex-row">
+      <aside className="max-h-56 shrink-0 overflow-y-auto border-b border-zinc-800 bg-zinc-900/40 p-4 lg:max-h-none lg:w-60 lg:border-r lg:border-b-0 xl:w-72">
         <div className="mb-4">
           <h2 className="text-sm font-black tracking-widest text-zinc-100 uppercase">Knowledge</h2>
           <p className="mt-1 text-xs text-zinc-500">
-            Persona wählen, um den Entity-Graph zu visualisieren.
+            Wähle eine Persona und den Zeitpunkt für ihre Beziehungen.
+          </p>
+          <label className="mt-3 block text-xs text-zinc-400">
+            Wissensstand
+            <input
+              type="datetime-local"
+              className="mt-1 w-full rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-100 [color-scheme:dark]"
+              value={localDate}
+              onChange={(event) => setLocalDate(event.currentTarget.value)}
+            />
+          </label>
+          <p className="mt-1 text-xs text-cyan-300" aria-live="polite">
+            {asOf ? (
+              <button className="underline" onClick={() => setLocalDate('')}>
+                Zurück zum aktuellen Stand
+              </button>
+            ) : (
+              'Aktueller Stand'
+            )}
           </p>
         </div>
         <div className="space-y-2">
@@ -50,13 +70,14 @@ const KnowledgeView: React.FC = () => {
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1 p-4">
+      <div className="min-w-0 flex-1 p-2 sm:p-4 lg:overflow-y-auto">
         {!selectedPersonaId ? (
           <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4 text-sm text-zinc-500">
             Erstelle zuerst eine Persona oder wähle eine bestehende aus.
           </div>
         ) : (
           <KnowledgeGraphPanel
+            key={JSON.stringify([selectedPersonaId, asOf])}
             payload={payload}
             loading={loading}
             error={error}
