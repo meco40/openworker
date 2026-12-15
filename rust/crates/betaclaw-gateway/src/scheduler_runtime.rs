@@ -351,7 +351,6 @@ pub struct SchedulerRuntime {
     embedding_worker: Option<EmbeddingWorkerHandle>,
     projection_retry_worker: Option<ProjectionRetryWorkerHandle>,
     workspace_cleanup: Option<crate::workspace_cleanup::WorkspaceCleanupHandle>,
-    swarm_runtime: Option<crate::swarm_runtime::SwarmRuntimeHandle>,
 }
 
 impl SchedulerRuntime {
@@ -361,18 +360,9 @@ impl SchedulerRuntime {
         if let Some(chat) = self.state.chat.get() {
             chat.shutdown();
         }
-        tokio::join!(
-            async {
-                if let Some(cleanup) = self.workspace_cleanup {
-                    cleanup.stop().await;
-                }
-            },
-            async {
-                if let Some(swarm) = self.swarm_runtime {
-                    swarm.stop().await;
-                }
-            }
-        );
+        if let Some(cleanup) = self.workspace_cleanup {
+            cleanup.stop().await;
+        }
         let prospective = self
             .prospective_timer
             .lock()
@@ -578,23 +568,6 @@ pub async fn start_scheduler_runtime(
         owner = crate::background::job_owner("BETACLAW_WORKSPACE_CLEANUP")?,
         "[task-workspaces] status"
     );
-    let swarm_enabled = crate::swarm_runtime::SwarmRuntime::should_run_for_role("scheduler")?;
-    tracing::info!(
-        owner = crate::background::job_owner("BETACLAW_SWARM_RUNNER")?,
-        "[swarm-runtime] status"
-    );
-    let swarm_runtime = if swarm_enabled {
-        Some(
-            crate::swarm_runtime::SwarmRuntime::start(
-                state.clone(),
-                format!("scheduler-{instance_id}"),
-            )
-            .await,
-        )
-    } else {
-        None
-    };
-
     Ok(SchedulerRuntime {
         state,
         instance_id,
@@ -605,7 +578,6 @@ pub async fn start_scheduler_runtime(
         embedding_worker,
         projection_retry_worker,
         workspace_cleanup,
-        swarm_runtime,
     })
 }
 

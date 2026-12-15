@@ -257,36 +257,6 @@ try {
     'Assistant answer was not persisted.',
   );
   assert.equal((await request('/api/health/scheduler')).status, 200);
-  const secondPersona = (
-    await json('/api/personas', {
-      name: 'Swarm peer ' + Date.now(),
-      emoji: '🤖',
-      vibe: 'Release swarm peer',
-    })
-  ).persona;
-  const createdSwarm = await rpc('agent.v2.swarm.create', {
-    title: 'Production swarm smoke',
-    task: 'Reply briefly with release-production-ok.',
-    leadPersonaId: persona.id,
-    units: [
-      { personaId: persona.id, role: 'Lead' },
-      { personaId: secondPersona.id, role: 'Analyst' },
-    ],
-  });
-  await rpc('agent.v2.swarm.deploy', { id: createdSwarm.swarm.id });
-  const swarmDeadline = Date.now() + 30_000;
-  let swarm;
-  while (Date.now() < swarmDeadline) {
-    swarm = (await rpc('agent.v2.swarm.get', { id: createdSwarm.swarm.id })).swarm;
-    assert.notEqual(swarm.status, 'error', 'Rust swarm entered error: ' + JSON.stringify(swarm));
-    if (swarm.artifact?.includes(answer)) break;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  assert(
-    swarm?.artifact?.includes(answer),
-    'Rust scheduler never completed a swarm turn: ' + JSON.stringify(swarm),
-  );
-  await rpc('agent.v2.swarm.update', { id: createdSwarm.swarm.id, status: 'hold', holdFlag: true });
   console.log(
     JSON.stringify({
       ok: true,
@@ -301,7 +271,6 @@ try {
       chat: answer,
       persisted: true,
       scheduler: 200,
-      swarmTurn: true,
       browserLogin: true,
     }),
   );

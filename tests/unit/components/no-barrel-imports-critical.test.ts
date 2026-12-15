@@ -15,9 +15,6 @@ describe('critical client files avoid barrel imports', () => {
     const logsView = read('src/components/LogsView.tsx');
     const memoryView = read('src/components/MemoryView.tsx');
     const profileView = read('src/components/ProfileView.tsx');
-    const agentRoomDetail = read(
-      'src/modules/agent-room/components/layout/AgentRoomDetailPage.tsx',
-    );
 
     expect(configEditor).not.toContain("from '@/components/config/hooks'");
     expect(configEditor).not.toContain("from '@/components/config/components'");
@@ -36,7 +33,5 @@ describe('critical client files avoid barrel imports', () => {
 
     expect(profileView).not.toContain("from '@/components/profile/hooks'");
     expect(profileView).not.toContain("from '@/components/profile/components'");
-
-    expect(agentRoomDetail).not.toContain("from '@/modules/agent-room/components/canvas'");
   });
 });

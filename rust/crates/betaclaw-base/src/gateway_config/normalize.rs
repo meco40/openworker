@@ -687,7 +687,7 @@ mod tests {
 
         assert_eq!(
             error_message(save(&broken)),
-            "ui.defaultView must be one of: dashboard, chat, config, skills, channels, logs, stats, security, profile, tasks, models, personas, memory, knowledge, cron, instances, sessions, nodes, debugger, master, agent-room."
+            "ui.defaultView must be one of: dashboard, chat, config, skills, channels, logs, stats, security, profile, tasks, models, personas, memory, knowledge, cron, instances, sessions, nodes, debugger, master."
         );
     }
 

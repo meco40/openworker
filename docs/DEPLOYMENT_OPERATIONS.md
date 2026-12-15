@@ -268,7 +268,6 @@ WorkingDirectory=/opt/betaclaw
 Environment="NODE_ENV=production"
 Environment="PORT=3000"
 Environment="HOSTNAME=0.0.0.0"
-Environment="SWARM_RUNNER=scheduler"
 Environment="UI_STATIC_DIR=/opt/betaclaw/out"
 EnvironmentFile=-/opt/betaclaw/.env
 
@@ -321,7 +320,6 @@ WorkingDirectory=/opt/betaclaw
 
 # Environment
 Environment="NODE_ENV=production"
-Environment="SWARM_RUNNER=scheduler"
 Environment="SCHEDULER_INSTANCE_ID=scheduler-1"
 EnvironmentFile=-/opt/betaclaw/.env
 
@@ -395,12 +393,11 @@ sudo systemctl restart betaclaw-web.service
 
 ### Core Application Variables
 
-| Variable       | Default       | Description                                              |
-| -------------- | ------------- | -------------------------------------------------------- |
-| `NODE_ENV`     | `development` | Runtime environment: `development`, `production`, `test` |
-| `HOSTNAME`     | `0.0.0.0`     | Server bind address                                      |
-| `PORT`         | `3000`        | HTTP server port                                         |
-| `SWARM_RUNNER` | `server`      | Swarm process: `server` (gateway) or `scheduler`         |
+| Variable   | Default       | Description                                              |
+| ---------- | ------------- | -------------------------------------------------------- |
+| `NODE_ENV` | `development` | Runtime environment: `development`, `production`, `test` |
+| `HOSTNAME` | `0.0.0.0`     | Server bind address                                      |
+| `PORT`     | `3000`        | HTTP server port                                         |
 
 ### Database Configuration
 
@@ -471,7 +468,6 @@ HOSTNAME=0.0.0.0
 PORT=3000
 
 # Service Role (set per service)
-# SWARM_RUNNER=server
 # SCHEDULER_INSTANCE_ID=scheduler-1
 
 # Database

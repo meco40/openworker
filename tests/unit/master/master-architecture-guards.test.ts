@@ -7,17 +7,8 @@ function read(relativePath: string): string {
 }
 
 describe('master architecture guards', () => {
-  it('keeps agent-room routing branch unchanged and independent from master', () => {
+  it('keeps the Master view available from the app shell', () => {
     const source = read('src/modules/app-shell/components/AppShellViewContent.tsx');
-    expect(source).toContain('currentView === View.AGENT_ROOM');
-    expect(source).toContain('label="Agent Room"');
     expect(source).toContain('currentView === View.MASTER');
-  });
-
-  it('keeps agent-room detail header free of master controls', () => {
-    const source = read('src/modules/agent-room/components/layout/AgentRoomDetailPage.tsx');
-    expect(source).not.toContain('Master');
-    expect(source).not.toContain('approve_once');
-    expect(source).not.toContain('approve_always');
   });
 });

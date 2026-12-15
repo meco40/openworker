@@ -13,9 +13,7 @@ pub use betaclaw_base::{
     auth, config, db, gateway, gateway_config, js, logging, safe_error_message,
 };
 pub use betaclaw_channels::channels;
-pub use betaclaw_features::{
-    agent_room, agent_v2, agents, automation, clawhub, debug, proactive, tasks,
-};
+pub use betaclaw_features::{agent_v2, agents, automation, clawhub, debug, proactive, tasks};
 pub use betaclaw_knowledge::knowledge;
 pub use betaclaw_master::master;
 pub use betaclaw_memory::memory;

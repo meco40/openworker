@@ -34,7 +34,6 @@ pub const GATEWAY_EVENTS: &[&str] = &[
     "agent.v2.approval.required",
     "agent.v2.session.completed",
     "agent.v2.error",
-    "agent.room.swarm",
     "tick",
 ];
 
@@ -55,7 +54,6 @@ pub const ROOM_MEMBER_STATUS: &str = "room.member.status";
 pub const ROOM_RUN_STATUS: &str = "room.run.status";
 pub const ROOM_INTERVENTION: &str = "room.intervention";
 pub const ROOM_METRICS: &str = "room.metrics";
-pub const AGENT_ROOM_SWARM: &str = "agent.room.swarm";
 pub const TICK: &str = "tick";
 
 #[cfg(test)]
@@ -78,8 +76,8 @@ mod tests {
     #[test]
     fn event_list_is_stable() {
         // Guards against accidental reordering, which changes the hello-ok payload.
-        assert_eq!(GATEWAY_EVENTS.len(), 29);
+        assert_eq!(GATEWAY_EVENTS.len(), 28);
         assert_eq!(GATEWAY_EVENTS[0], "hello-ok");
-        assert_eq!(GATEWAY_EVENTS[28], "tick");
+        assert_eq!(GATEWAY_EVENTS[27], "tick");
     }
 }

@@ -56,14 +56,4 @@ test.describe('Performance - Stress', () => {
     await page.getByTestId('chat-send-button').click();
     await expect(page.getByTestId('chat-message-agent').last()).toBeVisible({ timeout: 30000 });
   });
-
-  test('handle multiple swarm executions', async ({ page }) => {
-    await page.goto('/');
-    await page
-      .getByRole('button', { name: /Multi-Channel Inbox|Dashboard/i })
-      .first()
-      .click({ timeout: 10000 });
-    const swarmBtn = page.locator('[class*="swarm"]').first();
-    await expect(swarmBtn).toBeVisible({ timeout: 10000 });
-  });
 });

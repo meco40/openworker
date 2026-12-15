@@ -21,8 +21,9 @@ use crate::channels::messages::service::ports::{
     AutoMemoryCandidate, ChatEvents, ConversationWindowInput, ModelGateway, StoreMemoryInput,
     SummaryPort, SummaryRefreshedEvent,
 };
+use crate::channels::messages::service::routing::model_routing::is_agent_room_conversation_record;
 use crate::channels::messages::service::utils::js_regex::suffix_utf16;
-use crate::messages_store::types::{now_iso, ChannelType, Conversation, StoredMessage};
+use crate::messages_store::types::{now_iso, Conversation, StoredMessage};
 use crate::model_hub::service::types::DispatchWithFallbackOptions;
 use crate::model_hub::types::{
     GatewayAuditContext, GatewayAuditKind, GatewayMessage, GatewayRequest, GatewayRole,
@@ -167,15 +168,6 @@ impl SummaryService {
         Ok(())
     }
 
-    /// `isAgentRoomConversation(conversation)` (`summaryService.ts:45-51`).
-    fn is_agent_room(&self, conversation: &Conversation) -> PortResult<bool> {
-        if ChannelType::parse(&conversation.channel_type) == Some(ChannelType::AgentRoom) {
-            return Ok(true);
-        }
-        self.repo
-            .is_agent_room_conversation(&conversation.id, Some(&conversation.user_id))
-    }
-
     /// `maybeStoreAutoSessionMemory` (`summaryService.ts:139-323`).
     async fn maybe_store_auto_session_memory(
         &self,
@@ -185,7 +177,8 @@ impl SummaryService {
         let mode = self.summary.auto_session_memory_mode();
         let conversation_id = conversation.id.as_str();
         let persona_id = conversation.persona_id.clone();
-        let Ok(is_room) = self.is_agent_room(conversation) else {
+        let Ok(is_room) = is_agent_room_conversation_record(conversation, self.repo.as_ref())
+        else {
             return;
         };
         if is_room {
@@ -349,7 +342,8 @@ impl SummaryService {
         messages: &[StoredMessage],
         merged_summary: &str,
     ) {
-        let Ok(is_room) = self.is_agent_room(conversation) else {
+        let Ok(is_room) = is_agent_room_conversation_record(conversation, self.repo.as_ref())
+        else {
             return;
         };
         if is_room {
@@ -470,6 +464,7 @@ mod tests {
         BoxFuture, ConversationContext, KnowledgeLayerFlags, NewConversation, NewProject,
         ProjectRecord, ProjectState, SummaryRefreshedEvent,
     };
+    use crate::messages_store::types::ChannelType;
     use crate::messages_store::types::{InboxItemRecord, InboxListInput, InboxListResult};
     use crate::model_hub::service::types::DispatchWithFallbackOptions;
     use crate::model_hub::types::{GatewayRequest, GatewayResponse};

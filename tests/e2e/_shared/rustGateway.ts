@@ -138,7 +138,7 @@ export interface RustBackendOptions {
 /**
  * The environment of both Rust processes. The E2E contract from the former Node server
  * stays: anonymous loopback auth, exec approvals off, mem0 mock, world model off. The
- * background jobs run in Rust: the gateway runs swarm, the scheduler runs automation.
+ * background jobs run in Rust: the scheduler runs automation.
  */
 export function buildRustBackendEnv(options: RustBackendOptions): NodeJS.ProcessEnv {
   const { port, mem0Port, dataDir } = options;
@@ -166,7 +166,7 @@ export function buildRustBackendEnv(options: RustBackendOptions): NodeJS.Process
     MODEL_HUB_ENCRYPTION_KEY:
       process.env.MODEL_HUB_ENCRYPTION_KEY || randomBytes(32).toString('hex'),
     BETACLAW_EXEC_APPROVALS_REQUIRED: 'false',
-    BETACLAW_SWARM_RUNNER: 'rust',
+
     BETACLAW_WORKSPACE_CLEANUP: 'rust',
     BETACLAW_TELEGRAM_POLLER: 'off',
     MESSAGES_DB_PATH: store('messages.db'),

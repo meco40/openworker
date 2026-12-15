@@ -82,7 +82,7 @@ export const GatewayEvents = {
   AGENT_V2_APPROVAL_REQUIRED: 'agent.v2.approval.required',
   AGENT_V2_SESSION_COMPLETED: 'agent.v2.session.completed',
   AGENT_V2_ERROR: 'agent.v2.error',
-  AGENT_ROOM_SWARM: 'agent.room.swarm',
+
   TICK: 'tick',
 } as const;
 

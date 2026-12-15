@@ -36,18 +36,9 @@ struct Capabilities {
 
 /// `CHANNEL_CAPABILITIES` in `src/server/channels/adapters/capabilities.ts`, in
 /// the same order the TypeScript route lists them.
-const CHANNELS: [(&str, Capabilities); 7] = [
+const CHANNELS: [(&str, Capabilities); 6] = [
     (
         "webchat",
-        Capabilities {
-            inbound: true,
-            outbound: false,
-            pairing: false,
-            streaming: true,
-        },
-    ),
-    (
-        "agent_room",
         Capabilities {
             inbound: true,
             outbound: false,
@@ -357,7 +348,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_keys(&body, &["channels", "generatedAt", "ok"]);
-        assert_eq!(body["channels"].as_array().expect("array").len(), 7);
+        assert_eq!(body["channels"].as_array().expect("array").len(), 6);
         let webchat = entry(&body, "webchat");
         assert_eq!(webchat["status"], "idle");
         assert_eq!(webchat["supportsOutbound"], false);

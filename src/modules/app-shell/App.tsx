@@ -53,8 +53,7 @@ const App: React.FC<AppProps> = ({ initialView }) => {
     useState<ChatStreamDebugState>(DEFAULT_CHAT_STREAM_DEBUG);
   const { activePersonaId, setDataEnabled, setActivePersonaDetailsEnabled } = usePersona();
   const shouldEnableChatData = currentView === View.CHAT;
-  const shouldEnableAgentRuntime =
-    currentView === View.CHAT || currentView === View.CHANNELS || currentView === View.AGENT_ROOM;
+  const shouldEnableAgentRuntime = currentView === View.CHAT || currentView === View.CHANNELS;
   const shouldEnableChannelStateSync = currentView === View.CHAT || currentView === View.CHANNELS;
   const shouldEnablePersonaData = shouldEnableAgentRuntime || currentView === View.PERSONAS;
   const shouldLoadSkills = shouldEnableAgentRuntime || currentView === View.SKILLS;

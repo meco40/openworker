@@ -53,7 +53,6 @@ use rusqlite::Connection;
 
 use crate::db::{default_db_path, open, OpenOptions};
 
-use super::agent_room::AgentRoomQueries;
 use super::channel_bindings::ChannelBindingQueries;
 use super::context::ContextQueries;
 use super::conversations::ConversationQueries;
@@ -64,8 +63,7 @@ use super::migrations::run_migrations;
 use super::projects::ProjectQueries;
 use super::search::SearchQueries;
 use super::types::{
-    AgentRoomSwarmMetrics, AgentRoomSwarmPatch, AgentRoomSwarmRecord, ChannelBinding, Conversation,
-    ConversationContextState, ConversationProjectState, CreateAgentRoomSwarmInput,
+    ChannelBinding, Conversation, ConversationContextState, ConversationProjectState,
     CreateConversationInput, CreateProjectInput, InboxItemRecord, InboxListInput, InboxListResult,
     MessageRepositoryError, PersonaProjectRecord, SaveMessageInput, SearchMessagesOptions,
     StoredMessage, UpsertChannelBindingInput,
@@ -135,10 +133,6 @@ impl MessagesStore {
 
     fn projects(&self) -> ProjectQueries<'_> {
         ProjectQueries::new(&self.connection)
-    }
-
-    fn agent_rooms(&self) -> AgentRoomQueries<'_> {
-        AgentRoomQueries::new(&self.connection)
     }
 
     fn inbox(&self) -> InboxQueries<'_> {
@@ -544,84 +538,21 @@ impl MessagesStore {
             .set_conversation_project_guard_approved(conversation_id, user_id, approved)
     }
 
-    // ─── Agent Room ────────────────────────────────────────────────────────
-
-    /// `createAgentRoomSwarm` — `sqliteMessageRepository.ts:307-334`.
-    pub fn create_agent_room_swarm(
-        &self,
-        input: &CreateAgentRoomSwarmInput<'_>,
-    ) -> Result<AgentRoomSwarmRecord, MessageRepositoryError> {
-        self.agent_rooms().create_agent_room_swarm(input)
-    }
-
-    /// `listAgentRoomSwarms` — `sqliteMessageRepository.ts:336-338`.
-    pub fn list_agent_room_swarms(
-        &self,
-        user_id: &str,
-        limit: i64,
-    ) -> Result<Vec<AgentRoomSwarmRecord>, MessageRepositoryError> {
-        self.agent_rooms().list_agent_room_swarms(user_id, limit)
-    }
-
-    /// `listRunningSwarms` — `sqliteMessageRepository.ts:340-342`.
-    pub fn list_running_swarms(
-        &self,
-        limit: i64,
-    ) -> Result<Vec<AgentRoomSwarmRecord>, MessageRepositoryError> {
-        self.agent_rooms().list_running_swarms(limit)
-    }
-
-    /// `recoverRunningSwarms` — `sqliteMessageRepository.ts:344-346`.
-    pub fn recover_running_swarms(&self) -> Result<usize, MessageRepositoryError> {
-        self.agent_rooms().recover_running_swarms()
-    }
-
-    /// `getAgentRoomSwarm` — `sqliteMessageRepository.ts:348-350`.
-    pub fn get_agent_room_swarm(
-        &self,
-        id: &str,
-        user_id: &str,
-    ) -> Result<Option<AgentRoomSwarmRecord>, MessageRepositoryError> {
-        self.agent_rooms().get_agent_room_swarm(id, user_id)
-    }
-
-    /// `isAgentRoomConversation` — `sqliteMessageRepository.ts:352-355`.
     pub fn is_agent_room_conversation(
         &self,
         conversation_id: &str,
         user_id: Option<&str>,
     ) -> Result<bool, MessageRepositoryError> {
         let normalized_user_id = super::types::scoped_user_id(user_id);
-        self.agent_rooms()
-            .is_agent_room_conversation(conversation_id, normalized_user_id.as_deref())
-    }
-
-    /// `updateAgentRoomSwarm` — `sqliteMessageRepository.ts:357-388`.
-    pub fn update_agent_room_swarm(
-        &self,
-        id: &str,
-        user_id: &str,
-        patch: &AgentRoomSwarmPatch,
-    ) -> Result<Option<AgentRoomSwarmRecord>, MessageRepositoryError> {
-        self.agent_rooms()
-            .update_agent_room_swarm(id, user_id, patch)
-    }
-
-    /// `deleteAgentRoomSwarm` — `sqliteMessageRepository.ts:390-392`.
-    pub fn delete_agent_room_swarm(
-        &self,
-        id: &str,
-        user_id: &str,
-    ) -> Result<bool, MessageRepositoryError> {
-        self.agent_rooms().delete_agent_room_swarm(id, user_id)
-    }
-
-    /// `getAgentRoomSwarmMetrics` — `sqliteMessageRepository.ts:394-396`.
-    pub fn get_agent_room_swarm_metrics(
-        &self,
-        user_id: &str,
-    ) -> Result<AgentRoomSwarmMetrics, MessageRepositoryError> {
-        self.agent_rooms().get_agent_room_swarm_metrics(user_id)
+        // Old rooms may be linked to ordinary chats. Keep them out of memory.
+        self.connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_room_swarms
+             WHERE conversation_id = ?1 AND (?2 IS NULL OR user_id = ?2))",
+                rusqlite::params![conversation_id.trim(), normalized_user_id],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
     }
 }
 
@@ -641,7 +572,6 @@ pub fn default_messages_db_path() -> String {
 mod tests {
     use super::*;
     use crate::messages_store::types;
-    use crate::messages_store::types::{PhaseBufferEntry, SwarmUnit};
     use serde_json::json;
 
     struct TempDir(std::path::PathBuf);
@@ -1031,17 +961,22 @@ mod tests {
             })
             .expect("agent room conversation");
 
-        // A swarm hides its conversation even when the channel type is plain.
         store
-            .create_agent_room_swarm(&CreateAgentRoomSwarmInput {
-                conversation_id: &plain.id,
-                user_id: "u-1",
-                title: "Swarm",
-                task: "Task",
-                lead_persona_id: "p-1",
-                ..Default::default()
-            })
-            .expect("create swarm");
+            .connection()
+            .execute(
+                "INSERT INTO agent_room_swarms
+             (id, conversation_id, user_id, title, task, lead_persona_id, units_json,
+              status, current_phase, created_at, updated_at)
+             VALUES ('legacy', ?1, 'u-1', '', '', '', '[]', 'idle', 'analysis', '', '')",
+                [&plain.id],
+            )
+            .unwrap();
+        assert!(store
+            .is_agent_room_conversation(&plain.id, Some("u-1"))
+            .unwrap());
+        assert!(!store
+            .is_agent_room_conversation(&plain.id, Some("u-2"))
+            .unwrap());
 
         let listed = store.list_conversations(50, Some("u-1")).expect("list");
         assert!(
@@ -1058,13 +993,9 @@ mod tests {
         );
 
         store
-            .delete_agent_room_swarm(
-                &store.list_agent_room_swarms("u-1", 50).expect("swarms")[0]
-                    .id
-                    .clone(),
-                "u-1",
-            )
-            .expect("delete swarm");
+            .connection()
+            .execute("DELETE FROM agent_room_swarms WHERE id = 'legacy'", [])
+            .unwrap();
         let after = store.list_conversations(50, Some("u-1")).expect("list");
         assert_eq!(
             after
@@ -1369,50 +1300,6 @@ mod tests {
         .expect("json");
         assert_eq!(metadata["memoryStatus"], "memory_pending");
         assert!(metadata.get("worldModelProjectionError").is_none());
-    }
-
-    #[test]
-    fn an_empty_swarm_string_patch_is_stored_as_null() {
-        // `patch.sessionId || null`, `patch.currentDeployCommandId || null` and
-        // `patch.swarmTemplate || null`.
-        let dir = TempDir::new("swarm-empty-patch");
-        let store = open(&dir);
-        let conv = store
-            .create_conversation(&CreateConversationInput {
-                channel_type: "AgentRoom",
-                user_id: Some("u-1"),
-                ..Default::default()
-            })
-            .expect("conversation");
-        let created = store
-            .create_agent_room_swarm(&CreateAgentRoomSwarmInput {
-                conversation_id: &conv.id,
-                user_id: "u-1",
-                title: "Swarm",
-                task: "Ship it",
-                lead_persona_id: "p-lead",
-                session_id: Some("s-1"),
-                swarm_template: Some("template"),
-                ..Default::default()
-            })
-            .expect("create");
-
-        let patched = store
-            .update_agent_room_swarm(
-                &created.id,
-                "u-1",
-                &AgentRoomSwarmPatch {
-                    session_id: Some(Some(String::new())),
-                    current_deploy_command_id: Some(Some(String::new())),
-                    swarm_template: Some(Some(String::new())),
-                    ..Default::default()
-                },
-            )
-            .expect("update")
-            .expect("present");
-        assert_eq!(patched.session_id, None);
-        assert_eq!(patched.current_deploy_command_id, None);
-        assert_eq!(patched.swarm_template, None);
     }
 
     #[test]
@@ -2145,156 +2032,6 @@ mod tests {
                 "Conversation has no active persona."
             ))
         ));
-    }
-
-    // ─── Agent Room ────────────────────────────────────────────────────────
-
-    #[test]
-    fn an_agent_room_swarm_round_trips() {
-        let dir = TempDir::new("agent-room");
-        let store = open(&dir);
-        let conv = store
-            .create_conversation(&CreateConversationInput {
-                channel_type: "AgentRoom",
-                user_id: Some("u-1"),
-                ..Default::default()
-            })
-            .expect("conversation");
-
-        let created = store
-            .create_agent_room_swarm(&CreateAgentRoomSwarmInput {
-                conversation_id: &conv.id,
-                user_id: "u-1",
-                title: "Swarm",
-                task: "Ship it",
-                lead_persona_id: "p-lead",
-                units: vec![
-                    SwarmUnit {
-                        persona_id: "p-lead".into(),
-                        role: "lead".into(),
-                    },
-                    SwarmUnit {
-                        persona_id: "p-crit".into(),
-                        role: "critic".into(),
-                    },
-                ],
-                session_id: Some("s-1"),
-                artifact: Some("# draft"),
-                artifact_history: vec!["# v1".into()],
-                last_seq: Some(12.0),
-                search_enabled: Some(true),
-                pause_between_phases: Some(true),
-                ..Default::default()
-            })
-            .expect("create");
-
-        assert_eq!(created.status, types::AgentRoomSwarmStatus::Idle);
-        assert_eq!(created.current_phase, types::AgentRoomSwarmPhase::Analysis);
-        assert_eq!(created.units.len(), 2);
-        assert_eq!(created.artifact, "# draft");
-        assert_eq!(created.artifact_history, vec!["# v1".to_string()]);
-        assert_eq!(created.last_seq, 12);
-        assert!(created.search_enabled);
-        assert!(created.pause_between_phases);
-        assert_eq!(created.friction.level, "low");
-        assert!(created.phase_buffer.is_empty());
-        assert!(store
-            .is_agent_room_conversation(&conv.id, Some("u-1"))
-            .expect("is agent room"));
-
-        let patched = store
-            .update_agent_room_swarm(
-                &created.id,
-                "u-1",
-                &AgentRoomSwarmPatch {
-                    status: Some(types::AgentRoomSwarmStatus::Running),
-                    current_phase: Some(types::AgentRoomSwarmPhase::Critique),
-                    phase_buffer: Some(vec![PhaseBufferEntry::Speaker {
-                        persona_id: "p-crit".into(),
-                    }]),
-                    swarm_template: Some(Some("research".into())),
-                    hold_flag: Some(true),
-                    ..Default::default()
-                },
-            )
-            .expect("update")
-            .expect("still present");
-        assert_eq!(patched.status, types::AgentRoomSwarmStatus::Running);
-        assert_eq!(patched.current_phase, types::AgentRoomSwarmPhase::Critique);
-        assert_eq!(patched.phase_buffer.len(), 1);
-        assert_eq!(patched.swarm_template.as_deref(), Some("research"));
-        assert!(patched.hold_flag);
-
-        let metrics = store.get_agent_room_swarm_metrics("u-1").expect("metrics");
-        assert_eq!(metrics.running_swarms, 1);
-        assert_eq!(metrics.hold_swarms, 1);
-        assert!(metrics.last_error_at.is_none());
-
-        assert_eq!(store.list_running_swarms(50).expect("running").len(), 1);
-        assert_eq!(store.recover_running_swarms().expect("recover"), 1);
-        let recovered = store
-            .get_agent_room_swarm(&created.id, "u-1")
-            .expect("read")
-            .expect("present");
-        assert_eq!(recovered.status, types::AgentRoomSwarmStatus::Hold);
-
-        assert!(store
-            .update_agent_room_swarm("nope", "u-1", &AgentRoomSwarmPatch::default())
-            .expect("update missing")
-            .is_none());
-        assert!(!store
-            .delete_agent_room_swarm(&created.id, "u-2")
-            .expect("foreign delete"));
-        assert!(store
-            .delete_agent_room_swarm(&created.id, "u-1")
-            .expect("delete"));
-        assert_eq!(
-            store.list_agent_room_swarms("u-1", 50).expect("list").len(),
-            0
-        );
-    }
-
-    #[test]
-    fn a_legacy_phase_buffer_string_is_upgraded_on_read() {
-        let dir = TempDir::new("phase-buffer-legacy");
-        let store = open(&dir);
-        let conv = conversation(&store, Some("u-1"));
-        let swarm = store
-            .create_agent_room_swarm(&CreateAgentRoomSwarmInput {
-                conversation_id: &conv.id,
-                user_id: "u-1",
-                title: "Swarm",
-                task: "Task",
-                lead_persona_id: "p-1",
-                ..Default::default()
-            })
-            .expect("create");
-
-        store
-            .connection()
-            .execute(
-                "UPDATE agent_room_swarms SET phase_buffer_json = ?1 WHERE id = ?2",
-                rusqlite::params![r#"["agentsession:p-1:s-1:5","speaker:p-2"]"#, swarm.id],
-            )
-            .expect("seed legacy buffer");
-
-        let read = store
-            .get_agent_room_swarm(&swarm.id, "u-1")
-            .expect("read")
-            .expect("present");
-        assert_eq!(
-            read.phase_buffer,
-            vec![
-                PhaseBufferEntry::AgentSession {
-                    persona_id: "p-1".into(),
-                    session_id: "s-1".into(),
-                    last_seq: 5,
-                },
-                PhaseBufferEntry::Speaker {
-                    persona_id: "p-2".into(),
-                },
-            ]
-        );
     }
 
     // ─── Legacy user id ────────────────────────────────────────────────────

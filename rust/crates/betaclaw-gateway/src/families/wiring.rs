@@ -40,18 +40,14 @@ use betaclaw_core::channels::ws::ports::{
 };
 use betaclaw_core::gateway::broadcast::broadcast_to_user as broadcast;
 use betaclaw_core::gateway::protocol::ErrorCode;
-use betaclaw_core::messages_store::types::{
-    AgentRoomSwarmPatch, AgentRoomSwarmPhase, AgentRoomSwarmStatus, CreateAgentRoomSwarmInput,
-    PhaseBufferEntry, SwarmFriction, SwarmUnit,
-};
 use betaclaw_core::messages_store::{InboxListInput, InboxListResult, MessagesStore};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde::Serialize;
+use serde_json::{json, Value};
 
 use super::channels_wire::Services as ChannelServices;
 use super::master::automation::AutomationRuntimePort;
 use super::master::skills::{SkillDispatcher, SkillFuture, SkillInvocation};
-use super::ws_wire::ports::{InboxRateLimit, InboxStore, SwarmStore};
+use super::ws_wire::ports::{InboxRateLimit, InboxStore};
 use super::ws_wire::WsServices;
 use crate::routes::inbox::RateDecision;
 use crate::state::SharedState;
@@ -271,7 +267,7 @@ impl SkillDispatcher for Unwired {
     }
 }
 
-/// The message repository behind the swarm and inbox ports.
+/// The message repository behind the inbox port.
 pub struct MessagesPorts(SharedState);
 
 fn store_error(error: impl std::fmt::Display) -> HandlerError {
@@ -290,162 +286,6 @@ impl MessagesPorts {
             .messages
             .try_lock()
             .map_err(|_| HandlerError::new(ErrorCode::Unavailable, "The message store is busy."))
-    }
-}
-
-/// `createAgentRoomSwarm` input, as the WS handler sends it.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NewSwarm {
-    conversation_id: String,
-    user_id: String,
-    title: String,
-    task: String,
-    lead_persona_id: String,
-    #[serde(default)]
-    units: Vec<SwarmUnit>,
-    session_id: Option<String>,
-    status: Option<AgentRoomSwarmStatus>,
-    current_phase: Option<AgentRoomSwarmPhase>,
-    consensus_score: Option<f64>,
-    hold_flag: Option<bool>,
-    artifact: Option<String>,
-    #[serde(default)]
-    artifact_history: Vec<String>,
-    friction: Option<SwarmFriction>,
-}
-
-/// `updateAgentRoomSwarm` patch, as the WS handler sends it. A missing key leaves the
-/// field alone. A `null` on a nullable field clears it, and the double `Option` keeps
-/// that apart from "missing".
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SwarmPatch {
-    #[serde(default, deserialize_with = "double_option")]
-    session_id: Option<Option<String>>,
-    title: Option<String>,
-    task: Option<String>,
-    lead_persona_id: Option<String>,
-    units: Option<Vec<SwarmUnit>>,
-    status: Option<AgentRoomSwarmStatus>,
-    current_phase: Option<AgentRoomSwarmPhase>,
-    consensus_score: Option<i64>,
-    hold_flag: Option<bool>,
-    artifact: Option<String>,
-    artifact_history: Option<Vec<String>>,
-    friction: Option<SwarmFriction>,
-    last_seq: Option<i64>,
-    #[serde(default, deserialize_with = "double_option")]
-    current_deploy_command_id: Option<Option<String>>,
-    search_enabled: Option<bool>,
-    #[serde(default, deserialize_with = "double_option")]
-    swarm_template: Option<Option<String>>,
-    pause_between_phases: Option<bool>,
-    phase_buffer: Option<Vec<PhaseBufferEntry>>,
-}
-
-fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Some)
-}
-
-impl SwarmStore for MessagesPorts {
-    fn is_agent_room_conversation(
-        &self,
-        conversation_id: &str,
-        user_id: &str,
-    ) -> Result<bool, HandlerError> {
-        self.messages()?
-            .is_agent_room_conversation(conversation_id, Some(user_id))
-            .map_err(store_error)
-    }
-
-    fn create(&self, input: Value) -> Result<Value, HandlerError> {
-        let swarm: NewSwarm = serde_json::from_value(input)
-            .map_err(|error| HandlerError::invalid(error.to_string()))?;
-        let record = self
-            .messages()?
-            .create_agent_room_swarm(&CreateAgentRoomSwarmInput {
-                conversation_id: &swarm.conversation_id,
-                user_id: &swarm.user_id,
-                title: &swarm.title,
-                task: &swarm.task,
-                lead_persona_id: &swarm.lead_persona_id,
-                units: swarm.units,
-                session_id: swarm.session_id.as_deref(),
-                status: swarm.status,
-                current_phase: swarm.current_phase,
-                consensus_score: swarm.consensus_score,
-                hold_flag: swarm.hold_flag,
-                artifact: swarm.artifact.as_deref(),
-                artifact_history: swarm.artifact_history,
-                friction: swarm.friction,
-                ..Default::default()
-            })
-            .map_err(store_error)?;
-        to_value(record)
-    }
-
-    fn list(&self, user_id: &str, limit: u64) -> Result<Vec<Value>, HandlerError> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.messages()?
-            .list_agent_room_swarms(user_id, limit)
-            .map_err(store_error)?
-            .into_iter()
-            .map(to_value)
-            .collect()
-    }
-
-    fn get(&self, id: &str, user_id: &str) -> Result<Option<Value>, HandlerError> {
-        let record = self
-            .messages()?
-            .get_agent_room_swarm(id, user_id)
-            .map_err(store_error)?;
-        record.map(to_value).transpose()
-    }
-
-    fn update(
-        &self,
-        id: &str,
-        user_id: &str,
-        patch: Map<String, Value>,
-    ) -> Result<Option<Value>, HandlerError> {
-        let patch: SwarmPatch = serde_json::from_value(Value::Object(patch))
-            .map_err(|error| HandlerError::invalid(error.to_string()))?;
-        let patch = AgentRoomSwarmPatch {
-            session_id: patch.session_id,
-            title: patch.title,
-            task: patch.task,
-            lead_persona_id: patch.lead_persona_id,
-            units: patch.units,
-            status: patch.status,
-            current_phase: patch.current_phase,
-            consensus_score: patch.consensus_score,
-            hold_flag: patch.hold_flag,
-            artifact: patch.artifact,
-            artifact_history: patch.artifact_history,
-            friction: patch.friction,
-            last_seq: patch.last_seq,
-            current_deploy_command_id: patch.current_deploy_command_id,
-            search_enabled: patch.search_enabled,
-            swarm_template: patch.swarm_template,
-            pause_between_phases: patch.pause_between_phases,
-            phase_buffer: patch.phase_buffer,
-        };
-        let record = self
-            .messages()?
-            .update_agent_room_swarm(id, user_id, &patch)
-            .map_err(store_error)?;
-        record.map(to_value).transpose()
-    }
-
-    fn delete(&self, id: &str, user_id: &str) -> Result<bool, HandlerError> {
-        self.messages()?
-            .delete_agent_room_swarm(id, user_id)
-            .map_err(store_error)
     }
 }
 
@@ -1075,7 +915,6 @@ pub fn ws_services(state: &SharedState) -> WsServices {
         pairing: pairing_port,
         sessions: Arc::new(AgentV2SessionsPort(state.clone())),
         events: Arc::new(RegistryEvents(state.clone())),
-        swarms: messages.clone(),
         inbox: messages,
         inbox_rate_limit: Arc::new(InboxLimit(state.clone())),
     }

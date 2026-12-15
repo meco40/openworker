@@ -357,7 +357,6 @@ function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
         '-e',
         'BETACLAW_TELEGRAM_POLLER',
         '-e',
-        'BETACLAW_SWARM_RUNNER',
         '-e',
         'BETACLAW_WORKSPACE_CLEANUP',
         '-e',

@@ -1,4 +1,4 @@
-//! Smaller domains: agents, agent room, agent v2, automation, clawhub, debug, proactive and tasks.
+//! Smaller domains: agents, agent v2, automation, clawhub, debug, proactive and tasks.
 //!
 //! Split out of `betaclaw-core` so a change here rebuilds only this crate and
 //! its dependents. Each module names the TypeScript source it mirrors.
@@ -10,7 +10,6 @@ use betaclaw_base::safe_error_message;
 use betaclaw_store::messages_store;
 use betaclaw_store::stats;
 
-pub mod agent_room;
 pub mod agent_v2;
 pub mod agents;
 pub mod automation;

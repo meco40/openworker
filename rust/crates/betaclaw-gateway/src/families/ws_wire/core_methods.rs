@@ -439,9 +439,9 @@ mod tests {
         let (client, _rx) = test_client();
         let body = payload(invoke(&services, "channels.list", json!({}), &client).await);
         let channels = body["channels"].as_array().unwrap();
-        assert_eq!(channels.len(), 7);
+        assert_eq!(channels.len(), 6);
         assert_eq!(channels[0]["channel"], "webchat");
-        assert_eq!(channels[3]["accounts"], json!([{"id": "acc"}]));
+        assert_eq!(channels[2]["accounts"], json!([{"id": "acc"}]));
 
         fake.state.lock().unwrap().fail = Some(HandlerError::plain("boom"));
         let err = failure(invoke(&services, "channels.list", json!({}), &client).await);

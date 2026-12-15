@@ -16,7 +16,7 @@ bleiben Benutzeroberfläche (statischer Export im Gateway). Es laufen nur Rust-G
 | WebSocket     | `server.ts:120-213`. Endpunkt `/ws?protocol=v2`, JSON-Frames `req`/`res`/`event`/`stream`, 38 Methoden, 29 Events, 5 Verbindungen/User (429), 16 MB Payload, 600 req/min, Backpressure >1,5 MB → 1008, Tick 30 s, Ping/Pong-Sweep                                                                                                                                                                                           |
 | Auth          | NextAuth v4 Credentials + JWT. Session-Cookie ist JWE `dir`/`A256GCM`, Key = HKDF-SHA256(`NEXTAUTH_SECRET`, salt=Cookie-Name, info=`NextAuth.js Generated Encryption Key (…)`, 32 B). Users in `.local/auth.db`, scrypt (N=16384, r=8, p=1, 64 B) mit Legacy-SHA256-Upgrade. Login-Limiter 10 Fehlversuche/15 min pro E-Mail und IP. `proxyPolicy.ts` erzwingt Loopback-Peer + Host + Fetch-Metadata                        |
 | Persistenz    | SQLite (`better-sqlite3`) ca. 19 DBs mit TS-Code-Migrationen (`_migrations`), Pragmas WAL/foreign_keys/busy_timeout 30 s (`src/server/db/sqlite.ts:41-77`). PostgreSQL/pgvector nur World-Model (`src/server/world-model/db.ts`), 19 `.sql`-Dateien + `_world_model_migrations` + `pg_advisory_lock`, RLS-Rollen `world_model_app`/`world_model_worker`, Tenant-Scope über `world_model_set_scope($1,$2,$3)` je Transaktion |
-| Scheduler     | `scheduler.ts`: Automation-Tick 15 s, Knowledge-Ingestion, Outbox-Dispatcher 10 s, Prospective-Runtime, Embedding-Worker 30 s, Projection-Retry 30 s, Swarm-Orchestrator über `SWARM_RUNNER`. Lease in `automation_scheduler_lease`                                                                                                                                                                                         |
+| Scheduler     | `scheduler.ts`: Automation-Tick 15 s, Knowledge-Ingestion, Outbox-Dispatcher 10 s, Prospective-Runtime, Embedding-Worker 30 s, Projection-Retry 30 s. Lease in `automation_scheduler_lease`                                                                                                                                                                                                                                 |
 | Integrationen | Fast alles rohes `fetch`. Einziger echter SDK ist `@google/genai` (5 Stellen). Playwright/Python/Shell über `child_process`                                                                                                                                                                                                                                                                                                 |
 | Tests         | 726 Dateien / 81.406 LOC. 368 importieren `@/server/*` tieflinks. 79 nutzen echtes SQLite `:memory:`. Coverage-Gate 70 % mit ca. 90 Ausschlusspfaden. 2 Architektur-Guards parsen TS-Imports                                                                                                                                                                                                                                |
 | Infra         | `node:22-bookworm-slim`, Compose `postgres` + `migrate` + `web` + `scheduler`, 3 Volumes. Vor Projektstart kein Rust-Toolchain im Repo                                                                                                                                                                                                                                                                                      |
@@ -74,22 +74,22 @@ demselben Advisory-Lock-Verfahren angewendet.
 
 ## 4. Migrationsreihenfolge
 
-| #   | Slice                                                              | LOC       | Inhalt                                                                                                                     |
-| --- | ------------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| S0  | Fundament                                                          | ca. 2k    | axum-Server, Auth-Gate, Reverse-Proxy, Docker, CI. Topologie „Rust besitzt 3000"                                           |
-| S1  | Transport, Auth, Gateway-WS, Observability                         | ca. 3k    | JWE-Auth, scrypt, SQLite, WS-Framing/Registry/Broadcast/Keepalive, Rate-Limits, Event-Bus. `/api/logs*`, `/api/security/*` |
-| S2  | Config, Gateway-Config, Personas, Security-Routen                  | ca. 3k    | kleine isolierte DBs, Sicherheits-Flags                                                                                    |
-| S3  | Messages/Conversations/Inbox/Sessions-Store                        | ca. 6k    | reine SQLite-Repos, trägt Chat und Agent-Room                                                                              |
-| S4  | Model Hub                                                          | ca. 5.8k  | 15 Provider, Pipeline, Crypto, Embeddings. Mechanischster Code, entsperrt alles LLM-abhängige                              |
-| S5  | Memory                                                             | ca. 5.7k  | postgres/sqlite/mem0 Provider                                                                                              |
-| S6  | World Model                                                        | ca. 11.4k | pg-Repos, Retrieval, Projector, Outbox, Graphiti-Client                                                                    |
-| S7  | Knowledge                                                          | ca. 8.7k  | Ingestion, Retrieval, Repos                                                                                                |
-| S8  | Chat-Dispatch, Recall, Subagents, Tool-Loop                        | ca. 9k    | WS-Streaming `chat.*`                                                                                                      |
-| S9  | Master                                                             | ca. 7.2k  | Runs, Approvals, Notes, Reminders, Delegation, Gmail, Toolforge                                                            |
-| S10 | Tasks, Workspaces, Agents, Automation                              | ca. 6k    |                                                                                                                            |
-| S11 | Skills-Handler und Exec-Freigaben                                  | ca. 4.5k  | shell/python/playwright/process, sicherheitskritisch                                                                       |
-| S12 | Stats, Clawhub, Proactive, Debug, Files, Ops, Agent-v2, Agent-Room | ca. 8k    |                                                                                                                            |
-| S13 | Endzustand                                                         | —         | `betaclaw-scheduler` ersetzt `scheduler.ts`; `app/api/**`, `server.ts`, `proxy.ts`, `src/auth.ts` gelöscht                 |
+| #   | Slice                                                  | LOC       | Inhalt                                                                                                                     |
+| --- | ------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------- |
+| S0  | Fundament                                              | ca. 2k    | axum-Server, Auth-Gate, Reverse-Proxy, Docker, CI. Topologie „Rust besitzt 3000"                                           |
+| S1  | Transport, Auth, Gateway-WS, Observability             | ca. 3k    | JWE-Auth, scrypt, SQLite, WS-Framing/Registry/Broadcast/Keepalive, Rate-Limits, Event-Bus. `/api/logs*`, `/api/security/*` |
+| S2  | Config, Gateway-Config, Personas, Security-Routen      | ca. 3k    | kleine isolierte DBs, Sicherheits-Flags                                                                                    |
+| S3  | Messages/Conversations/Inbox/Sessions-Store            | ca. 6k    | reine SQLite-Repos, trägt Chat und Inbox                                                                                   |
+| S4  | Model Hub                                              | ca. 5.8k  | 15 Provider, Pipeline, Crypto, Embeddings. Mechanischster Code, entsperrt alles LLM-abhängige                              |
+| S5  | Memory                                                 | ca. 5.7k  | postgres/sqlite/mem0 Provider                                                                                              |
+| S6  | World Model                                            | ca. 11.4k | pg-Repos, Retrieval, Projector, Outbox, Graphiti-Client                                                                    |
+| S7  | Knowledge                                              | ca. 8.7k  | Ingestion, Retrieval, Repos                                                                                                |
+| S8  | Chat-Dispatch, Recall, Subagents, Tool-Loop            | ca. 9k    | WS-Streaming `chat.*`                                                                                                      |
+| S9  | Master                                                 | ca. 7.2k  | Runs, Approvals, Notes, Reminders, Delegation, Gmail, Toolforge                                                            |
+| S10 | Tasks, Workspaces, Agents, Automation                  | ca. 6k    |                                                                                                                            |
+| S11 | Skills-Handler und Exec-Freigaben                      | ca. 4.5k  | shell/python/playwright/process, sicherheitskritisch                                                                       |
+| S12 | Stats, Clawhub, Proactive, Debug, Files, Ops, Agent-v2 | ca. 8k    |                                                                                                                            |
+| S13 | Endzustand                                             | —         | `betaclaw-scheduler` ersetzt `scheduler.ts`; `app/api/**`, `server.ts`, `proxy.ts`, `src/auth.ts` gelöscht                 |
 
 Pro Slice gilt: Die TypeScript-Implementierung bleibt bestehen, bis Vertrags- und
 Integrationstests die Parität belegen. Das Entfernungskriterium wird nach jedem Slice in
@@ -132,13 +132,13 @@ Die frühere Matrix mit viermal „erfüllt“ für jeden Slice war zu weitgehen
 Quelltext, deklarierte Routen und erfolgreiche Einzeltests beweisen keine
 vollständige Verhaltensparität. Stand der lokalen Prüfung vom 2026-10-29:
 
-| Bereich                                                  | Code / Runtime                                                | Verhaltensnachweis                                                          | Grenze                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| S0–S3: Gateway, Auth, Config, Personas, Chat-Speicher    | nativ angeschlossen                                           | Rust-Gates, echte NextAuth-Kreuztests, Routen-Paritätsfälle                 | jeweils geprüfte Fälle                                     |
-| S4: Model Hub                                            | nativ angeschlossen                                           | Adapter-Tests; lokaler HTTP-Modell-/Embedding-Provider im Smoke             | reale Providerkonten nicht erneut geprüft                  |
-| S5–S7: Memory, World Model, Knowledge                    | nativ angeschlossen                                           | Unit-/Paritätsfälle; echter PostgreSQL-Treibertest und kanonischer Smoke    | Graphiti/Mem0/Live-Provider nicht vollständig abgenommen   |
-| S8–S12: Chat, Master, Tasks, Skills, Ops, Agent-v2/Swarm | nativ angeschlossen                                           | jeweilige Rust-/TS-Fälle; gemeinsamer Swarm-Trace; Tool-Laufzeiten im Image | externe Mail-/Kanal-/Gerätepfade bleiben separate Abnahmen |
-| S13: Lieferung und Hintergrundjobs                       | Rust-Gateway/Scheduler, statische UI, gemeinsame Job-Besitzer | lokale Images, Browser/HMR und isolierter Compose-Smoke                     | kein Deployment oder Produktions-Cutover durchgeführt      |
+| Bereich                                               | Code / Runtime                                                | Verhaltensnachweis                                                       | Grenze                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| S0–S3: Gateway, Auth, Config, Personas, Chat-Speicher | nativ angeschlossen                                           | Rust-Gates, echte NextAuth-Kreuztests, Routen-Paritätsfälle              | jeweils geprüfte Fälle                                     |
+| S4: Model Hub                                         | nativ angeschlossen                                           | Adapter-Tests; lokaler HTTP-Modell-/Embedding-Provider im Smoke          | reale Providerkonten nicht erneut geprüft                  |
+| S5–S7: Memory, World Model, Knowledge                 | nativ angeschlossen                                           | Unit-/Paritätsfälle; echter PostgreSQL-Treibertest und kanonischer Smoke | Graphiti/Mem0/Live-Provider nicht vollständig abgenommen   |
+| S8–S12: Chat, Master, Tasks, Skills, Ops, Agent-v2    | nativ angeschlossen                                           | jeweilige Rust-/TS-Fälle; Tool-Laufzeiten im Image                       | externe Mail-/Kanal-/Gerätepfade bleiben separate Abnahmen |
+| S13: Lieferung und Hintergrundjobs                    | Rust-Gateway/Scheduler, statische UI, gemeinsame Job-Besitzer | lokale Images, Browser/HMR und isolierter Compose-Smoke                  | kein Deployment oder Produktions-Cutover durchgeführt      |
 
 Die Routenprüfung vergleicht 188 erforderliche Pfad-/Methodenpaare mit
 Rust-Deklarationen. TypeScript-Exports werden per AST, Rust-Router per
@@ -228,6 +228,10 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
    erzeugten Statements.
 
 ## 7. Fortschrittsnotizen
+
+### Agent Room entfernt
+
+Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.swarm`, die Swarm-Metriken und der Hintergrunddienst entfallen. Der Gateway bietet 30 WebSocket-Methoden und sechs Kanäle an. Agent-v2-Sitzungen und Master bleiben eigenständig. Das bestehende SQLite-Schema und die Filter für frühere Raumgespräche bleiben erhalten, damit diese Daten weiterhin von Inbox, Memory und Zusammenfassungen getrennt sind. Frühere Einträge zu Swarms beschreiben den historischen Stand.
 
 ### PostgreSQL-Abnahme der Assertion-Migration 020
 

@@ -11,7 +11,7 @@
 
 ## Overview
 
-The Master Agent is implemented as a dedicated vertical slice with a system-persona front end and a guarded runtime back end. It does not change Agent Room execution behavior.
+The Master Agent is implemented as a dedicated vertical slice with a system-persona front end and a guarded runtime back end.
 
 - UI: `View.MASTER` + `src/modules/master/components/*`
 - API: `app/api/master/*`
@@ -27,8 +27,6 @@ The Master Agent is implemented as a dedicated vertical slice with a system-pers
   - `MASTER_SUBAGENT_SESSIONS_ENABLED`
   - `MASTER_OPERATOR_EVENTS_ENABLED`
 
-Agent Room remains chat-only.
-
 ## Core Contracts
 
 - Approval modes: `approve_once`, `approve_always`, `deny`
@@ -38,7 +36,7 @@ Agent Room remains chat-only.
   - system mode: normalized to `persona:<masterPersonaId>:<workspaceId>` and rooted at `personas/master/projects/workspaces/<workspace>`
   - legacy mode: remains bound to the requested persona scope `persona:<personaId>:<workspaceId>`
 - Side effects: idempotency keys + action ledger (`master_action_ledger`) provide replay-safe execution
-- Normal persona paths: the `Master` system persona stays visible in Personas UI but is filtered out of normal chat/swarm persona selection in V1
+- Normal persona paths: the `Master` system persona stays visible in Personas UI but is filtered out of normal chat persona selection in V1
 
 ## Runtime Topology
 

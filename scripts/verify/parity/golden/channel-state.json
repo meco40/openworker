@@ -17,19 +17,6 @@
           "supportsStreaming": true
         },
         {
-          "channel": "agent_room",
-          "status": "idle",
-          "externalPeerId": null,
-          "peerName": null,
-          "transport": null,
-          "lastSeenAt": null,
-          "accounts": null,
-          "supportsInbound": true,
-          "supportsOutbound": false,
-          "supportsPairing": false,
-          "supportsStreaming": true
-        },
-        {
           "channel": "telegram",
           "status": "idle",
           "externalPeerId": null,

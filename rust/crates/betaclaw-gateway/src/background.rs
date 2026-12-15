@@ -6,11 +6,7 @@ use tokio::task::JoinHandle;
 
 /// Switches that choose who runs a background job. The Node implementations were
 /// removed, so the only owners are `rust` and `off`.
-pub const JOB_SWITCHES: [&str; 3] = [
-    "BETACLAW_TELEGRAM_POLLER",
-    "BETACLAW_SWARM_RUNNER",
-    "BETACLAW_WORKSPACE_CLEANUP",
-];
+pub const JOB_SWITCHES: [&str; 2] = ["BETACLAW_TELEGRAM_POLLER", "BETACLAW_WORKSPACE_CLEANUP"];
 
 /// Parses one job switch. Unset or blank means `rust`. `node` and unknown values are
 /// errors, so a stale setting stops the process instead of silently disabling a job.
@@ -75,8 +71,8 @@ mod tests {
         for value in [Some("off"), Some("OFF"), Some("false"), Some("0")] {
             assert_eq!(parse_job_owner("X", value), Ok("off"));
         }
-        let node = parse_job_owner("BETACLAW_SWARM_RUNNER", Some("node")).unwrap_err();
-        assert!(node.contains("BETACLAW_SWARM_RUNNER=node"), "{node}");
+        let node = parse_job_owner("BETACLAW_WORKSPACE_CLEANUP", Some("node")).unwrap_err();
+        assert!(node.contains("BETACLAW_WORKSPACE_CLEANUP=node"), "{node}");
         assert!(node.contains("removed"), "{node}");
         assert!(parse_job_owner("X", Some("yes")).is_err());
     }

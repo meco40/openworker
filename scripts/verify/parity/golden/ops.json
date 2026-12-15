@@ -83,11 +83,6 @@
           "tokensToday": 0,
           "vectorNodeCount": 0,
           "ramUsageBytes": 149422080,
-          "agentRoom": {
-            "runningSwarms": 0,
-            "holdSwarms": 0,
-            "lastErrorAt": null
-          },
           "automation": {
             "activeRules": 0,
             "queuedRuns": 0,
@@ -140,7 +135,7 @@
           "generatedAt": "2026-10-31T20:10:39.316Z"
         }
       },
-      "text": "{\"ok\":true,\"metrics\":{\"uptimeSeconds\":4,\"activeWsSessions\":0,\"tokensToday\":0,\"vectorNodeCount\":0,\"ramUsageBytes\":149422080,\"agentRoom\":{\"runningSwarms\":0,\"holdSwarms\":0,\"lastErrorAt\":null},\"automation\":{\"activeRules\":0,\"queuedRuns\":0,\"runningRuns\":0,\"deadLetterRuns\":0,\"leaseAgeSeconds\":null},\"inbox\":{\"queries\":{\"http\":0,\"ws\":0},\"queryLatencyMs\":{\"httpP95\":null,\"httpP99\":null,\"wsP95\":null,\"wsP99\":null},\"liveInsertLatencyMs\":{\"p95\":null,\"p99\":null},\"events\":{\"emitted\":0,\"dropped\":0,\"dropRate\":null,\"upserts\":0,\"deletes\":0},\"reconnectResyncCount\":0},\"rooms\":null,\"knowledge\":{\"episodeCount\":0,\"ledgerCount\":0,\"retrievalErrorCount\":0,\"latestIngestionAt\":null,\"ingestionLagMs\":0},\"worldModel\":{\"mode\":\"off\",\"status\":\"degraded\",\"pendingObservations\":1258,\"outboxDeadLetters\":5,\"outboxAgeMs\":6395081490,\"dueOpenLoops\":12,\"projectionLagMs\":54203721,\"embeddingsTotal\":1011},\"generatedAt\":\"2026-10-31T20:10:39.316Z\"}}"
+      "text": "{\"ok\":true,\"metrics\":{\"uptimeSeconds\":4,\"activeWsSessions\":0,\"tokensToday\":0,\"vectorNodeCount\":0,\"ramUsageBytes\":149422080,\"automation\":{\"activeRules\":0,\"queuedRuns\":0,\"runningRuns\":0,\"deadLetterRuns\":0,\"leaseAgeSeconds\":null},\"inbox\":{\"queries\":{\"http\":0,\"ws\":0},\"queryLatencyMs\":{\"httpP95\":null,\"httpP99\":null,\"wsP95\":null,\"wsP99\":null},\"liveInsertLatencyMs\":{\"p95\":null,\"p99\":null},\"events\":{\"emitted\":0,\"dropped\":0,\"dropRate\":null,\"upserts\":0,\"deletes\":0},\"reconnectResyncCount\":0},\"rooms\":null,\"knowledge\":{\"episodeCount\":0,\"ledgerCount\":0,\"retrievalErrorCount\":0,\"latestIngestionAt\":null,\"ingestionLagMs\":0},\"worldModel\":{\"mode\":\"off\",\"status\":\"degraded\",\"pendingObservations\":1258,\"outboxDeadLetters\":5,\"outboxAgeMs\":6395081490,\"dueOpenLoops\":12,\"projectionLagMs\":54203721,\"embeddingsTotal\":1011},\"generatedAt\":\"2026-10-31T20:10:39.316Z\"}}"
     },
     "GET /api/doctor": {
       "status": 200,
@@ -539,19 +534,6 @@
               "supportsStreaming": true
             },
             {
-              "channel": "agent_room",
-              "status": "idle",
-              "externalPeerId": null,
-              "peerName": null,
-              "transport": null,
-              "personaId": null,
-              "lastSeenAt": null,
-              "supportsInbound": true,
-              "supportsOutbound": false,
-              "supportsPairing": false,
-              "supportsStreaming": true
-            },
-            {
               "channel": "telegram",
               "status": "idle",
               "externalPeerId": null,
@@ -640,7 +622,7 @@
           "generatedAt": "2026-10-31T20:10:39.050Z"
         }
       },
-      "text": "{\"ok\":true,\"nodes\":{\"health\":{\"status\":\"degraded\",\"summary\":{\"ok\":5,\"warning\":1,\"critical\":0,\"skipped\":5},\"generatedAt\":\"2026-10-31T20:10:38.714Z\"},\"doctor\":{\"status\":\"degraded\",\"findings\":1,\"recommendations\":1,\"generatedAt\":\"2026-10-31T20:10:38.715Z\"},\"channels\":[{\"channel\":\"webchat\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":false,\"supportsPairing\":false,\"supportsStreaming\":true},{\"channel\":\"agent_room\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":false,\"supportsPairing\":false,\"supportsStreaming\":true},{\"channel\":\"telegram\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false},{\"channel\":\"whatsapp\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false,\"accounts\":[]},{\"channel\":\"discord\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false},{\"channel\":\"imessage\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false,\"accounts\":[]},{\"channel\":\"slack\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false}],\"automation\":{\"activeRules\":0,\"queuedRuns\":0,\"runningRuns\":0,\"deadLetterRuns\":0,\"leaseAgeSeconds\":null},\"personas\":[],\"execApprovals\":{\"total\":0,\"items\":[]},\"telegramPairing\":{\"status\":\"idle\",\"pendingChatId\":null,\"pendingExpiresAt\":null,\"hasPending\":false},\"generatedAt\":\"2026-10-31T20:10:39.050Z\"}}"
+      "text": "{\"ok\":true,\"nodes\":{\"health\":{\"status\":\"degraded\",\"summary\":{\"ok\":5,\"warning\":1,\"critical\":0,\"skipped\":5},\"generatedAt\":\"2026-10-31T20:10:38.714Z\"},\"doctor\":{\"status\":\"degraded\",\"findings\":1,\"recommendations\":1,\"generatedAt\":\"2026-10-31T20:10:38.715Z\"},\"channels\":[{\"channel\":\"webchat\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":false,\"supportsPairing\":false,\"supportsStreaming\":true},{\"channel\":\"telegram\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false},{\"channel\":\"whatsapp\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false,\"accounts\":[]},{\"channel\":\"discord\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false},{\"channel\":\"imessage\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false,\"accounts\":[]},{\"channel\":\"slack\",\"status\":\"idle\",\"externalPeerId\":null,\"peerName\":null,\"transport\":null,\"personaId\":null,\"lastSeenAt\":null,\"supportsInbound\":true,\"supportsOutbound\":true,\"supportsPairing\":true,\"supportsStreaming\":false}],\"automation\":{\"activeRules\":0,\"queuedRuns\":0,\"runningRuns\":0,\"deadLetterRuns\":0,\"leaseAgeSeconds\":null},\"personas\":[],\"execApprovals\":{\"total\":0,\"items\":[]},\"telegramPairing\":{\"status\":\"idle\",\"pendingChatId\":null,\"pendingExpiresAt\":null,\"hasPending\":false},\"generatedAt\":\"2026-10-31T20:10:39.050Z\"}}"
     },
     "GET /api/ops/sessions": {
       "status": 200,

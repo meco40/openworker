@@ -111,24 +111,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
-    let swarm_enabled =
-        betaclaw_gateway::swarm_runtime::SwarmRuntime::should_run_for_role("server")?;
-    tracing::info!(
-        owner = betaclaw_gateway::background::job_owner("BETACLAW_SWARM_RUNNER")?,
-        "[swarm-runtime] status"
-    );
-    let swarm_runtime = if swarm_enabled {
-        Some(
-            betaclaw_gateway::swarm_runtime::SwarmRuntime::start(
-                state.clone(),
-                "server-main".to_string(),
-            )
-            .await,
-        )
-    } else {
-        None
-    };
-
     tracing::info!(
         owner = betaclaw_gateway::background::job_owner("BETACLAW_WORKSPACE_CLEANUP")?,
         "[task-workspaces] status"
@@ -152,7 +134,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             knowledge_loop.stop();
             if let Some(chat) = state.chat.get() { chat.shutdown(); }
             let drain = async {
-                tokio::join!(async { if let Some(poller) = persona_poller { poller.stop().await; } }, async { if let Some(swarm) = swarm_runtime { swarm.stop().await; } });
+                if let Some(poller) = persona_poller { poller.stop().await; }
                 for client in state.registry.get_all() { client.enqueue_close(1001, "server shutting down"); }
                 serving.await
             };

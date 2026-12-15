@@ -4,7 +4,6 @@
 //! plan assigns agent-v2 to S12, so this port is in scope only because the S8
 //! brief names it.
 //!
-//! Swarm methods (`registerSwarmMethods.ts`, Agent Room) are not ported here.
 
 use serde_json::{json, Map, Value};
 

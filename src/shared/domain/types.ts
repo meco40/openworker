@@ -5,8 +5,6 @@ export enum ChannelType {
   DISCORD = 'Discord',
   WEBCHAT = 'WebChat',
   IMESSAGE = 'iMessage',
-  /** Internal – Agent Room swarm sessions. Never shown in the regular chat UI. */
-  AGENT_ROOM = 'AgentRoom',
 }
 
 export interface Peer {
@@ -130,11 +128,6 @@ export interface ControlPlaneMetrics {
   tokensToday: number;
   vectorNodeCount: number;
   ramUsageBytes?: number;
-  agentRoom?: {
-    runningSwarms: number;
-    holdSwarms: number;
-    lastErrorAt: string | null;
-  } | null;
   rooms?: {
     totalRooms: number;
     runningRooms: number;
@@ -206,7 +199,6 @@ export enum View {
   NODES = 'nodes',
   DEBUGGER = 'debugger',
   MASTER = 'master',
-  AGENT_ROOM = 'agent-room',
 }
 
 export interface DebugConversationSummary {

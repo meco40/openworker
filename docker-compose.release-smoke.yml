@@ -6,13 +6,10 @@ services:
     ports: !override []
     environment:
       OLLAMA_BASE_URL: http://probe:11434
-      AGENT_ROOM_ENABLED: 'true'
   scheduler:
     image: ${RELEASE_SMOKE_IMAGE}
     environment:
       OLLAMA_BASE_URL: http://probe:11434
-      AGENT_ROOM_ENABLED: 'true'
-      SWARM_ORCHESTRATOR_TICK_MS: '200'
   probe:
     image: ${RELEASE_SMOKE_PROBE_IMAGE}
     init: true

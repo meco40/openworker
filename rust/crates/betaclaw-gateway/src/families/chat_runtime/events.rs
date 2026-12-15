@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 use super::failed;
 use super::world::PgHandle;
 
-/// The outbound senders of `outbound/router.ts`. WebChat and Agent Room deliver nothing here,
+/// The outbound senders of `outbound/router.ts`. WebChat and archived rooms deliver nothing here,
 /// because their output goes out on the websocket. The five external platforms go to their
 /// adapter. The adapters read their tokens from the credential store and the environment.
 pub struct Outbound {
@@ -330,7 +330,7 @@ mod tests {
             .await
             .expect("no persona, nothing to bridge");
 
-        // WebChat and Agent Room go out on the websocket, so no sender is called for them.
+        // Never forward WebChat or archived room messages to external channels.
         assert!(events
             .deliver_outbound(ChannelType::WebChat, "w".into(), "x".into(), None)
             .await

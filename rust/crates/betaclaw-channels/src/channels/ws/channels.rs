@@ -33,13 +33,6 @@ const CHANNEL_CAPABILITIES: &[Capabilities] = &[
         streaming: true,
     },
     Capabilities {
-        channel: "agent_room",
-        inbound: true,
-        outbound: false,
-        pairing: false,
-        streaming: true,
-    },
-    Capabilities {
         channel: "telegram",
         inbound: true,
         outbound: true,
@@ -287,23 +280,15 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            [
-                "webchat",
-                "agent_room",
-                "telegram",
-                "whatsapp",
-                "discord",
-                "imessage",
-                "slack"
-            ]
+            ["webchat", "telegram", "whatsapp", "discord", "imessage", "slack"]
         );
         assert_eq!(channels[0]["status"], "idle");
         assert_eq!(channels[0]["peerName"], Value::Null);
         assert_eq!(channels[0]["supportsStreaming"], true);
-        assert_eq!(channels[2]["status"], "connected");
-        assert_eq!(channels[2]["peerName"], "bot");
-        assert!(channels[2].get("accounts").is_none());
-        assert_eq!(channels[3]["accounts"], json!([{"id": "acc"}]));
+        assert_eq!(channels[1]["status"], "connected");
+        assert_eq!(channels[1]["peerName"], "bot");
+        assert!(channels[1].get("accounts").is_none());
+        assert_eq!(channels[2]["accounts"], json!([{"id": "acc"}]));
         assert!(payload["generatedAt"].is_string());
     }
 

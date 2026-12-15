@@ -90,9 +90,6 @@ const ConversationDebuggerView = dynamic(
   () => import('@/modules/conversation-debugger/ConversationDebuggerView'),
   { loading: loading('Conversation Debugger') },
 );
-const AgentRoomView = dynamic(() => import('@/modules/agent-room/components/AgentRoomView'), {
-  loading: loading('Agent Room'),
-});
 const MasterView = dynamic(() => import('@/modules/master/components/MasterView'), {
   loading: loading('Master'),
 });
@@ -270,11 +267,6 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
       {currentView === View.DEBUGGER && (
         <ViewErrorBoundary key={currentView} label="Conversation Debugger">
           <ConversationDebuggerView />
-        </ViewErrorBoundary>
-      )}
-      {currentView === View.AGENT_ROOM && (
-        <ViewErrorBoundary key={currentView} label="Agent Room">
-          <AgentRoomView />
         </ViewErrorBoundary>
       )}
       {currentView === View.MASTER && (

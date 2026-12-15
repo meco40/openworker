@@ -88,7 +88,6 @@ export default defineConfig({
         'src/lib/db/**',
         'src/lib/debug.ts',
         'src/shared/normalizeArgs.ts',
-        'src/shared/domain/swarmPhases.ts',
       ],
       thresholds: {
         lines: 70,

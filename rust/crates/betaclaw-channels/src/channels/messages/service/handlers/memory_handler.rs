@@ -41,7 +41,7 @@ pub struct MemorySaveParams<'a> {
     pub content: &'a str,
     pub platform: ChannelType,
     pub external_chat_id: &'a str,
-    /// TS default `true`. Agent Room conversations turn it off.
+    /// TS default `true`. Legacy private conversations turn it off.
     pub memory_enabled: bool,
 }
 
@@ -73,7 +73,7 @@ pub async fn handle_memory_save(
         return reply_only(
             sink,
             params,
-            "Agent Room ist ein isolierter Brainstorm-Bereich: Memory-Speicherung ist hier deaktiviert.",
+            "Memory-Speicherung ist für diese Unterhaltung deaktiviert.",
         )
         .await;
     }
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disabled_memory_explains_the_agent_room_rule() {
+    async fn disabled_memory_explains_why_nothing_was_saved() {
         let conv = conversation("conv-1", "user-1", Some("p-1"));
         let sink = FakeSink::default();
         let mut request = params(&conv, "Speichere ab: Milch");
@@ -321,8 +321,6 @@ mod tests {
             .await
             .unwrap();
         assert!(!outcome.saved);
-        assert!(sink.sent()[0]
-            .content
-            .starts_with("Agent Room ist ein isolierter"));
+        assert!(sink.sent()[0].content.starts_with("Memory-Speicherung ist"));
     }
 }

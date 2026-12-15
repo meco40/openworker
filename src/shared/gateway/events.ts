@@ -117,12 +117,6 @@ export interface TickPayload {
   ts: number;
 }
 
-export interface AgentRoomSwarmPayload {
-  swarmId: string;
-  status: 'created' | 'updated' | 'deleted';
-  updatedAt: string;
-}
-
 export interface HelloOkPayload {
   server: { version: string };
   events: string[];

@@ -48,11 +48,6 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
     icon: 'M12 3l7 4v6c0 5-3.5 9.7-7 11-3.5-1.3-7-6-7-11V7l7-4zm0 5v5m0 0l3 3m-3-3l-3 3',
   },
   {
-    id: View.AGENT_ROOM,
-    label: 'Agent Room',
-    icon: 'M3 7h18M6 4v6m12-6v6M5 12h14l-1 8H6l-1-8z',
-  },
-  {
     id: View.MEMORY,
     label: 'Memory',
     icon: 'M9 7h6m-6 4h6m-8 8h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2Z',

@@ -22,7 +22,6 @@ x-betaclaw-runtime-env: &runtime-env
   # NEXTAUTH_URL and APP_URL to the matching host so callbacks resolve.
   NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
   APP_URL: ${APP_URL:-http://localhost:3000}
-  SWARM_RUNNER: scheduler
   REQUIRE_AUTH: 'true'
   NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set a unique NEXTAUTH_SECRET}
   MODEL_HUB_ENCRYPTION_KEY: ${MODEL_HUB_ENCRYPTION_KEY:?Set a unique MODEL_HUB_ENCRYPTION_KEY}
@@ -42,7 +41,6 @@ x-betaclaw-runtime-env: &runtime-env
   LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
   # Job owners: `rust` (default) or `off`. `node` is refused at start-up.
   BETACLAW_TELEGRAM_POLLER: ${BETACLAW_TELEGRAM_POLLER:-rust}
-  BETACLAW_SWARM_RUNNER: ${BETACLAW_SWARM_RUNNER:-rust}
   BETACLAW_WORKSPACE_CLEANUP: ${BETACLAW_WORKSPACE_CLEANUP:-rust}
 
 services:

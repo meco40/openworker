@@ -263,7 +263,7 @@ pub struct SessionCommand {
     pub user_id: String,
     pub kind: SessionCommandKind,
     pub idempotency_key: Option<String>,
-    /// Caller-chosen id for input and follow-up commands, as the swarm dispatcher passes it.
+    /// Caller-chosen id for input and follow-up commands.
     pub command_id: Option<String>,
 }
 

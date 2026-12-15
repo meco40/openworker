@@ -308,7 +308,7 @@ pub const LOG_EVENT: &str = LOG_ENTRY;
 
 /// The methods that the WS family serves through `ws_wire::method_table`. The family
 /// pins this list in its own test, so the name stays. Together with the native
-/// `presence.*` and `logs.*` methods they make up the full surface of 38.
+/// `presence.*` and `logs.*` methods they make up the full surface of 30.
 pub fn pending_methods() -> &'static [&'static str] {
     &[
         "agent.v2.session.start",
@@ -320,14 +320,6 @@ pub fn pending_methods() -> &'static [&'static str] {
         "agent.v2.session.get",
         "agent.v2.session.list",
         "agent.v2.session.replay",
-        "agent.v2.swarm.create",
-        "agent.v2.swarm.list",
-        "agent.v2.swarm.get",
-        "agent.v2.swarm.update",
-        "agent.v2.swarm.delete",
-        "agent.v2.swarm.fork",
-        "agent.v2.swarm.chain",
-        "agent.v2.swarm.deploy",
         "channels.list",
         "channels.pair",
         "channels.unpair",
@@ -591,10 +583,10 @@ mod tests {
         let registry = build_registry(&state);
         let payload = hello_ok_payload(&registry, &state.registry);
         let methods = payload["methods"].as_array().unwrap();
-        assert_eq!(methods.len(), 38);
+        assert_eq!(methods.len(), 30);
         assert_eq!(methods[0], "agent.v2.session.abort");
         assert_eq!(payload["server"]["version"], "1.0.0");
-        assert_eq!(payload["events"].as_array().unwrap().len(), 29);
+        assert_eq!(payload["events"].as_array().unwrap().len(), 28);
 
         let mut sorted = methods.clone();
         sorted.sort_by(|a, b| a.as_str().unwrap().cmp(b.as_str().unwrap()));
@@ -605,9 +597,9 @@ mod tests {
     async fn family_methods_join_the_native_ones() {
         let state = fixture().await;
         let registered = build_registry(&state).method_names();
-        // 8 native methods (presence.*, logs.*) plus the 30 that the WS family serves.
-        assert_eq!(registered.len(), 38);
-        assert_eq!(pending_methods().len(), 30);
+        // 8 native methods (presence.*, logs.*) plus the 22 that the WS family serves.
+        assert_eq!(registered.len(), 30);
+        assert_eq!(pending_methods().len(), 22);
         for pending in pending_methods() {
             assert!(
                 registered.iter().any(|name| name == pending),
@@ -629,14 +621,6 @@ mod tests {
         "agent.v2.session.replay",
         "agent.v2.session.start",
         "agent.v2.session.steer",
-        "agent.v2.swarm.chain",
-        "agent.v2.swarm.create",
-        "agent.v2.swarm.delete",
-        "agent.v2.swarm.deploy",
-        "agent.v2.swarm.fork",
-        "agent.v2.swarm.get",
-        "agent.v2.swarm.list",
-        "agent.v2.swarm.update",
         "channels.list",
         "channels.pair",
         "channels.unpair",
@@ -672,7 +656,7 @@ mod tests {
         expected.sort();
 
         assert_eq!(all, expected);
-        assert_eq!(expected.len(), 38);
+        assert_eq!(expected.len(), 30);
     }
 
     #[test]

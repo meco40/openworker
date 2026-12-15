@@ -5,7 +5,7 @@
 //! the legacy local user.
 //!
 //! Stores in Rust: the client registry (WebSocket sessions), the token-usage table,
-//! the agent-room metrics, the automation scheduler. Ports: the vector node count,
+//! the automation scheduler. Ports: the vector node count,
 //! the knowledge metrics, the inbox observability and the World-Model metrics.
 //! Each falls back as its TypeScript call site does (`-1`, `null`).
 //!
@@ -93,15 +93,6 @@ async fn metrics(
     }
 
     let metrics_user_id = user_id.clone();
-    let agent_room = match state
-        .messages
-        .lock()
-        .await
-        .get_agent_room_swarm_metrics(&metrics_user_id)
-    {
-        Ok(metrics) => serde_json::to_value(metrics).unwrap_or(Value::Null),
-        Err(error) => return error_json(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
-    };
     let automation = match automation_metrics(&services).await {
         Ok(metrics) => metrics,
         Err(error) => return error_json(StatusCode::INTERNAL_SERVER_ERROR, error),
@@ -126,7 +117,6 @@ async fn metrics(
             "tokensToday": tokens_today,
             "vectorNodeCount": vector_node_count,
             "ramUsageBytes": ram_usage_bytes,
-            "agentRoom": agent_room,
             "automation": automation,
             "inbox": inbox,
             "rooms": Value::Null,
@@ -199,6 +189,5 @@ mod tests {
         assert!(metrics["inbox"].is_object());
         assert_eq!(metrics["rooms"], serde_json::Value::Null);
         assert_eq!(metrics["vectorNodeCount"], -1);
-        assert!(metrics.get("agentRoom").is_some());
     }
 }

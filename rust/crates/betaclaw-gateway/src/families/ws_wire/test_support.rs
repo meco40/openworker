@@ -14,10 +14,10 @@ use betaclaw_core::channels::ws::ports::{
 use betaclaw_core::gateway::client::{ClientHandle, Outbound};
 use betaclaw_core::gateway::protocol::FrameId;
 use betaclaw_core::messages_store::{InboxListInput, InboxListResult};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-use super::ports::{InboxRateLimit, InboxStore, SwarmStore};
+use super::ports::{InboxRateLimit, InboxStore};
 use super::{method_table, WsCall, WsOutcome, WsServices};
 
 /// What the fake has seen and what it should return.
@@ -44,9 +44,6 @@ pub struct State {
     pub replay: Vec<Value>,
     /// Broadcasts as `(event, payload)`.
     pub events: Vec<(String, Value)>,
-    pub swarms: Vec<Value>,
-    pub swarm_seq: u64,
-    pub agent_room: bool,
     pub rate_denied: bool,
     pub inbox: Option<InboxListResult>,
     /// `(user_id, limit)` of the last `list_inbox` call.
@@ -78,10 +75,6 @@ impl Fake {
         self.state.lock().unwrap().personas = ids.iter().map(|id| id.to_string()).collect();
     }
 
-    pub fn seed_swarm(&self, record: Value) {
-        self.state.lock().unwrap().swarms.push(record);
-    }
-
     fn stream_deltas(&self, on_delta: Option<&StreamSink>) -> Result<WebUiResult, HandlerError> {
         let deltas = self.step("handle_web_ui_message")?.deltas.clone();
         if let Some(on_delta) = on_delta {
@@ -95,10 +88,6 @@ impl Fake {
             new_conversation_id: None,
         })
     }
-}
-
-fn is_owned(swarm: &Value, id: &str, user_id: &str) -> bool {
-    swarm["id"].as_str() == Some(id) && swarm["userId"].as_str() == Some(user_id)
 }
 
 impl MessageService for Fake {
@@ -309,74 +298,6 @@ impl EventSink for Fake {
     }
 }
 
-impl SwarmStore for Fake {
-    fn is_agent_room_conversation(
-        &self,
-        _conversation_id: &str,
-        _user_id: &str,
-    ) -> Result<bool, HandlerError> {
-        Ok(self.step("is_agent_room_conversation")?.agent_room)
-    }
-
-    fn create(&self, mut input: Value) -> Result<Value, HandlerError> {
-        let mut state = self.step("swarm_create")?;
-        state.swarm_seq += 1;
-        input["id"] = json!(format!("sw-{}", state.swarm_seq));
-        input["updatedAt"] = json!("2026-01-01T00:00:00.000Z");
-        state.swarms.push(input.clone());
-        Ok(input)
-    }
-
-    fn list(&self, user_id: &str, limit: u64) -> Result<Vec<Value>, HandlerError> {
-        let state = self.step("swarm_list")?;
-        Ok(state
-            .swarms
-            .iter()
-            .filter(|swarm| swarm["userId"].as_str() == Some(user_id))
-            .take(limit as usize)
-            .cloned()
-            .collect())
-    }
-
-    fn get(&self, id: &str, user_id: &str) -> Result<Option<Value>, HandlerError> {
-        let state = self.step("swarm_get")?;
-        Ok(state
-            .swarms
-            .iter()
-            .find(|swarm| is_owned(swarm, id, user_id))
-            .cloned())
-    }
-
-    fn update(
-        &self,
-        id: &str,
-        user_id: &str,
-        patch: Map<String, Value>,
-    ) -> Result<Option<Value>, HandlerError> {
-        let mut state = self.step("swarm_update")?;
-        let Some(swarm) = state
-            .swarms
-            .iter_mut()
-            .find(|swarm| is_owned(swarm, id, user_id))
-        else {
-            return Ok(None);
-        };
-        if let Some(object) = swarm.as_object_mut() {
-            for (key, value) in patch {
-                object.insert(key, value);
-            }
-        }
-        Ok(Some(swarm.clone()))
-    }
-
-    fn delete(&self, id: &str, user_id: &str) -> Result<bool, HandlerError> {
-        let mut state = self.step("swarm_delete")?;
-        let before = state.swarms.len();
-        state.swarms.retain(|swarm| !is_owned(swarm, id, user_id));
-        Ok(state.swarms.len() < before)
-    }
-}
-
 impl InboxStore for Fake {
     fn list_inbox(&self, input: InboxListInput<'_>) -> Result<InboxListResult, HandlerError> {
         let mut state = self.step("list_inbox")?;
@@ -407,7 +328,6 @@ pub fn fixture() -> (Arc<Fake>, Arc<WsServices>) {
         pairing: fake.clone(),
         sessions: fake.clone(),
         events: fake.clone(),
-        swarms: fake.clone(),
         inbox: fake.clone(),
         inbox_rate_limit: fake.clone(),
     });

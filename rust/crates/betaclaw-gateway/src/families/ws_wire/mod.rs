@@ -1,6 +1,6 @@
 //! WebSocket method table for the Rust gateway (integration phase).
 //!
-//! Serves the 30 methods that the TypeScript gateway still registers under
+//! Serves the 22 methods that the TypeScript gateway still registers under
 //! `src/server/gateway/methods/`. Names match `gateway_methods::pending_methods()`.
 //!
 //! | Method | TypeScript source | Handler | Error codes |
@@ -19,7 +19,6 @@
 //! | `channels.unpair` | `channels.ts` | `core_methods::channels_unpair` | UNAVAILABLE |
 //! | `inbox.list` | `channels.ts` | `inbox::inbox_list` | INVALID_REQUEST, UNAVAILABLE, RATE_LIMITED |
 //! | `agent.v2.session.*` (9) | `agent-v2/registerSessionMethods.ts` | `core_methods::session_*` | INVALID_REQUEST, UNAVAILABLE |
-//! | `agent.v2.swarm.*` (8) | `agent-v2/registerSwarmMethods.ts` | `swarm::swarm_*` | INVALID_REQUEST, NOT_FOUND, UNAVAILABLE |
 //!
 //! Wire rules from `method-router.ts`:
 //! - success gives one `res` frame with the payload,
@@ -35,7 +34,6 @@ pub mod ports;
 
 mod core_methods;
 mod inbox;
-mod swarm;
 
 #[cfg(test)]
 mod test_support;
@@ -51,7 +49,7 @@ use betaclaw_core::gateway::client::ClientHandle;
 use betaclaw_core::gateway::protocol::{make_response, FrameId};
 use serde_json::Value;
 
-use self::ports::{InboxRateLimit, InboxStore, SwarmStore};
+use self::ports::{InboxRateLimit, InboxStore};
 
 /// The family services the WS handlers call. The integrator fills the fields from
 /// the family services.
@@ -62,7 +60,6 @@ pub struct WsServices {
     pub pairing: Arc<dyn ChannelPairing>,
     pub sessions: Arc<dyn AgentV2Sessions>,
     pub events: Arc<dyn EventSink>,
-    pub swarms: Arc<dyn SwarmStore>,
     pub inbox: Arc<dyn InboxStore>,
     pub inbox_rate_limit: Arc<dyn InboxRateLimit>,
 }
@@ -119,7 +116,7 @@ pub type WsFuture = BoxFuture<'static, WsOutcome>;
 /// A registered WS method.
 pub type WsHandler = Arc<dyn Fn(WsCall) -> WsFuture + Send + Sync>;
 
-/// Builds the 30 WS methods that the TypeScript gateway still serves.
+/// Builds the 22 WS methods that the TypeScript gateway still serves.
 pub fn method_table(services: Arc<WsServices>) -> Vec<(&'static str, WsHandler)> {
     let s = &services;
     vec![
@@ -159,14 +156,6 @@ pub fn method_table(services: Arc<WsServices>) -> Vec<(&'static str, WsHandler)>
             "agent.v2.session.replay",
             bind_sync(s, core_methods::session_replay),
         ),
-        ("agent.v2.swarm.create", bind_sync(s, swarm::swarm_create)),
-        ("agent.v2.swarm.list", bind_sync(s, swarm::swarm_list)),
-        ("agent.v2.swarm.get", bind_sync(s, swarm::swarm_get)),
-        ("agent.v2.swarm.update", bind_sync(s, swarm::swarm_update)),
-        ("agent.v2.swarm.delete", bind_sync(s, swarm::swarm_delete)),
-        ("agent.v2.swarm.fork", bind_sync(s, swarm::swarm_fork)),
-        ("agent.v2.swarm.chain", bind_sync(s, swarm::swarm_chain)),
-        ("agent.v2.swarm.deploy", bind_sync(s, swarm::swarm_deploy)),
         ("channels.list", bind_sync(s, core_methods::channels_list)),
         ("channels.pair", bind_async(s, core_methods::channels_pair)),
         (
@@ -236,7 +225,7 @@ mod tests {
         pending.sort_unstable();
 
         assert_eq!(names, pending);
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 22);
     }
 
     #[test]

@@ -9,9 +9,8 @@
 use super::types::ChannelCapabilities;
 use crate::messages_store::ChannelKey;
 
-const ALL_CHANNEL_KEYS: [ChannelKey; 7] = [
+const ALL_CHANNEL_KEYS: [ChannelKey; 6] = [
     ChannelKey::Webchat,
-    ChannelKey::AgentRoom,
     ChannelKey::Telegram,
     ChannelKey::Whatsapp,
     ChannelKey::Discord,
@@ -36,7 +35,7 @@ const fn capabilities(
 /// `CHANNEL_CAPABILITIES[key]`.
 pub const fn channel_capabilities(key: ChannelKey) -> ChannelCapabilities {
     match key {
-        ChannelKey::Webchat | ChannelKey::AgentRoom => capabilities(true, false, false, true),
+        ChannelKey::Webchat => capabilities(true, false, false, true),
         ChannelKey::Telegram
         | ChannelKey::Whatsapp
         | ChannelKey::Discord
@@ -63,10 +62,6 @@ mod tests {
             normalize_channel_key("  Telegram "),
             Some(ChannelKey::Telegram)
         );
-        assert_eq!(
-            normalize_channel_key("AGENT_ROOM"),
-            Some(ChannelKey::AgentRoom)
-        );
     }
 
     #[test]
@@ -80,7 +75,7 @@ mod tests {
     fn only_the_web_channels_stream_and_have_no_outbound() {
         for key in ALL_CHANNEL_KEYS {
             let caps = channel_capabilities(key);
-            let web = matches!(key, ChannelKey::Webchat | ChannelKey::AgentRoom);
+            let web = matches!(key, ChannelKey::Webchat);
             assert!(caps.supports_inbound, "{key:?} is inbound");
             assert_eq!(caps.supports_streaming, web, "{key:?} streaming");
             assert_eq!(caps.supports_outbound, !web, "{key:?} outbound");

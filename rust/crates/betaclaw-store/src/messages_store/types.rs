@@ -7,7 +7,6 @@
 //! | `src/server/channels/messages/channelBindings.ts` | this module                |
 //! | `src/server/channels/adapters/types.ts`           | [`ChannelKey`]             |
 //! | `src/shared/domain/types.ts`                      | [`Conversation`], [`ChannelType`] |
-//! | `src/shared/domain/agentRoom.types.ts`            | [`SwarmUnit`], [`SwarmFriction`], [`PhaseBufferEntry`] |
 //!
 //! # Unchecked casts
 //!
@@ -17,9 +16,7 @@
 //! the raw `String` in those record fields so an unknown value is neither
 //! rewritten nor rejected. The closed sets are still published as enums
 //! ([`ChannelType`], [`ChannelKey`], [`ChannelBindingStatus`]) because callers
-//! need a catalogue, and [`crate::messages_store::agent_room`] has to normalise
-//! `status` / `current_phase` exactly like `normalizeStatus` / `normalizePhase`
-//! do.
+//! need a catalogue.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -149,8 +146,6 @@ impl ChannelType {
 #[serde(rename_all = "lowercase")]
 pub enum ChannelKey {
     Webchat,
-    #[serde(rename = "agent_room")]
-    AgentRoom,
     Telegram,
     Whatsapp,
     Discord,
@@ -162,7 +157,6 @@ impl ChannelKey {
     pub fn as_str(self) -> &'static str {
         match self {
             ChannelKey::Webchat => "webchat",
-            ChannelKey::AgentRoom => "agent_room",
             ChannelKey::Telegram => "telegram",
             ChannelKey::Whatsapp => "whatsapp",
             ChannelKey::Discord => "discord",
@@ -207,152 +201,6 @@ impl ChannelBindingStatus {
             _ => None,
         }
     }
-}
-
-/// `AgentRoomSwarmStatus` from `repository/types.ts:68`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AgentRoomSwarmStatus {
-    Idle,
-    Running,
-    Hold,
-    Completed,
-    Aborted,
-    Error,
-}
-
-impl AgentRoomSwarmStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentRoomSwarmStatus::Idle => "idle",
-            AgentRoomSwarmStatus::Running => "running",
-            AgentRoomSwarmStatus::Hold => "hold",
-            AgentRoomSwarmStatus::Completed => "completed",
-            AgentRoomSwarmStatus::Aborted => "aborted",
-            AgentRoomSwarmStatus::Error => "error",
-        }
-    }
-
-    /// `normalizeStatus` from `repository/queries/agentRoom.ts:81-93`.
-    pub fn parse_or_idle(value: &str) -> Self {
-        match value {
-            "running" => AgentRoomSwarmStatus::Running,
-            "hold" => AgentRoomSwarmStatus::Hold,
-            "completed" => AgentRoomSwarmStatus::Completed,
-            "aborted" => AgentRoomSwarmStatus::Aborted,
-            "error" => AgentRoomSwarmStatus::Error,
-            _ => AgentRoomSwarmStatus::Idle,
-        }
-    }
-}
-
-/// `AgentRoomSwarmPhase` from `repository/types.ts:70-76`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentRoomSwarmPhase {
-    Analysis,
-    Research,
-    Ideation,
-    Critique,
-    BestCase,
-    Result,
-}
-
-impl AgentRoomSwarmPhase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentRoomSwarmPhase::Analysis => "analysis",
-            AgentRoomSwarmPhase::Research => "research",
-            AgentRoomSwarmPhase::Ideation => "ideation",
-            AgentRoomSwarmPhase::Critique => "critique",
-            AgentRoomSwarmPhase::BestCase => "best_case",
-            AgentRoomSwarmPhase::Result => "result",
-        }
-    }
-
-    /// `normalizePhase` from `repository/queries/agentRoom.ts:67-79`.
-    pub fn parse_or_analysis(value: &str) -> Self {
-        match value {
-            "research" => AgentRoomSwarmPhase::Research,
-            "ideation" => AgentRoomSwarmPhase::Ideation,
-            "critique" => AgentRoomSwarmPhase::Critique,
-            "best_case" => AgentRoomSwarmPhase::BestCase,
-            "result" => AgentRoomSwarmPhase::Result,
-            _ => AgentRoomSwarmPhase::Analysis,
-        }
-    }
-}
-
-/// `AgentRoomSwarmUnit` / `SwarmUnit` from `repository/types.ts:78-81`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SwarmUnit {
-    pub persona_id: String,
-    pub role: String,
-}
-
-/// `AgentRoomSwarmFriction` / `SwarmFriction` from `repository/types.ts:83-89`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SwarmFriction {
-    pub level: String,
-    pub confidence: f64,
-    pub hold: bool,
-    pub reasons: Vec<String>,
-    pub updated_at: String,
-}
-
-impl SwarmFriction {
-    /// `DEFAULT_FRICTION` from `repository/queries/agentRoom.ts:13-19`.
-    pub fn default_friction() -> Self {
-        Self {
-            level: "low".to_string(),
-            confidence: 0.0,
-            hold: false,
-            reasons: Vec::new(),
-            updated_at: chrono::DateTime::from_timestamp(0, 0)
-                .expect("the unix epoch is representable")
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        }
-    }
-}
-
-/// `PhaseBufferEntry` from `src/shared/domain/agentRoom.types.ts:36-40`.
-///
-/// The column is written exclusively by
-/// [`AgentRoomSwarmPatch::phase_buffer`](super::agent_room::AgentRoomSwarmPatch)
-/// and only legacy rows ever contain the colon-delimited string form, which
-/// [`parse_phase_buffer`](super::agent_room::parse_phase_buffer) upgrades on
-/// read. Unknown `type` tags are therefore skipped rather than kept verbatim,
-/// which is the one deliberate deviation from the unchecked
-/// `entries.push(item as PhaseBufferEntry)` in the TypeScript source.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum PhaseBufferEntry {
-    #[serde(rename = "agentsession")]
-    AgentSession {
-        #[serde(rename = "personaId")]
-        persona_id: String,
-        #[serde(rename = "sessionId")]
-        session_id: String,
-        #[serde(rename = "lastSeq")]
-        last_seq: i64,
-    },
-    #[serde(rename = "speaker")]
-    Speaker {
-        #[serde(rename = "personaId")]
-        persona_id: String,
-    },
-    #[serde(rename = "speakerOverride")]
-    SpeakerOverride {
-        #[serde(rename = "personaId")]
-        persona_id: String,
-    },
-    #[serde(rename = "phaseSummaryPending")]
-    PhaseSummaryPending {
-        #[serde(rename = "fromPhase")]
-        from_phase: String,
-    },
 }
 
 // ─── Data shapes ────────────────────────────────────────────────────────────
@@ -463,101 +311,6 @@ pub struct ConversationProjectState {
     pub active_project_id: Option<String>,
     pub guard_approved_without_project: bool,
     pub updated_at: Option<String>,
-}
-
-/// `AgentRoomSwarmRecord` from `repository/types.ts:91-116`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentRoomSwarmRecord {
-    pub id: String,
-    pub conversation_id: String,
-    pub user_id: String,
-    pub session_id: Option<String>,
-    pub title: String,
-    pub task: String,
-    pub lead_persona_id: String,
-    pub units: Vec<SwarmUnit>,
-    pub status: AgentRoomSwarmStatus,
-    pub current_phase: AgentRoomSwarmPhase,
-    pub consensus_score: i64,
-    pub hold_flag: bool,
-    pub artifact: String,
-    pub artifact_history: Vec<String>,
-    pub friction: SwarmFriction,
-    pub last_seq: i64,
-    pub current_deploy_command_id: Option<String>,
-    pub search_enabled: bool,
-    pub swarm_template: Option<String>,
-    pub pause_between_phases: bool,
-    /// Per-agent responses collected so far in the current phase (sequential
-    /// execution).
-    pub phase_buffer: Vec<PhaseBufferEntry>,
-    pub created_at: String,
-    pub updated_at: String,
-}
-
-/// `AgentRoomSwarmMetrics` from `repository/types.ts:118-122`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentRoomSwarmMetrics {
-    pub running_swarms: i64,
-    pub hold_swarms: i64,
-    pub last_error_at: Option<String>,
-}
-
-/// Argument of `AgentRoomQueries::create_agent_room_swarm`
-/// (`repository/queries/agentRoom.ts:131-150`).
-#[derive(Debug, Clone, Default)]
-pub struct CreateAgentRoomSwarmInput<'a> {
-    pub conversation_id: &'a str,
-    pub user_id: &'a str,
-    pub title: &'a str,
-    pub task: &'a str,
-    pub lead_persona_id: &'a str,
-    pub units: Vec<SwarmUnit>,
-    pub session_id: Option<&'a str>,
-    pub status: Option<AgentRoomSwarmStatus>,
-    pub current_phase: Option<AgentRoomSwarmPhase>,
-    pub consensus_score: Option<f64>,
-    pub hold_flag: Option<bool>,
-    pub artifact: Option<&'a str>,
-    pub artifact_history: Vec<String>,
-    pub friction: Option<SwarmFriction>,
-    pub last_seq: Option<f64>,
-    pub search_enabled: Option<bool>,
-    pub swarm_template: Option<&'a str>,
-    pub pause_between_phases: Option<bool>,
-}
-
-/// Partial update accepted by
-/// [`AgentRoomQueries::update_agent_room_swarm`](super::agent_room::AgentRoomQueries::update_agent_room_swarm)
-/// — the `patch` argument of `updateAgentRoomSwarm`
-/// (`repository/queries/agentRoom.ts:266-288`).
-///
-/// `session_id`, `current_deploy_command_id` and `swarm_template` use
-/// `Option<Option<String>>` for the same reason
-/// [`PersonaUpdate`](crate::personas::repository::PersonaUpdate) does: the outer
-/// `Option` is "not supplied", the inner one is "supplied as null".
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct AgentRoomSwarmPatch {
-    pub session_id: Option<Option<String>>,
-    pub title: Option<String>,
-    pub task: Option<String>,
-    pub lead_persona_id: Option<String>,
-    pub units: Option<Vec<SwarmUnit>>,
-    pub status: Option<AgentRoomSwarmStatus>,
-    pub current_phase: Option<AgentRoomSwarmPhase>,
-    pub consensus_score: Option<i64>,
-    pub hold_flag: Option<bool>,
-    pub artifact: Option<String>,
-    pub artifact_history: Option<Vec<String>>,
-    pub friction: Option<SwarmFriction>,
-    pub last_seq: Option<i64>,
-    pub current_deploy_command_id: Option<Option<String>>,
-    pub search_enabled: Option<bool>,
-    pub swarm_template: Option<Option<String>>,
-    pub pause_between_phases: Option<bool>,
-    pub phase_buffer: Option<Vec<PhaseBufferEntry>>,
 }
 
 // ─── Channel bindings ───────────────────────────────────────────────────────
@@ -697,67 +450,6 @@ mod tests {
         let stamp = now_iso();
         assert_eq!(stamp.len(), 24, "{stamp}");
         assert!(stamp.ends_with('Z'));
-    }
-
-    #[test]
-    fn swarm_status_and_phase_normalise_like_the_source() {
-        assert_eq!(
-            AgentRoomSwarmStatus::parse_or_idle("nonsense"),
-            AgentRoomSwarmStatus::Idle
-        );
-        assert_eq!(
-            AgentRoomSwarmStatus::parse_or_idle("running"),
-            AgentRoomSwarmStatus::Running
-        );
-        assert_eq!(
-            AgentRoomSwarmPhase::parse_or_analysis(""),
-            AgentRoomSwarmPhase::Analysis
-        );
-        assert_eq!(
-            AgentRoomSwarmPhase::parse_or_analysis("best_case"),
-            AgentRoomSwarmPhase::BestCase
-        );
-    }
-
-    #[test]
-    fn default_friction_uses_the_unix_epoch() {
-        let friction = SwarmFriction::default_friction();
-        assert_eq!(friction.level, "low");
-        assert_eq!(friction.confidence, 0.0);
-        assert!(!friction.hold);
-        assert!(friction.reasons.is_empty());
-        assert_eq!(friction.updated_at, "1970-01-01T00:00:00.000Z");
-    }
-
-    #[test]
-    fn phase_buffer_entries_round_trip_camel_case() {
-        let entries = vec![
-            PhaseBufferEntry::AgentSession {
-                persona_id: "p-1".into(),
-                session_id: "s-1".into(),
-                last_seq: 7,
-            },
-            PhaseBufferEntry::Speaker {
-                persona_id: "p-2".into(),
-            },
-            PhaseBufferEntry::SpeakerOverride {
-                persona_id: "p-3".into(),
-            },
-            PhaseBufferEntry::PhaseSummaryPending {
-                from_phase: "analysis".into(),
-            },
-        ];
-        let encoded = serde_json::to_string(&entries).expect("encode");
-        assert!(
-            encoded.contains(r#"{"type":"agentsession","personaId":"p-1""#),
-            "{encoded}"
-        );
-        assert!(
-            encoded.contains(r#"{"type":"phaseSummaryPending","fromPhase":"analysis"}"#),
-            "{encoded}"
-        );
-        let decoded: Vec<PhaseBufferEntry> = serde_json::from_str(&encoded).expect("decode");
-        assert_eq!(decoded, entries);
     }
 
     #[test]

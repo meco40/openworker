@@ -321,7 +321,6 @@
       "paths": [
         "src/modules/master/**",
         "src/modules/app-shell/**",
-        "src/modules/agent-room/**",
         "src/components/Sidebar.tsx",
         "src/lib/config.ts",
         "app/layout.tsx",

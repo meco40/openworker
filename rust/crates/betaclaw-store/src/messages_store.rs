@@ -17,7 +17,6 @@
 //! | `repository/queries/search.ts`                    | [`search`]      |
 //! | `repository/queries/delete.ts`                    | [`delete`]      |
 //! | `repository/queries/projects.ts`                  | [`projects`]    |
-//! | `repository/queries/agentRoom.ts`                 | [`agent_room`]  |
 //! | `repository/queries/inbox.ts`                     | [`inbox`]       |
 //! | `diagnostics/chatDisplayTrace.ts` (query timers)  | [`trace`]       |
 //!
@@ -32,7 +31,6 @@
 //! tables and never drops or repurposes a column; the `MESSAGES_DB_PATH`
 //! resolution for those consumers belongs to slices S5, S7 and S12.
 
-pub mod agent_room;
 pub mod channel_bindings;
 pub mod context;
 pub mod conversations;
@@ -60,13 +58,11 @@ pub const LEGACY_MESSAGES_USER_ID: &str = "legacy-local-user";
 pub use repository::{default_messages_db_path, MessagesStore};
 
 pub use types::{
-    normalize_user_id, now_iso, AgentRoomSwarmMetrics, AgentRoomSwarmPatch, AgentRoomSwarmPhase,
-    AgentRoomSwarmRecord, AgentRoomSwarmStatus, ChannelBinding, ChannelBindingStatus, ChannelKey,
-    ChannelType, Conversation, ConversationContextState, ConversationProjectState,
-    CreateAgentRoomSwarmInput, CreateConversationInput, CreateProjectInput, InboxCursor,
-    InboxItemRecord, InboxLastMessage, InboxListInput, InboxListResult, MessageRepositoryError,
-    MessageRole, PersonaProjectRecord, PhaseBufferEntry, SaveMessageInput, SearchMessagesOptions,
-    StoredMessage, SwarmFriction, SwarmUnit, UpsertChannelBindingInput,
+    normalize_user_id, now_iso, ChannelBinding, ChannelBindingStatus, ChannelKey, ChannelType,
+    Conversation, ConversationContextState, ConversationProjectState, CreateConversationInput,
+    CreateProjectInput, InboxCursor, InboxItemRecord, InboxLastMessage, InboxListInput,
+    InboxListResult, MessageRepositoryError, MessageRole, PersonaProjectRecord, SaveMessageInput,
+    SearchMessagesOptions, StoredMessage, UpsertChannelBindingInput,
 };
 
 pub use fts::build_fts_query;

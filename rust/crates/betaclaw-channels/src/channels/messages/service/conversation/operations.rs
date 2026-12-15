@@ -1,8 +1,7 @@
 //! Port of `src/server/channels/messages/service/conversation/operations.ts` (S8).
 //!
 //! Thin wrappers: every read resolves the user id through the session port first, as the TS
-//! functions do. `isAgentRoomConversationRecord` from `routing/modelRouting.ts` is ported here,
-//! because the conversation operations are its only caller in this slice.
+//! functions do.
 
 use crate::channels::messages::service::conversation::ports::{MessageRepositoryPort, SessionPort};
 use crate::channels::messages::service::execution::ports::PortError;
@@ -62,29 +61,6 @@ pub fn get_conversation_by_external_chat(
         .get_conversation_by_external_chat(channel, external_chat_id, Some(&resolved))
 }
 
-/// `isAgentRoomConversation` from `operations.ts:67-75`.
-pub fn is_agent_room_conversation(
-    deps: &ConversationDeps<'_>,
-    conversation_id: &str,
-    user_id: Option<&str>,
-) -> Result<bool, PortError> {
-    match get_conversation(deps, conversation_id, user_id)? {
-        None => Ok(false),
-        Some(conversation) => is_agent_room_conversation_record(&conversation, deps.repo),
-    }
-}
-
-/// `isAgentRoomConversationRecord` from `routing/modelRouting.ts:48-57`.
-pub fn is_agent_room_conversation_record(
-    conversation: &Conversation,
-    repo: &dyn MessageRepositoryPort,
-) -> Result<bool, PortError> {
-    if conversation.channel_type == ChannelType::AgentRoom.as_str() {
-        return Ok(true);
-    }
-    repo.is_agent_room_conversation(&conversation.id, Some(&conversation.user_id))
-}
-
 pub fn list_messages(
     deps: &ConversationDeps<'_>,
     conversation_id: &str,
@@ -112,6 +88,7 @@ mod tests {
     use crate::channels::messages::service::conversation::fakes::{
         conversation, FakeRepo, FakeSession,
     };
+    use crate::channels::messages::service::routing::model_routing::is_agent_room_conversation_record;
     use crate::messages_store::types::LEGACY_LOCAL_USER_ID;
 
     #[test]
@@ -149,16 +126,10 @@ mod tests {
             agent_room_ids: vec!["c9".to_string()],
             ..FakeRepo::default()
         };
-        let session = FakeSession;
-        let deps = ConversationDeps {
-            repo: &repo,
-            session: &session,
-        };
         let web = conversation("c9", "user-1", None, "WebChat");
         let other = conversation("c8", "user-1", None, "WebChat");
 
         assert!(is_agent_room_conversation_record(&web, &repo).unwrap());
         assert!(!is_agent_room_conversation_record(&other, &repo).unwrap());
-        assert!(!is_agent_room_conversation(&deps, "missing", None).unwrap());
     }
 }

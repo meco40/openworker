@@ -485,9 +485,9 @@ async fn websocket_handshake_yields_hello_ok() {
     assert_eq!(value["type"], "event");
     assert_eq!(value["event"], "hello-ok");
     assert_eq!(value["payload"]["server"]["version"], "1.0.0");
-    assert_eq!(value["payload"]["events"].as_array().unwrap().len(), 29);
-    // 8 native methods (presence, logs) plus the 30 that the WS family serves.
-    assert_eq!(value["payload"]["methods"].as_array().unwrap().len(), 38);
+    assert_eq!(value["payload"]["events"].as_array().unwrap().len(), 28);
+    // 8 native methods (presence, logs) plus the 22 that the WS family serves.
+    assert_eq!(value["payload"]["methods"].as_array().unwrap().len(), 30);
     // The method list must be sorted so the payload is byte-stable.
     let methods: Vec<String> = value["payload"]["methods"]
         .as_array()

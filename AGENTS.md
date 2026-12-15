@@ -118,17 +118,16 @@ from `out/` without a Node application server. The Node-only stack (`dev:node`, 
 
 #### Background Job Runtime Ownership
 
-Background jobs have an owner via `BETACLAW_TELEGRAM_POLLER`, `BETACLAW_SWARM_RUNNER`,
+Background jobs have an owner via `BETACLAW_TELEGRAM_POLLER`
 and `BETACLAW_WORKSPACE_CLEANUP`. The values are `rust` or `off`:
 
 - In `docker-compose.yml`, they are set to `rust` explicitly.
 - In native development (`pnpm run dev`), they can be configured in `.env.local`.
 - Unset or blank means `rust`. `rust` runs the job in the Rust process without conflict (no Telegram 409).
 - `off` disables the job. `false` and `0` are accepted as aliases of `off`.
-- `node` is refused. Gateway and scheduler check all three switches before they open
+- `node` is refused. Gateway and scheduler check both switches before they open
   a port or start a job, and exit with a message that names the switch.
-- Keep the values identical in all processes. `SWARM_RUNNER=server|scheduler`
-  selects the swarm process; Compose selects `scheduler`. Cleanup runs in the scheduler.
+- Keep the values identical in all processes. Cleanup runs in the scheduler.
 - UI mode and `UI_STATIC_DIR` are resolved at startup. `static` serves the export,
   `proxy` forwards to Next. Without a mode, an existing
   export selects static serving. `dev:static` always rebuilds it.

@@ -106,13 +106,13 @@ Mit `pnpm run dev:static` lässt sich das Gateway auch lokal wie im Produktions-
 vollständig ohne Node-Server ausführen: es exportiert die Oberfläche nach `out/` und
 liefert diese direkt nativ über Axum aus (`BETACLAW_UI_MODE=static`).
 
-Hintergrundjobs (Telegram-Polling, Swarm-Orchestrator, Workspace-Aufräumen) haben einen
-Besitzer, gesteuert über `BETACLAW_TELEGRAM_POLLER`, `BETACLAW_SWARM_RUNNER` und
+Hintergrundjobs (Telegram-Polling und Workspace-Aufräumen) haben einen
+Besitzer, gesteuert über `BETACLAW_TELEGRAM_POLLER` und
 `BETACLAW_WORKSPACE_CLEANUP`. Erlaubt sind `rust` und `off`; `off` deaktiviert den
 jeweiligen Job. Ohne Wert gilt `rust`. Der Wert `node` wird nicht mehr unterstützt:
 Gateway und Scheduler brechen beim Start mit einer Meldung ab, statt den Job still
-abzuschalten. Die Werte müssen in allen Prozessen gleich sein. `SWARM_RUNNER=server|scheduler`
-bestimmt zusätzlich den Prozess für Swarms (Compose: `scheduler`). Workspace-Aufräumen
+abzuschalten. Die Werte müssen in allen Prozessen gleich sein.
+Workspace-Aufräumen
 läuft im Rust-Scheduler.
 
 Der Next-Dev-Server (`pnpm run dev`) lauscht nur dann auf `0.0.0.0`, wenn der Gateway im
@@ -244,7 +244,7 @@ pnpm run start
 │       ├── betaclaw-skills/     # Skill-Handler, Exec-Freigaben, Security, Net-Guard
 │       ├── betaclaw-channels/   # Chat-Dispatch, Recall, Pairing, Bridges, WS-Protokoll
 │       ├── betaclaw-master/     # Runs, Approvals, Notes, Reminders, Connectors
-│       ├── betaclaw-features/   # Agents, Agent-Room, Agent-v2, Automation, Clawhub, Tasks, …
+│       ├── betaclaw-features/   # Agents, Agent-v2, Automation, Clawhub, Tasks, …
 │       ├── betaclaw-core/       # Fassade: re-exportiert alle Domänen als betaclaw_core::*,
 │       │                        # dazu diagnostics und migration_runner
 │       └── betaclaw-gateway/    # axum-Server, Reverse-Proxy, WebSocket-Upgrade, Routen
@@ -512,7 +512,6 @@ Details: [Model Hub Provider Matrix](docs/architecture/model-hub-provider-matrix
 | `AUTH_DB_PATH`                         | Pfad zur Auth-SQLite                                                                                                           |
 | `E2E_ALLOW_ANONYMOUS_AUTH`             | Nur für explizite loopback-E2E-Prozesse mit `HOSTNAME=127.0.0.1`                                                               |
 | `SCHEDULER_HEALTH_TOKEN`               | Bearer-Token für Scheduler-Health-Checks                                                                                       |
-| `SWARM_RUNNER`                         | `server` oder `scheduler` — bestimmt, wer Agent-Room-Swarm ausführt                                                            |
 | `AGENT_V2_MAX_REQUESTS_PER_MINUTE`     | WebSocket-Rate-Limit (Default 600)                                                                                             |
 | `BETACLAW_EXEC_APPROVALS_REQUIRED`     | Freigaben standardmäßig erforderlich; nur explizites `false` deaktiviert sie (ohne Beachtung der Großschreibung, ohne Trimmen) |
 | `TASK_WORKSPACES_ROOT`                 | Root-Verzeichnis für Task-Workspaces                                                                                           |

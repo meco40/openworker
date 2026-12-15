@@ -1,7 +1,7 @@
 //! Shared helpers for the WS handlers.
 //!
 //! Ports the request validators of `src/server/gateway/methods/agent-v2/helpers.ts`
-//! (the swarm helpers stay with S12), the emitter of
+//! and the emitter of
 //! `src/server/channels/inbox/events.ts` without its metrics and trace calls
 //! (OP-2), and the JavaScript coercions the TypeScript handlers depend on.
 

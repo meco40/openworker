@@ -26,7 +26,6 @@ Historical analyses, deprecated designs, and completed implementation plans are 
   - UI: `View.MASTER` + `src/modules/master/components/*`
   - API: `app/api/master/*`
   - Backend domain/runtime: `src/server/master/*`
-- Agent Room remains chat-only (no Master orchestration logic moved into Agent Room views).
 - Master supports approval decisions `approve_once`, `approve_always`, `deny` with deterministic `AWAITING_APPROVAL` pause semantics.
 - Workspace isolation for Master requests is enforced via persona-scoped workspace binding.
 - New APIs available:
@@ -130,7 +129,7 @@ Historical analyses, deprecated designs, and completed implementation plans are 
 │                                                                                         │
 │   ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────────┐     │
 │   │   Web Server        │    │   Scheduler         │    │   Combined (Dev)        │     │
-│   │   (server.ts)       │    │   (scheduler.ts)    │    │ SWARM_RUNNER per process│     │
+│   │   (server.ts)       │    │   (scheduler.ts)    │    │ Gateway + scheduler     │     │
 │   │   ─────────────     │    │   ─────────────     │    │   ─────────────────     │     │
 │   │   HTTP + WS API     │    │   Cron execution    │    │   Full stack dual       │     │
 │   │   User-facing       │    │   Background tasks  │    │   processes             │     │
@@ -605,15 +604,6 @@ Message service → outbound router → adapter → external API
 - **Tools:** Available capabilities for the room
 - **Session:** Active conversation state
 
-### Runtime Role Configuration
-
-The `SWARM_RUNNER` environment variable controls where the swarm runtime is active:
-
-| Value       | Description                                                    |
-| ----------- | -------------------------------------------------------------- |
-| `server`    | Runtime runs in `server.ts` (default)                          |
-| `scheduler` | Runtime runs in `scheduler.ts` (when set in scheduler service) |
-
 ### Persona Configuration
 
 Personas define AI behavior, capabilities, and context:
@@ -938,9 +928,6 @@ CANONICAL_DATABASE_URL=postgresql://<world-model-runtime>:<password>@<host>:5432
 OPENAI_API_KEY=...
 ANTHROPIC_API_KEY=...
 # ... provider-specific keys
-
-# Runtime
-SWARM_RUNNER=server|scheduler
 ```
 
 ### Common Commands

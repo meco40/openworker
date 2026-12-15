@@ -170,9 +170,8 @@ const fn caps(inbound: bool, outbound: bool, pairing: bool, streaming: bool) -> 
     }
 }
 
-const CHANNEL_CAPABILITIES: [(&str, Capabilities); 7] = [
+const CHANNEL_CAPABILITIES: [(&str, Capabilities); 6] = [
     ("webchat", caps(true, false, false, true)),
-    ("agent_room", caps(true, false, false, true)),
     ("telegram", caps(true, true, true, false)),
     ("whatsapp", caps(true, true, true, false)),
     ("discord", caps(true, true, true, false)),
