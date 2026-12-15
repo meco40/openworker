@@ -41,8 +41,10 @@ export const WhatsAppHandler: React.FC<WhatsAppHandlerProps> = ({
           <ul className="space-y-1 text-xs text-zinc-500">
             <li className="flex items-center gap-2">
               <span className="h-1 w-1 rounded-full bg-zinc-600" />
-              <code className="text-zinc-400">WHATSAPP_BRIDGE_URL</code> environment variable must
-              be set
+              <span>
+                <code className="text-zinc-400">WHATSAPP_BRIDGE_URL</code> environment variable must
+                be set
+              </span>
             </li>
             <li className="flex items-center gap-2">
               <span className="h-1 w-1 rounded-full bg-zinc-600" />

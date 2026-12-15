@@ -21,27 +21,31 @@ export function ChannelPairingTabBar({
   onSelectTab,
 }: ChannelPairingTabBarProps) {
   return (
-    <div className="flex gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-1.5">
+    <div className="@container flex flex-wrap gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-1.5">
       {CHANNEL_TABS.map((tab) => {
         const status = coupledChannels[tab.id]?.status;
         const isActive = activeTab === tab.id;
         return (
           <button
             key={tab.id}
+            aria-label={tab.label}
+            aria-pressed={isActive}
             onClick={() => onSelectTab(tab.id as ActiveTab)}
-            className={`relative flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-all md:flex-none md:justify-start md:px-4 ${
+            className={`relative flex min-h-11 min-w-11 flex-1 items-center justify-center gap-2 rounded-lg px-1 py-2.5 text-sm font-medium transition-colors @2xl:px-3 ${
               isActive
                 ? 'bg-zinc-800 text-white shadow-sm'
-                : 'text-zinc-500 hover:bg-zinc-800/50 hover:text-zinc-300'
+                : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-300'
             }`}
           >
             <span className="text-base">{tab.icon}</span>
-            <span className="hidden sm:inline">{tab.label}</span>
+            <span className="hidden @2xl:inline">{tab.label}</span>
             {status === 'connected' && (
-              <span className={`ml-auto h-2 w-2 shrink-0 rounded-full bg-${tab.color}-500`} />
+              <span
+                className={`absolute top-1 right-1 h-2 w-2 shrink-0 rounded-full bg-${tab.color}-500`}
+              />
             )}
             {(status === 'pairing' || status === 'awaiting_code') && (
-              <span className="ml-auto h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-500" />
+              <span className="absolute top-1 right-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-500" />
             )}
           </button>
         );

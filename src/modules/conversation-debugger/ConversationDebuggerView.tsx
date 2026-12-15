@@ -64,7 +64,7 @@ const ConversationDebuggerView: React.FC<ConversationDebuggerViewProps> = ({
   return (
     <div className="flex h-full flex-col overflow-hidden bg-zinc-950">
       {/* ── Page Header ─────────────────────────────────────────────────── */}
-      <header className="flex shrink-0 items-center gap-3 border-b border-zinc-800 px-5 py-3">
+      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-zinc-800 px-5 py-3">
         {/* Back button — visible only when detail pane is open on narrow screens */}
         {showDetailPane && (
           <button
@@ -110,7 +110,7 @@ const ConversationDebuggerView: React.FC<ConversationDebuggerViewProps> = ({
         )}
 
         {/* Search */}
-        <div className="relative ml-2 flex-1 sm:max-w-xs">
+        <div className="relative flex-[1_1_12rem] sm:max-w-xs">
           <span
             className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-zinc-600"
             aria-hidden="true"

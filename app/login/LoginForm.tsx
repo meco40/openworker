@@ -48,10 +48,10 @@ export default function LoginForm() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#0a0a0a] px-4 text-zinc-100">
+    <main className="flex h-dvh flex-col items-center overflow-y-auto bg-[#0a0a0a] px-4 py-4 text-zinc-100">
       <form
         onSubmit={onSubmit}
-        className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-800 bg-zinc-950 p-6"
+        className="my-auto w-full max-w-sm shrink-0 space-y-4 rounded-xl border border-zinc-800 bg-zinc-950 p-6"
       >
         <h1 className="text-xl font-semibold">Sign In</h1>
 

@@ -22,7 +22,7 @@ export const ConfigInfoBar: React.FC<ConfigInfoBarProps> = ({
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800/60 bg-zinc-900/60 px-4 py-2">
       {/* Path */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-1.5">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 20 20"

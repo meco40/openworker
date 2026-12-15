@@ -198,7 +198,7 @@ const SecurityView: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {checks.map((check) => {
               const status = STATUS_META[check.status];
               return (
@@ -210,7 +210,7 @@ const SecurityView: React.FC = () => {
                   <div className={`font-mono text-[10px] uppercase ${status.className}`}>
                     Status: {status.label}
                   </div>
-                  <div className="mt-2 text-[10px] leading-relaxed text-zinc-500">
+                  <div className="mt-2 text-xs leading-relaxed wrap-anywhere text-zinc-400">
                     {check.detail}
                   </div>
                 </div>

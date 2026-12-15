@@ -242,7 +242,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       >
         <div className="flex flex-1 flex-col overflow-y-auto p-6">
           <div className="mb-8 flex items-center space-x-2">
-            <div className="mx-auto flex h-8 w-8 shrink-0 items-center justify-center rounded bg-gradient-to-br from-indigo-600 to-violet-700 text-xl font-black text-white">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-gradient-to-br from-indigo-600 to-violet-700 text-xl font-black text-white">
               C
             </div>
             <span className="text-lg font-bold tracking-tight text-white">BetaClaw</span>
@@ -251,7 +251,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           {navigation('app-navigation')}
 
           <div className="mt-8">
-            <h4 className="mb-4 px-3 text-[10px] font-bold tracking-widest text-zinc-600 uppercase">
+            <h4 className="mb-4 px-3 text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
               Runtime
             </h4>
             <ConnectionStatus state={gatewayConnectionState} />

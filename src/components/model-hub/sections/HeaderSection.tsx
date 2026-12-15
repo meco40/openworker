@@ -24,10 +24,10 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
   onRunAllConnectionProbes,
 }) => {
   return (
-    <div className="group relative flex flex-col justify-between gap-6 overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/40 p-8 shadow-2xl md:flex-row md:items-center">
+    <div className="group relative flex flex-col justify-between gap-6 overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/40 p-5 shadow-2xl sm:p-8 lg:flex-row lg:items-center">
       <div className="absolute top-0 right-0 -mt-32 -mr-32 h-64 w-64 rounded-full bg-indigo-600/10 blur-3xl" />
       <div className="relative z-10">
-        <div className="mb-2 flex items-center space-x-3">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
           <h2 className="text-3xl font-black tracking-tight text-white uppercase">
             Gateway Control
           </h2>
@@ -40,13 +40,13 @@ const HeaderSection: React.FC<HeaderSectionProps> = ({
             </span>
           </div>
         </div>
-        <p className="max-w-lg text-sm leading-relaxed text-zinc-500">
+        <p className="max-w-lg text-sm leading-relaxed text-zinc-400">
           Multi-Provider Model Hub mit {providerCatalogLength} Providern. Verbinde Accounts per API
           Key oder OAuth, wähle Modelle und konfiguriere die Pipeline.
         </p>
       </div>
-      <div className="relative z-10 flex flex-col items-center md:items-end">
-        <div className="flex items-center gap-2">
+      <div className="relative z-10 flex flex-col items-start lg:items-end">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onRunConnectionProbe}
             disabled={isProbing}

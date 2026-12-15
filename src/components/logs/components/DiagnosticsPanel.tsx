@@ -64,7 +64,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Health Diagnostics */}
         <div
           className={`rounded-lg border p-3 ${healthConfig.borderClass} ${healthConfig.bgClass}`}
@@ -79,23 +79,23 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
           </div>
           <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">OK</div>
+              <div className="text-zinc-400 uppercase">OK</div>
               <div className="font-bold text-zinc-200">{healthDiagnostics.summary?.ok ?? 0}</div>
             </div>
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">Warn</div>
+              <div className="text-zinc-400 uppercase">Warn</div>
               <div className="font-bold text-zinc-200">
                 {healthDiagnostics.summary?.warning ?? 0}
               </div>
             </div>
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">Crit</div>
+              <div className="text-zinc-400 uppercase">Crit</div>
               <div className="font-bold text-zinc-200">
                 {healthDiagnostics.summary?.critical ?? 0}
               </div>
             </div>
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">Skip</div>
+              <div className="text-zinc-400 uppercase">Skip</div>
               <div className="font-bold text-zinc-200">
                 {healthDiagnostics.summary?.skipped ?? 0}
               </div>
@@ -109,7 +109,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
                 : 'No health snapshot yet.'}
           </div>
           <div className="mt-2 rounded border border-zinc-800/80 bg-black/30 px-2 py-1.5">
-            <div className="text-[10px] font-bold tracking-wide text-zinc-500 uppercase">
+            <div className="text-[10px] font-bold tracking-wide text-zinc-400 uppercase">
               Was Bedeutet Das?
             </div>
             {healthIssueInsights.length === 0 ? (
@@ -153,13 +153,13 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
               {doctorConfig.label}
             </span>
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+          <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] min-[360px]:grid-cols-2">
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">Findings</div>
+              <div className="text-zinc-400 uppercase">Findings</div>
               <div className="font-bold text-zinc-200">{doctorDiagnostics.findingsCount}</div>
             </div>
             <div className="rounded bg-black/30 px-2 py-1">
-              <div className="text-zinc-500 uppercase">Recommendations</div>
+              <div className="text-zinc-400 uppercase">Recommendations</div>
               <div className="font-bold text-zinc-200">
                 {doctorDiagnostics.recommendationsCount}
               </div>
@@ -173,7 +173,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
                 : 'No doctor snapshot yet.'}
           </div>
           <div className="mt-2 rounded border border-zinc-800/80 bg-black/30 px-2 py-1.5">
-            <div className="text-[10px] font-bold tracking-wide text-zinc-500 uppercase">
+            <div className="text-[10px] font-bold tracking-wide text-zinc-400 uppercase">
               Finding Details
             </div>
             {doctorDiagnostics.findingDetails.length === 0 ? (
@@ -192,7 +192,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
             )}
             {doctorDiagnostics.recommendations.length > 0 && (
               <div className="mt-2 border-t border-zinc-800/80 pt-2">
-                <div className="text-[10px] font-bold tracking-wide text-zinc-500 uppercase">
+                <div className="text-[10px] font-bold tracking-wide text-zinc-400 uppercase">
                   Top Recommendation
                 </div>
                 <div className="mt-1 text-[11px] break-words text-zinc-300">

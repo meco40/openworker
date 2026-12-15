@@ -21,7 +21,7 @@ export const ClawHubInstalled: React.FC<ClawHubInstalledProps> = ({
   onToggleEnabled,
 }) => (
   <div className="rounded-[2rem] border border-zinc-800 bg-zinc-900/60 p-6 shadow-lg">
-    <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-sm font-black tracking-widest text-white uppercase">ClawHub Installed</h3>
       <div className="flex items-center gap-2">
         <button

@@ -93,11 +93,9 @@ const AppShellHeader: React.FC<AppShellHeaderProps> = ({
   const bridgeStatus = resolveBridgeStatus(metricsState, gatewayConnectionState);
 
   return (
-    <header className="z-10 flex h-16 items-center justify-between border-b border-zinc-800 bg-[#0c0c0c] pr-3 pl-16 md:px-6">
-      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-        <h1 className="truncate text-sm font-bold tracking-tight text-white sm:text-lg">
-          BetaClaw Gateway
-        </h1>
+    <header className="z-10 flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-[#0c0c0c] pr-3 pl-16 md:px-6">
+      <div className="flex min-w-0 items-center gap-2 md:flex-col md:items-start md:gap-0 lg:flex-row lg:items-center lg:gap-4">
+        <h1 className="text-sm font-bold tracking-tight text-white lg:text-lg">BetaClaw Gateway</h1>
         <output
           aria-live="polite"
           className={`shrink-0 rounded border px-2 py-0.5 text-[9px] font-black tracking-widest whitespace-nowrap uppercase ${bridgeStatus.className}`}
@@ -107,15 +105,15 @@ const AppShellHeader: React.FC<AppShellHeaderProps> = ({
       </div>
       <div className="hidden items-center space-x-6 md:flex">
         <div className="text-right">
-          <div className="text-[10px] text-zinc-600 uppercase">Active Sessions</div>
+          <div className="text-[10px] text-zinc-400 uppercase">Active Sessions</div>
           <div className="font-mono font-bold text-emerald-500">{renderMetric(activeSessions)}</div>
         </div>
         <div className="text-right">
-          <div className="text-[10px] text-zinc-600 uppercase">Vector Nodes</div>
+          <div className="text-[10px] text-zinc-400 uppercase">Vector Nodes</div>
           <div className="font-mono text-zinc-300">{renderMetric(vectorNodeCount)}</div>
         </div>
         <div className="text-right">
-          <div className="text-[10px] text-zinc-600 uppercase">RAM Usage</div>
+          <div className="text-[10px] text-zinc-400 uppercase">RAM Usage</div>
           <div className="font-mono text-zinc-300">{renderRamUsageMetric(ramUsageBytes)}</div>
         </div>
       </div>

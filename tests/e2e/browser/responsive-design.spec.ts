@@ -36,4 +36,27 @@ test.describe('Responsive Design', () => {
     await expect(page.getByTestId('mobile-navigation-drawer')).toBeHidden();
     await expect(trigger).toBeFocused();
   });
+
+  for (const width of [320, 390, 768, 1030]) {
+    test(`keeps page controls within the content width at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/');
+      const main = page.getByRole('main');
+      const menu = page.getByTestId('mobile-navigation-trigger');
+      const views = [
+        ['AI Model Hub', main.getByRole('button', { name: 'Probe All' })],
+        ['Messenger Coupling', main.getByRole('button', { name: 'Slack', exact: true })],
+        ['Debugger', main.getByRole('button', { name: 'Refresh conversations' })],
+      ] as const;
+      for (const [view, control] of views) {
+        if (width < 768) await menu.click();
+        await page.getByRole('button', { name: view, exact: true }).click();
+        await expect(control).toBeVisible();
+        const bounds = await control.boundingBox();
+        expect(bounds, view).not.toBeNull();
+        expect(bounds!.x + bounds!.width, view).toBeLessThanOrEqual(width);
+        await expect(main).not.toContainText('Unexpected token');
+      }
+    });
+  }
 });

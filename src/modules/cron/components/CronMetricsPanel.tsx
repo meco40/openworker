@@ -42,7 +42,7 @@ interface CronMetricsPanelProps {
 
 export const CronMetricsPanel: React.FC<CronMetricsPanelProps> = ({ metrics }) => {
   return (
-    <section className="grid grid-cols-2 gap-3 md:grid-cols-5">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
       <MetricCard
         label="Active Rules"
         value={metrics?.activeRules ?? 0}

@@ -78,7 +78,7 @@ const NodesView: React.FC = () => {
         </button>
       )}
 
-      <section className="grid gap-3 md:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Health Status" value={data?.health.status ?? 'unknown'} />
         <MetricCard label="Doctor Findings" value={data?.doctor.findings ?? 0} />
         <MetricCard label="Active Rules" value={data?.automation.activeRules ?? 0} />
@@ -210,7 +210,12 @@ const NodesView: React.FC = () => {
               </label>
             </div>
 
-            <div className="mt-3 overflow-x-auto rounded border border-zinc-800">
+            <section
+              aria-label="Channel controls"
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling across the wide table.
+              tabIndex={0}
+              className="mt-3 overflow-x-auto rounded border border-zinc-800"
+            >
               <table className="w-full min-w-[1100px] text-left text-xs">
                 <thead className="border-b border-zinc-800 text-zinc-500 uppercase">
                   <tr>
@@ -340,7 +345,7 @@ const NodesView: React.FC = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </section>
           </section>
 
           <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
@@ -375,7 +380,12 @@ const NodesView: React.FC = () => {
             )}
           </section>
 
-          <section className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/50">
+          <section
+            aria-label="Channel status"
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling across the wide table.
+            tabIndex={0}
+            className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/50"
+          >
             <div className="border-b border-zinc-800 px-4 py-3 text-sm font-semibold text-zinc-200">
               Channel Bindings
             </div>

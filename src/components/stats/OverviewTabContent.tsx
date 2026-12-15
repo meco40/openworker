@@ -51,7 +51,7 @@ const overviewCards = (data: StatsResponse) => [
 
 const OverviewTabContent: React.FC<OverviewTabContentProps> = ({ data }) => (
   <>
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {overviewCards(data).map((card, i) => (
         <div
           key={i}
@@ -74,7 +74,7 @@ const OverviewTabContent: React.FC<OverviewTabContentProps> = ({ data }) => (
             </svg>
           </div>
           <div className="text-2xl font-black text-white">{card.value}</div>
-          <div className="mt-1 font-mono text-[10px] text-zinc-600 uppercase">{card.detail}</div>
+          <div className="mt-1 font-mono text-[10px] text-zinc-400 uppercase">{card.detail}</div>
         </div>
       ))}
     </div>
@@ -90,7 +90,7 @@ const OverviewTabContent: React.FC<OverviewTabContentProps> = ({ data }) => (
         </div>
         {data.tokenUsage.byModel.length === 0 ? (
           <div className="flex h-64 items-center justify-center">
-            <span className="text-[10px] font-black text-zinc-600 uppercase">
+            <span className="text-[10px] font-black text-zinc-400 uppercase">
               No token usage recorded in this period.
             </span>
           </div>
@@ -175,7 +175,7 @@ const OverviewTabContent: React.FC<OverviewTabContentProps> = ({ data }) => (
 
         {data.tokenUsage.byModel.length === 0 ? (
           <div className="flex h-64 items-center justify-center">
-            <span className="text-[10px] font-black text-zinc-600 uppercase">
+            <span className="text-[10px] font-black text-zinc-400 uppercase">
               No data available.
             </span>
           </div>
@@ -255,7 +255,7 @@ const OverviewTabContent: React.FC<OverviewTabContentProps> = ({ data }) => (
           <span>Token Summary</span>
         </h3>
       </div>
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
         <div className="text-center">
           <div className="mb-1 text-[10px] font-black tracking-widest text-zinc-500 uppercase">
             Prompt Tokens
