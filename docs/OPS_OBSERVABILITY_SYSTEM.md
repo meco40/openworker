@@ -116,6 +116,7 @@ Die oben genannten Endpunkte sind ueber `withUserContext(...)` oder `withResolve
 ### 3.1 Internal Ingest (Engineering Snapshots)
 
 - Internal Route: `POST /api/internal/stats/engineering/snapshots`
+- Bei `REQUIRE_AUTH=true` prüft das Gateway zuerst die Anmeldung. Ohne gültige Gateway-Authentifizierung antwortet es mit 401, auch bei deaktiviertem Ingest. Erst danach prüft der Handler den Schalter (503 bei deaktiviertem Ingest) und das separate Ingest-Token.
 - Route ist token-geschuetzt und nur aktiv mit `ENGINEERING_INGEST_ENABLED=1`.
 - Benoetigte Header:
   - `x-engineering-ingest-token`

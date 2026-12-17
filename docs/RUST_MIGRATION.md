@@ -801,9 +801,9 @@ sind damit zum Teil erledigt. Die Abschnitte bleiben als Verlauf stehen.
 - **`REQUIRE_AUTH=true`-Lauf**: Kein Gate. Nur die Familien mit `AUTH_LANE` (`channels-wire`,
   `master`, `ops`-Probes) prüfen dort die Auth-Probes. Die übrigen Familien schicken Standardfälle
   ohne Session. Rust antwortet mit 401, die TS-Seite läuft im Prozess und liefert Daten. Der
-  einzige Fall mit anderem Status (`/api/internal/stats/engineering/snapshots` ohne Token: Rust
-  401, TS 503) ist ein Harness-Artefakt. Der TS-Proxy lässt diesen Pfad ohne Auth ebenfalls nicht
-  durch, nur der Graphiti-Pfad ist öffentlich.
+  Ops-Test prüft für `/api/internal/stats/engineering/snapshots` anonym die 401 des Gateways.
+  Die aufgezeichnete 503 des deaktivierten Handlers gilt nur im Standardlauf. Auch der frühere
+  TS-Proxy verlangte für diesen Pfad eine Anmeldung. Graphiti prüft in beiden Läufen sein eigenes Token.
 - **Branch `wip/main-local-changes`** (`ab7774a9`): 36 Dateien, überwiegend neue Unit-Tests für
   agent-v2, channels, knowledge und master, Änderungen an `vitest.config.ts` und die Löschung von
   `.github/workflows/openai-worker-ci.yml`. Am 2026-10-31 nach `main` integriert (siehe dort).

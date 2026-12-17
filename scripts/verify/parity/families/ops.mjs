@@ -7,8 +7,7 @@
  *
  * Probe kinds:
  *   - read / guard: run in the default lane only (see below),
- *   - secret: token or signature gates of `internal/*`; they do not depend on
- *     user auth and run in both lanes,
+ *   - secret: routes exempt from gateway auth that check their own token in both lanes,
  *   - skip: routes that connect to the BetaClaw runtime or depend on process
  *     state; only their auth probe is kept.
  *
@@ -89,7 +88,8 @@ const CASES = [
     body: {},
   },
   {
-    kind: 'secret',
+    // The recorded 503 comes from the disabled handler. Gateway auth runs first.
+    kind: 'guard',
     label: 'POST /api/internal/stats/engineering/snapshots ohne Token',
     method: 'POST',
     path: '/api/internal/stats/engineering/snapshots',
@@ -182,8 +182,8 @@ const AUTH_CASES = [
   },
   {
     label: 'internal/stats/engineering/snapshots',
-    gate: 'secret',
-    note: 'Ingest-Token über den Secret-Probe geprüft',
+    method: 'POST',
+    path: '/api/internal/stats/engineering/snapshots',
   },
   {
     label: 'control-plane/metrics',
