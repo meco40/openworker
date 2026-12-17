@@ -38,7 +38,7 @@ pub const CODEX_ORIGINATOR: &str = "pi";
 /// `'clawtest-model-hub'` from `config.ts:54` and `:72`.
 pub const CODEX_USER_AGENT: &str = "clawtest-model-hub";
 /// The `resolveCodexProbeModel` fallback of `config.ts:13`.
-pub const DEFAULT_PROBE_MODEL: &str = "gpt-5.3-codex";
+pub const DEFAULT_PROBE_MODEL: &str = crate::model_hub::provider_catalog::CODEX_MODEL_SEED[0];
 /// `'text/event-stream'` — the `Accept` of `config.ts:52`.
 pub const CODEX_ACCEPT: &str = "text/event-stream";
 /// `'application/json'` — the `Accept` of `config.ts:71`.
@@ -47,7 +47,7 @@ pub const CODEX_USAGE_ACCEPT: &str = "application/json";
 /// `resolveCodexProbeModel` from `config.ts:5-14`.
 ///
 /// `options?.model` wins, then the first non-blank catalog model, then
-/// `gpt-5.3-codex`.
+/// the first Codex seed.
 pub fn resolve_codex_probe_model(
     preferred_model: Option<&str>,
     default_models: &[String],

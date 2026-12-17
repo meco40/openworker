@@ -7,12 +7,7 @@
 //! | [`CODEX_REQUEST_TIMEOUT_MS`] | `60_000` (`constants.ts:3`) |
 //! | [`OPENAI_CODEX_AUTH_CLAIM_HINT`] | `'chatgpt_account_id'` (`constants.ts:4`) |
 //! | [`DEFAULT_CODEX_INSTRUCTIONS`] | `'You are a helpful coding assistant.'` (`constants.ts:5`) |
-//! | [`CODEX_MODEL_SEED`] | the 21 ids of `constants.ts:12-34` |
-//!
-//! [`CODEX_MODEL_SEED`] is duplicated here *and* in
-//! [`crate::model_hub::provider_catalog::CODEX_MODEL_SEED`], because the catalog
-//! spreads the same list into `defaultModels` (`providerCatalog.ts:33`). The
-//! catalog module documents that duplication and owns the consistency test.
+pub use crate::model_hub::provider_catalog::CODEX_MODEL_SEED;
 
 /// `CODEX_BASE_URL` from `constants.ts:1`.
 pub const CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api";
@@ -26,54 +21,33 @@ pub const OPENAI_CODEX_AUTH_CLAIM_HINT: &str = "chatgpt_account_id";
 /// `DEFAULT_CODEX_INSTRUCTIONS` from `constants.ts:5`.
 pub const DEFAULT_CODEX_INSTRUCTIONS: &str = "You are a helpful coding assistant.";
 
-/// `CODEX_MODEL_SEED` from `constants.ts:12-34`.
-///
-/// The Codex backend exposes no model-list endpoint, so this static list is the
-/// only model source `fetchModels` has.
-pub const CODEX_MODEL_SEED: &[&str] = &[
-    "gpt-5.6",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    "gpt-5.6-luna",
-    "gpt-5.5",
-    "gpt-5.5-pro",
-    "gpt-5.4",
-    "gpt-5.4-pro",
-    "gpt-5.4-mini",
-    "gpt-5.4-nano",
-    "gpt-5.3-codex",
-    "gpt-5.2",
-    "gpt-5.2-pro",
-    "gpt-5.1",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5-nano",
-    "gpt-5-pro",
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4o-mini",
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_hub::provider_catalog::CODEX_MODEL_SEED as CATALOG_SEED;
 
-    /// `openai-codex-models.test.ts:40-64` pins the seed order and explicitly
-    /// asserts that `gpt-5.2-codex` and `gpt-5.1-codex` are *not* present.
     #[test]
-    fn seed_matches_the_typescript_list() {
-        assert_eq!(CODEX_MODEL_SEED.len(), 21);
-        assert_eq!(CODEX_MODEL_SEED[0], "gpt-5.6");
-        assert_eq!(CODEX_MODEL_SEED[20], "gpt-4o-mini");
-        assert!(!CODEX_MODEL_SEED.contains(&"gpt-5.2-codex"));
-        assert!(!CODEX_MODEL_SEED.contains(&"gpt-5.1-codex"));
+    fn codex_excludes_retired_chatgpt_models() {
+        for id in [
+            "gpt-5.4",
+            "gpt-5.4-mini",
+            "gpt-5.5",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+        ] {
+            assert!(!CODEX_MODEL_SEED.contains(&id));
+        }
     }
 
-    /// The catalog spreads the same list (`providerCatalog.ts:33`); the two Rust
-    /// copies must stay identical.
     #[test]
-    fn seed_equals_the_catalog_copy() {
-        assert_eq!(CODEX_MODEL_SEED, CATALOG_SEED);
+    fn codex_replacements_are_listed_once() {
+        for id in ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] {
+            assert_eq!(
+                CODEX_MODEL_SEED
+                    .iter()
+                    .filter(|model| **model == id)
+                    .count(),
+                1
+            );
+        }
     }
 }

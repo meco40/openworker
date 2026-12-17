@@ -8,7 +8,7 @@
 //! | [`gemini`], [`anthropic`], [`xai`] | native wire format end to end |
 //! | [`cohere`] | native v2 wire format end to end (own `message.content[]` / `usage.tokens` shape) |
 //! | [`openai_codex`] | native Responses wire format end to end (own SSE event names, `chatgpt-account-id` header, usage and rate-limit parsers) |
-//! | [`github_copilot`] | native model discovery, OpenAI-compatible dispatch |
+//! | [`github_copilot`] | retired GitHub Models account compatibility |
 //! | [`ollama`], [`opencode`], [`refuseless`] | own model discovery, OpenAI-compatible dispatch |
 //! | [`openai`], [`openrouter`], [`lmstudio`], [`mistral`], [`kimi`], [`zai`], [`bytedance`] | pure configuration of the shared OpenAI-compatible layer |
 //!

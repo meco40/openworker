@@ -10,40 +10,24 @@
 //! The list is built once through [`LazyLock`] because `ProviderCatalogEntry`
 //! owns `Vec` fields and `const` cannot construct them.
 //!
-//! `openai-codex` spreads `CODEX_MODEL_SEED` from
-//! `src/server/model-hub/Models/openai-codex/constants.ts:12-34`. The seed is
-//! duplicated here rather than imported so this module has no dependency on the
-//! Codex adapter; the two lists must stay in sync.
-
 use std::sync::LazyLock;
 
 use super::types::{
     ProviderAuthMethod, ProviderCapability, ProviderCatalogEntry, ProviderEndpointType,
 };
 
-/// `CODEX_MODEL_SEED` from `src/server/model-hub/Models/openai-codex/constants.ts:12`.
+/// ChatGPT sign-in models from https://developers.openai.com/codex/models/.
+/// API-key model availability follows a separate lifecycle.
 pub const CODEX_MODEL_SEED: &[&str] = &[
-    "gpt-5.6",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
     "gpt-5.6-luna",
-    "gpt-5.5",
-    "gpt-5.5-pro",
-    "gpt-5.4",
-    "gpt-5.4-pro",
-    "gpt-5.4-mini",
-    "gpt-5.4-nano",
-    "gpt-5.3-codex",
-    "gpt-5.2",
-    "gpt-5.2-pro",
-    "gpt-5.1",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5-nano",
-    "gpt-5-pro",
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4o-mini",
 ];
 
 /// The literal shape of one `PROVIDER_CATALOG` element.
@@ -106,7 +90,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY],
             endpoint_type: ProviderEndpointType::GeminiNative,
             capabilities: &[CHAT, TOOLS, VISION, AUDIO, EMBEDDINGS],
-            default_models: &["gemini-2.5-flash", "gemini-2.5-pro"],
+            default_models: &["gemini-3.5-flash-lite", "gemini-3.8-flash"],
             api_base_url: None,
             docs_url: Some("https://ai.google.dev/gemini-api/docs"),
         },
@@ -139,7 +123,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY],
             endpoint_type: ProviderEndpointType::AnthropicNative,
             capabilities: &[CHAT, TOOLS, VISION],
-            default_models: &["claude-sonnet-4-5", "claude-3-7-sonnet-latest"],
+            default_models: &["claude-sonnet-4-6", "claude-haiku-4-5-20251001"],
             api_base_url: Some("https://api.anthropic.com/v1"),
             docs_url: Some("https://docs.anthropic.com/en/api/messages"),
         },
@@ -150,7 +134,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY, OAUTH],
             endpoint_type: ProviderEndpointType::OpenAiCompatible,
             capabilities: &[CHAT, TOOLS, VISION, EMBEDDINGS],
-            default_models: &["openai/gpt-4.1-mini", "anthropic/claude-3.7-sonnet"],
+            default_models: &["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4.6"],
             api_base_url: Some("https://openrouter.ai/api/v1"),
             docs_url: Some("https://openrouter.ai/docs/quickstart"),
         },
@@ -161,7 +145,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY],
             endpoint_type: ProviderEndpointType::OpenAiCompatible,
             capabilities: &[CHAT, TOOLS],
-            default_models: &["big-pickle", "deepseek-v4-pro", "glm-5", "kimi-k2.5"],
+            default_models: &["big-pickle", "deepseek-v4-pro", "glm-5.3", "kimi-k3"],
             api_base_url: Some("https://opencode.ai/zen/v1"),
             docs_url: Some("https://opencode.ai/docs/zen"),
         },
@@ -205,7 +189,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY],
             endpoint_type: ProviderEndpointType::XaiNative,
             capabilities: &[CHAT, TOOLS, VISION],
-            default_models: &["grok-4", "grok-3"],
+            default_models: &["grok-4.3"],
             api_base_url: Some("https://api.x.ai/v1"),
             docs_url: Some("https://docs.x.ai/docs/overview"),
         },
@@ -227,7 +211,7 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
             auth_methods: &[API_KEY],
             endpoint_type: ProviderEndpointType::CohereNative,
             capabilities: &[CHAT, TOOLS, EMBEDDINGS],
-            default_models: &["command-a-03-2025", "command-r-plus"],
+            default_models: &["command-a-03-2025", "command-r-plus-08-2024"],
             api_base_url: Some("https://api.cohere.com/v2"),
             docs_url: Some("https://docs.cohere.com"),
         },
@@ -266,14 +250,14 @@ pub static PROVIDER_CATALOG: LazyLock<Vec<ProviderCatalogEntry>> = LazyLock::new
         },
         EntrySpec {
             id: "github-copilot",
-            name: "GitHub Copilot / Models",
+            name: "GitHub Models (retired)",
             icon: "GH",
-            auth_methods: &[OAUTH, API_KEY],
+            auth_methods: &[],
             endpoint_type: ProviderEndpointType::GithubNative,
-            capabilities: &[CHAT, ProviderCapability::CodePairing],
+            capabilities: &[],
             default_models: &[],
             api_base_url: Some("https://api.github.com"),
-            docs_url: Some("https://docs.github.com/en/rest/models"),
+            docs_url: Some("https://docs.github.com/en/github-models"),
         },
     ]
     .into_iter()
@@ -362,8 +346,8 @@ mod tests {
     fn codex_entry_spreads_the_seed() {
         let codex = find_provider("openai-codex").expect("openai-codex is in the catalog");
         assert_eq!(codex.default_models.len(), CODEX_MODEL_SEED.len());
-        assert_eq!(codex.default_models[0], "gpt-5.6");
-        assert_eq!(codex.default_models.last().unwrap(), "gpt-4o-mini");
+        assert_eq!(codex.default_models[0], "gpt-6.2-sol");
+        assert_eq!(codex.default_models.last().unwrap(), "gpt-5.6-luna");
         assert_eq!(
             codex.api_base_url.as_deref(),
             Some("https://chatgpt.com/backend-api")
@@ -424,7 +408,7 @@ mod tests {
         assert!(!offers_oauth("openai"));
         assert!(offers_oauth("openai-codex"));
         assert!(offers_oauth("openrouter"));
-        assert!(offers_oauth("github-copilot"));
+        assert!(!offers_oauth("github-copilot"));
         assert!(!offers_oauth("anthropic"));
 
         let opencode = find_provider("opencode").expect("opencode");

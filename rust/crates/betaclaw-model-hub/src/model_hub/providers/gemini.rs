@@ -54,10 +54,10 @@ use super::{ProviderAdapter, ProviderCall};
 /// prefix used by every request of `gemini/index.ts`.
 pub const API_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 
-/// `'gemini-2.5-flash'` — the third fallback of
-/// `options.model || provider.defaultModels[0] || 'gemini-2.5-flash'`
+/// `'gemini-3.5-flash-lite'` — the third fallback of
+/// `options.model || provider.defaultModels[0] || 'gemini-3.5-flash-lite'`
 /// (`gemini/index.ts:186`).
-pub const FALLBACK_MODEL: &str = "gemini-2.5-flash";
+pub const FALLBACK_MODEL: &str = "gemini-3.5-flash-lite";
 
 /// `'Gemini connectivity verified.'` from `gemini/index.ts:193`.
 pub const CONNECTIVITY_OK: &str = "Gemini connectivity verified.";
@@ -517,7 +517,7 @@ impl ProviderAdapter for GeminiAdapter {
         model: Option<&'a str>,
     ) -> BoxFuture<'a, ConnectivityResult> {
         Box::pin(async move {
-            // `options.model || provider.defaultModels[0] || 'gemini-2.5-flash'`.
+            // `options.model || provider.defaultModels[0] || 'gemini-3.5-flash-lite'`.
             let model_name = model
                 .filter(|name| !name.is_empty())
                 .map(str::to_string)
@@ -1054,7 +1054,7 @@ mod tests {
         assert_eq!(result.message, CONNECTIVITY_OK);
         assert_eq!(result.rate_limits, None);
         let seen = transport.seen.lock().expect("lock");
-        assert_eq!(seen[0].url, generate_content_url("gemini-2.5-flash"));
+        assert_eq!(seen[0].url, generate_content_url("gemini-3.5-flash-lite"));
         assert_eq!(
             seen[0].body.as_deref(),
             Some(r#"{"contents":[{"parts":[{"text":"Ping"}],"role":"user"}]}"#)

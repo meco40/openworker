@@ -207,7 +207,7 @@ mod tests {
         let models = build_codex_seed_models(&[]);
         let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, CODEX_MODEL_SEED.to_vec());
-        assert_eq!(models[0].name, "gpt-5.6");
+        assert_eq!(models[0].name, "gpt-6.2-sol");
         assert_eq!(models[0].provider, "openai-codex");
         assert_eq!(models[0].owned_by, None);
     }
@@ -218,12 +218,12 @@ mod tests {
     fn a_custom_default_model_precedes_the_seed_without_duplicates() {
         let models = build_codex_seed_models(&[
             "custom-codex-preview".to_string(),
-            "gpt-5.3-codex".to_string(),
+            "gpt-6.1-terra".to_string(),
         ]);
         let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids[0], "custom-codex-preview");
-        assert_eq!(ids[1], "gpt-5.3-codex");
-        assert_eq!(ids.iter().filter(|id| **id == "gpt-5.3-codex").count(), 1);
+        assert_eq!(ids[1], "gpt-6.1-terra");
+        assert_eq!(ids.iter().filter(|id| **id == "gpt-6.1-terra").count(), 1);
         assert_eq!(ids.len(), CODEX_MODEL_SEED.len() + 1);
     }
 

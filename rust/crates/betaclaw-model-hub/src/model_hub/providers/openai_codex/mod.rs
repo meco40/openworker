@@ -649,6 +649,6 @@ mod tests {
         assert!(result.rate_limits.is_none());
         // The probe model falls back to the first catalog model.
         let probe_body = body_of(&transport.requests()[0]);
-        assert_eq!(probe_body["model"], json!("gpt-5.6"));
+        assert_eq!(probe_body["model"], json!("gpt-6.2-sol"));
     }
 }

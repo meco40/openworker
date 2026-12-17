@@ -229,6 +229,15 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+### Model Hub (2026-12-17)
+
+15 Anbieter lassen sich verbinden. Die 16. ID `github-copilot` bleibt für bestehende
+Konten des eingestellten Dienstes GitHub Models lesbar. Ein Test prüft die lokale
+Ablehnung anstelle der bisherigen Tests für die abgeschalteten Endpunkte.
+`betaclaw-model-hub` umfasst 560 grüne Tests. Die Modellvorgaben für
+`GET /api/betaclaw/models` sind in der Ops-Paritätsreferenz angepasst.
+Quellen und Auswirkungen stehen in [MODEL_HUB_SYSTEM.md](MODEL_HUB_SYSTEM.md#provider-catalog).
+
 ### Creator und Master-Vorschau
 
 Der Gateway prüft für den lokalen Vorschau-Redirect und für die Vorschau-Anfragen

@@ -126,7 +126,7 @@ The Model Hub is a unified abstraction layer that enables seamless integration w
 ║  │   mistral    │   cohere     │     zai      │       kimi           │ ║
 ║  │   (Native)   │   (Native)   │(OpenAI-Comp) │   (OpenAI-Comp)      │ ║
 ║  ├──────────────┼──────────────┼──────────────┼──────────────────────┤ ║
-║  │  bytedance   │github-copilot│              │                      │ ║
+║  │  bytedance   │  refuseless  │              │                      │ ║
 ║  │(OpenAI-Comp) │  (OAuth)     │              │                      │ ║
 ║  └──────────────┴──────────────┴──────────────┴──────────────────────┘ ║
 ║                                                                           ║
@@ -322,25 +322,34 @@ app/api/model-hub/
 
 The system supports 15 AI providers with varying authentication methods and capabilities:
 
+### Provider availability (2026-12-17)
+
+- The [Codex picker](https://developers.openai.com/codex/models/) uses a shared seed for ChatGPT sign-in. Availability depends on the plan. [OpenAI API retirements](https://developers.openai.com/api/docs/deprecations) follow a separate schedule.
+- Anthropic requests [the account model list](https://platform.claude.com/docs/en/api/models/list) with a limit of 1,000. Transport and decoding errors use the catalog defaults. An HTTP rejection returns no models. [Retired Claude models](https://platform.claude.com/docs/en/about-claude/model-deprecations) have been removed from the defaults.
+- [Cohere discovery](https://docs.cohere.com/reference/list-models) and connectivity use GET /v1/models. Chat uses POST /v2/chat. The [R+ fallback](https://docs.cohere.com/docs/models) uses the dated live version.
+- [Gemini](https://ai.google.dev/gemini-api/docs/deprecations) and [Grok](https://docs.grok.com/developers/migration/may-15-retirement) defaults reflect provider redirects. [OpenRouter](https://openrouter.ai/api/v1/models) and [OpenCode](https://opencode.ai/zen/v1/models) defaults were checked against their public lists.
+- [GitHub Models](https://docs.github.com/en/github-models) closed on 2026-07-30. The legacy `github-copilot` ID used that service. It remains readable for saved accounts, offers no sign-in or models and fails checks and chat locally. No token is forwarded.
+- Saved pipelines keep their original IDs. Select an available replacement manually for retired models and review provider pricing before use.
+
 ### Provider Matrix
 
-| Provider               | Auth           | Endpoint            | Capabilities                           | Default Models                                                             |
-| ---------------------- | -------------- | ------------------- | -------------------------------------- | -------------------------------------------------------------------------- |
-| **Google Gemini**      | API Key        | `gemini-native`     | chat, tools, vision, audio, embeddings | `gemini-2.5-flash`, `gemini-2.5-pro`                                       |
-| **OpenAI**             | API Key        | `openai-native`     | chat, tools, vision, audio, embeddings | `gpt-5.6`, `gpt-5.6-terra`, `gpt-5.6-luna`                                 |
-| **OpenAI Codex**       | OAuth          | `openai-native`     | chat, tools, vision, audio             | `gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.3-codex` |
-| **Anthropic**          | API Key        | `anthropic-native`  | chat, tools, vision                    | `claude-sonnet-4-5`, `claude-3-7-sonnet-latest`                            |
-| **OpenRouter**         | API Key, OAuth | `openai-compatible` | chat, tools, vision                    | `openai/gpt-4.1-mini`, `anthropic/claude-3.7-sonnet`                       |
-| **OpenCode**           | API Key        | `openai-compatible` | chat, tools                            | `big-pickle`, `deepseek-v4-pro`, `glm-5`, `kimi-k2.5`                      |
-| **Ollama**             | None, API Key  | `openai-compatible` | chat, tools, vision, embeddings        | `llama3.2`, `qwen2.5-coder`                                                |
-| **LM Studio**          | None, API Key  | `openai-compatible` | chat, tools, vision                    | `qwen2.5-coder-7b-instruct`                                                |
-| **xAI**                | API Key        | `xai-native`        | chat, tools                            | `grok-4`, `grok-3`                                                         |
-| **Mistral**            | API Key        | `mistral-native`    | chat, tools, embeddings                | `mistral-large-latest`, `ministral-8b-latest`                              |
-| **Cohere**             | API Key        | `cohere-native`     | chat, tools, embeddings                | `command-a-03-2025`, `command-r-plus`                                      |
-| **Z.AI**               | API Key        | `openai-compatible` | chat, tools, vision                    | `glm-4.5`, `glm-4.5-air`                                                   |
-| **Kimi Code**          | API Key        | `openai-compatible` | chat, tools                            | `kimi-for-coding`                                                          |
-| **ByteDance ModelArk** | API Key        | `openai-compatible` | chat, tools                            | `doubao-1-5-lite-32k`, `doubao-1-5-pro-32k`                                |
-| **GitHub Copilot**     | OAuth, API Key | `github-native`     | chat, code_pairing                     | (dynamic)                                                                  |
+| Provider               | Auth           | Endpoint            | Capabilities                           | Default Models                                                                                                                            |
+| ---------------------- | -------------- | ------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Google Gemini**      | API Key        | `gemini-native`     | chat, tools, vision, audio, embeddings | `gemini-3.5-flash-lite`, `gemini-3.8-flash`                                                                                               |
+| **OpenAI**             | API Key        | `openai-native`     | chat, tools, vision, audio, embeddings | `gpt-5.6`, `gpt-5.6-terra`, `gpt-5.6-luna`                                                                                                |
+| **OpenAI Codex**       | OAuth          | `openai-native`     | chat, tools, vision, audio             | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna` |
+| **Anthropic**          | API Key        | `anthropic-native`  | chat, tools, vision                    | `claude-sonnet-4-6`, `claude-haiku-4-5-20251001`                                                                                          |
+| **OpenRouter**         | API Key, OAuth | `openai-compatible` | chat, tools, vision                    | `openai/gpt-4.1-mini`, `anthropic/claude-sonnet-4.6`                                                                                      |
+| **OpenCode**           | API Key        | `openai-compatible` | chat, tools                            | `big-pickle`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`                                                                                     |
+| **Refuseless**         | API Key        | `openai-compatible` | chat, tools                            | `deepseek-v4.1-flash-abliterated`                                                                                                         |
+| **Ollama**             | None, API Key  | `openai-compatible` | chat, tools, vision, embeddings        | `llama3.2`, `qwen2.5-coder`                                                                                                               |
+| **LM Studio**          | None, API Key  | `openai-compatible` | chat, tools, vision                    | `qwen2.5-coder-7b-instruct`                                                                                                               |
+| **xAI**                | API Key        | `xai-native`        | chat, tools                            | `grok-4.3`                                                                                                                                |
+| **Mistral**            | API Key        | `mistral-native`    | chat, tools, embeddings                | `mistral-large-latest`, `ministral-8b-latest`                                                                                             |
+| **Cohere**             | API Key        | `cohere-native`     | chat, tools, embeddings                | `command-a-03-2025`, `command-r-plus-08-2024`                                                                                             |
+| **Z.AI**               | API Key        | `openai-compatible` | chat, tools, vision                    | `glm-4.5`, `glm-4.5-air`                                                                                                                  |
+| **Kimi Code**          | API Key        | `openai-compatible` | chat, tools                            | `kimi-for-coding`                                                                                                                         |
+| **ByteDance ModelArk** | API Key        | `openai-compatible` | chat, tools                            | `doubao-1-5-lite-32k-250115`, `doubao-1-5-pro-32k-250115`                                                                                 |
 
 ### Endpoint Types
 
@@ -351,9 +360,7 @@ The system supports 15 AI providers with varying authentication methods and capa
 | `anthropic-native`  | Anthropic Messages API              | Anthropic                                                      |
 | `xai-native`        | xAI REST API                        | xAI                                                            |
 | `mistral-native`    | Mistral AI API                      | Mistral                                                        |
-| `cohere-native`     | Cohere v2 API                       | Cohere                                                         |
-| `copilot-native`    | GitHub Copilot API                  | GitHub Copilot                                                 |
-| `github-native`     | GitHub REST API                     | GitHub Copilot                                                 |
+| `cohere-native`     | Cohere v1 models and v2 chat        | Cohere                                                         |
 | `openai-compatible` | OpenAI-compatible /chat/completions | OpenRouter, OpenCode, Ollama, LM Studio, Z.AI, Kimi, ByteDance |
 
 OpenCode additionally exposes model-specific `/responses` and `/messages`
@@ -531,7 +538,7 @@ service.replacePipeline('p1', [
     profileId: 'p1',
     accountId: 'acc-2',
     providerId: 'anthropic',
-    modelName: 'claude-sonnet-4-5',
+    modelName: 'claude-sonnet-4-6',
     priority: 2,
   },
 ]);
@@ -545,11 +552,10 @@ The Model Hub supports OAuth 2.0 with PKCE (Proof Key for Code Exchange) for sec
 
 ### Supported OAuth Providers
 
-| Provider       | PKCE | Refresh Tokens | Special Handling             |
-| -------------- | ---- | -------------- | ---------------------------- |
-| OpenRouter     | S256 | No             | Direct API key exchange      |
-| GitHub Copilot | No   | Yes            | GitHub OAuth flow            |
-| OpenAI Codex   | S256 | Yes            | Custom local callback bridge |
+| Provider     | PKCE | Refresh Tokens | Special Handling             |
+| ------------ | ---- | -------------- | ---------------------------- |
+| OpenRouter   | S256 | No             | Direct API key exchange      |
+| OpenAI Codex | S256 | Yes            | Custom local callback bridge |
 
 ### OAuth Flow
 
@@ -1069,23 +1075,20 @@ interface GatewayResponse {
 
 Individual API keys can be configured via environment variables, though the Model Hub primarily uses stored account secrets:
 
-| Variable             | Provider       |
-| -------------------- | -------------- |
-| `OPENAI_API_KEY`     | OpenAI         |
-| `ANTHROPIC_API_KEY`  | Anthropic      |
-| `GEMINI_API_KEY`     | Gemini         |
-| `OPENROUTER_API_KEY` | OpenRouter     |
-| `XAI_API_KEY`        | xAI            |
-| `MISTRAL_API_KEY`    | Mistral        |
-| `COHERE_API_KEY`     | Cohere         |
-| `GITHUB_TOKEN`       | GitHub Copilot |
+| Variable             | Provider   |
+| -------------------- | ---------- |
+| `OPENAI_API_KEY`     | OpenAI     |
+| `ANTHROPIC_API_KEY`  | Anthropic  |
+| `GEMINI_API_KEY`     | Gemini     |
+| `OPENROUTER_API_KEY` | OpenRouter |
+| `XAI_API_KEY`        | xAI        |
+| `MISTRAL_API_KEY`    | Mistral    |
+| `COHERE_API_KEY`     | Cohere     |
 
 #### OAuth Configuration
 
 | Variable                     | Provider     | Purpose                     |
 | ---------------------------- | ------------ | --------------------------- |
-| `GITHUB_OAUTH_CLIENT_ID`     | GitHub       | OAuth client ID             |
-| `GITHUB_OAUTH_CLIENT_SECRET` | GitHub       | OAuth client secret         |
 | `OPENAI_OAUTH_CLIENT_ID`     | OpenAI Codex | Custom client ID (optional) |
 | `OPENAI_OAUTH_CLIENT_SECRET` | OpenAI Codex | Client secret               |
 | `OPENAI_OAUTH_REDIRECT_URI`  | OpenAI Codex | Custom redirect URI         |
@@ -1124,7 +1127,7 @@ return {
   model: '',
   provider: '',
   error: `All models failed: ${errors.join(' | ')}`,
-  // e.g., "gpt-4.1@openai: Rate limited | claude-sonnet-4-5@anthropic: Timeout"
+  // e.g., "gpt-4.1@openai: Rate limited | claude-sonnet-4-6@anthropic: Timeout"
 };
 ```
 

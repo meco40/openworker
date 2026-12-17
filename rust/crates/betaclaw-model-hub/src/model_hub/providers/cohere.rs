@@ -10,8 +10,8 @@
 //!
 //! | TypeScript | REST |
 //! | --- | --- |
-//! | `fetchWithTimeout('https://api.cohere.com/v2/models', { method: 'GET', headers: { Authorization: `Bearer ${secret}` } })` (`index.ts:8-11`) | `GET https://api.cohere.com/v2/models` with `Authorization: Bearer <secret>`, shared 15 s default timeout |
-//! | `fetchJsonOk('https://api.cohere.com/v2/models', …)` (`index.ts:24-27`) | the same endpoint — the payload is discarded, only `ok`/`message` are used |
+//! | `fetchWithTimeout('https://api.cohere.com/v1/models', { method: 'GET', headers: { Authorization: `Bearer ${secret}` } })` (`index.ts:8-11`) | `GET https://api.cohere.com/v1/models` with `Authorization: Bearer <secret>`, shared 15 s default timeout |
+//! | `fetchJsonOk('https://api.cohere.com/v1/models', …)` (`index.ts:24-27`) | the same endpoint — the payload is discarded, only `ok`/`message` are used |
 //! | `fetchWithTimeout('https://api.cohere.com/v2/chat', { …, body: JSON.stringify(body) }, 60_000)` (`index.ts:64-75`) | `POST https://api.cohere.com/v2/chat` with `Authorization` and `Content-Type: application/json`, **hard-coded 60 s** (`index.ts:74`) |
 //! | `body = { model, messages: [{ role, content }], stream: false }` + optional `max_tokens` / `temperature` (`index.ts:51-62`) | the request body; `messages` carries a `system` entry only when the joined system text is non-empty, and `stream` is always `false` |
 //! | `json.message.content.filter(b => b.type === 'text').map(b => b.text ?? '').join('')` (`index.ts:104-108`) | the answer text: `message.content[]` blocks, `type: 'text'` only |
@@ -25,11 +25,11 @@
 //!
 //! # Model discovery
 //!
-//! `fetchModels` reads `GET /v2/models`, which answers
+//! `fetchModels` reads `GET /v1/models`, which answers
 //! `{ models: [{ name, endpoints: [...] }] }`. Only entries whose `endpoints`
 //! contains the string `chat` survive (`index.ts:19`), and a surviving `name`
-//! becomes both `id` and `name` (`index.ts:20`). No static model list is embedded —
-//! unlike Anthropic — and `defaultModels` (`command-a-03-2025`, `command-r-plus`)
+//! becomes both `id` and `name` (`index.ts:20`). No static model list is embedded
+//! and `defaultModels` (`command-a-03-2025`, `command-r-plus-08-2024`)
 //! is *not* consulted. A non-2xx status is not an error: it yields an empty list
 //! (`index.ts:12`).
 //!
@@ -143,9 +143,9 @@ pub const CONTENT_TYPE_ERROR_MESSAGE: &str = "json.message?.content?.filter is n
 /// inside `content` (`index.ts:106`, divergence 5).
 pub const BLOCK_TYPE_ERROR_MESSAGE: &str = "Cannot read properties of null (reading 'type')";
 
-/// `` `${API_BASE_URL}/models` `` — `index.ts:8` and `index.ts:24`.
+/// Discovery uses v1, chat uses v2.
 pub fn models_url() -> String {
-    format!("{API_BASE_URL}/models")
+    "https://api.cohere.com/v1/models".to_string()
 }
 
 /// `` `${API_BASE_URL}/chat` `` — `index.ts:65`.
@@ -620,12 +620,12 @@ mod tests {
     #[test]
     fn the_endpoints_are_the_v2_api_base_plus_a_suffix() {
         assert_eq!(API_BASE_URL, "https://api.cohere.com/v2");
-        assert_eq!(models_url(), "https://api.cohere.com/v2/models");
+        assert_eq!(models_url(), "https://api.cohere.com/v1/models");
         assert_eq!(chat_url(), "https://api.cohere.com/v2/chat");
         assert_eq!(DISPATCH_TIMEOUT_MS, 60_000);
     }
 
-    /// `index.ts:8-11`: `GET /v2/models` with the bearer token and the shared 15 s
+    /// `index.ts:8-11`: `GET /v1/models` with the bearer token and the shared 15 s
     /// default, not the dispatch timeout.
     #[tokio::test]
     async fn fetch_models_sends_a_bearer_get_to_the_models_endpoint() {
@@ -640,7 +640,7 @@ mod tests {
         let sent = transport.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].method.as_str(), "GET");
-        assert_eq!(sent[0].url, "https://api.cohere.com/v2/models");
+        assert_eq!(sent[0].url, "https://api.cohere.com/v1/models");
         assert_eq!(sent[0].headers["authorization"], "Bearer cohere-secret");
         assert_eq!(sent[0].body, None);
         assert_eq!(sent[0].timeout_ms, DEFAULT_REQUEST_TIMEOUT_MS);

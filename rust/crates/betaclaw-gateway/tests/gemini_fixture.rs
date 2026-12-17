@@ -163,8 +163,9 @@ async fn drive(scenario: &str, transport: &FixtureTransport) {
             assert!(models.is_empty(), "{models:?}");
         }
         "testConnectivity ping" => {
+            // Replay the recorded model independently of today's catalog default.
             let result = adapter
-                .test_connectivity(&context(SECRET), &call, None)
+                .test_connectivity(&context(SECRET), &call, Some("gemini-2.5-flash"))
                 .await;
             assert!(result.ok, "{}", result.message);
             assert_eq!(result.message, "Gemini connectivity verified.");

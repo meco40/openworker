@@ -12,7 +12,7 @@
 //! | --- | --- |
 //! | `fetchWithTimeout(`${ANTHROPIC_BASE_URL}/messages`, …, 60_000, options?.signal)` (`index.ts:302-315`) | `POST https://api.anthropic.com/v1/messages` with `x-api-key: <secret>`, `anthropic-version: 2023-06-01`, `content-type: application/json` |
 //! | `fetchJsonOk(`${ANTHROPIC_BASE_URL}/messages`, …)` (`index.ts:236-248`) | the same endpoint, default 15 s timeout, `max_tokens: 4`, `messages: [{ role: 'user', content: 'ping' }]` |
-//! | `fetchModels()` (`index.ts:214-228`) | **no request at all**: the ten model ids are a literal in the source, so `GET /v1/models` is never called |
+//! | Model discovery | Authenticated GET /v1/models |
 //!
 //! `ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1'` (`index.ts:51`) is the
 //! `apiBaseUrl` of the `anthropic-native` catalog entry. The port keeps that
@@ -28,7 +28,6 @@
 //! | [`build_anthropic_content_blocks`] | `index.ts:108-148` |
 //! | [`build_anthropic_messages`] | `index.ts:150-184` |
 //! | [`extract_anthropic_function_calls`] | `index.ts:186-209` |
-//! | [`MODEL_IDS`], [`static_models`] | `fetchModels`, `index.ts:214-228` |
 //! | [`MISSING_MODEL_MESSAGE`], [`CONNECTIVITY_OK`], [`CONNECTIVITY_FAILED_PREFIX`], [`build_ping_body`] | `testConnectivity`, `index.ts:230-253` |
 //! | [`messages_url`] | `index.ts:236` and `index.ts:303` |
 //! | [`build_gateway_body`], [`extract_anthropic_text`], [`extract_anthropic_usage`], [`extract_anthropic_model`], [`TYPE_ERROR_MESSAGE`] | `dispatchGateway`, `index.ts:255-370` |
@@ -597,41 +596,6 @@ pub fn build_ping_body(model: &str) -> Value {
     })
 }
 
-/// The ten ids of `anthropic/index.ts:215-226`, in source order.
-pub const MODEL_IDS: &[&str] = &[
-    "claude-sonnet-4-5",
-    "claude-sonnet-4-5-20250514",
-    "claude-3-7-sonnet-latest",
-    "claude-3-7-sonnet-20250219",
-    "claude-3-5-haiku-latest",
-    "claude-3-5-haiku-20241022",
-    "claude-3-opus-latest",
-    "claude-3-opus-20240229",
-    "claude-3-5-sonnet-latest",
-    "claude-3-5-sonnet-20241022",
-];
-
-/// `fetchModels()` from `anthropic/index.ts:214-228`.
-///
-/// The list is a literal and the method takes no context in TypeScript, so no request
-/// is made and no error is possible: `models.map((id) => ({ id, name: id, provider:
-/// 'anthropic' }))`. `owned_by`, `context_window`, `created` and `billing` stay unset,
-/// and the id doubles as the display name.
-pub fn static_models() -> Vec<FetchedModel> {
-    MODEL_IDS
-        .iter()
-        .map(|id| FetchedModel {
-            id: (*id).to_string(),
-            name: (*id).to_string(),
-            provider: "anthropic".to_string(),
-            owned_by: None,
-            context_window: None,
-            created: None,
-            billing: None,
-        })
-        .collect()
-}
-
 /// `anthropicProviderAdapter` from `anthropic/index.ts:211-382`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AnthropicAdapter;
@@ -641,15 +605,45 @@ impl ProviderAdapter for AnthropicAdapter {
         "anthropic"
     }
 
-    /// `fetchModels()` (`index.ts:214-228`) — the literal list of [`static_models`],
-    /// no request and therefore no failure mode. `context` and `call` are unused
-    /// because the TypeScript method takes no argument at all.
     fn fetch_models<'a>(
         &'a self,
-        _context: &'a ProviderExecutionContext,
-        _call: &'a ProviderCall<'_>,
+        context: &'a ProviderExecutionContext,
+        call: &'a ProviderCall<'_>,
     ) -> BoxFuture<'a, Result<Vec<FetchedModel>, HttpError>> {
-        Box::pin(async move { Ok(static_models()) })
+        Box::pin(async move {
+            let request = HttpRequest::get(format!("{API_BASE_URL}/models?limit=1000"))
+                .header("x-api-key", &context.secret)
+                .header("anthropic-version", API_VERSION);
+            let response = fetch_with_timeout(call.transport, request).await?;
+            if !response.is_ok() {
+                return Ok(Vec::new());
+            }
+            #[derive(serde::Deserialize)]
+            struct Models {
+                data: Vec<Model>,
+            }
+            #[derive(serde::Deserialize)]
+            struct Model {
+                id: String,
+                display_name: Option<String>,
+            }
+            let models: Models = serde_json::from_str(&response.body)
+                .map_err(|error| HttpError::InvalidBody(error.to_string()))?;
+            Ok(models
+                .data
+                .into_iter()
+                .filter(|model| !model.id.trim().is_empty())
+                .map(|model| FetchedModel {
+                    name: model.display_name.unwrap_or_else(|| model.id.clone()),
+                    id: model.id,
+                    provider: self.id().to_string(),
+                    owned_by: None,
+                    context_window: None,
+                    created: None,
+                    billing: None,
+                })
+                .collect())
+        })
     }
 
     /// `testConnectivity({ provider, secret }, options)` (`index.ts:230-253`).
@@ -908,10 +902,14 @@ mod tests {
         assert_eq!(DISPATCH_TIMEOUT_MS, 60_000);
     }
 
-    /// `fetchModels()` is a literal list, so it sends no request and cannot fail.
     #[tokio::test]
-    async fn fetch_models_returns_the_literal_list_without_a_request() {
-        let transport = StubTransport::new(HttpResponse::json(StatusCode::OK, &json!({})));
+    async fn discovery_uses_the_account_models_and_version_headers() {
+        let transport = StubTransport::new(HttpResponse::json(
+            StatusCode::OK,
+            &json!({
+                "data": [{"id":"claude-new","display_name":"Claude New"},{"id":"other"},{"id":" "}]
+            }),
+        ));
         let env = EnvOverrides::new();
         let models = AnthropicAdapter
             .fetch_models(
@@ -920,26 +918,18 @@ mod tests {
             )
             .await
             .expect("models");
-
-        assert_eq!(models.len(), 10);
-        assert_eq!(models.len(), MODEL_IDS.len());
-        assert_eq!(models[0].id, "claude-sonnet-4-5");
-        assert_eq!(models[0].name, models[0].id, "`name` echoes the id");
-        assert_eq!(models[0].provider, "anthropic");
-        assert_eq!(models[9].id, "claude-3-5-sonnet-20241022");
-        assert_eq!(models[0].owned_by, None);
-        assert_eq!(models[0].context_window, None);
-        assert_eq!(models[0].created, None);
-        assert_eq!(models[0].billing, None);
-        assert!(
-            transport.seen.lock().expect("lock").is_empty(),
-            "GET /v1/models is never called"
-        );
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "claude-new");
+        assert_eq!(models[0].name, "Claude New");
+        assert_eq!(models[1].name, "other");
+        let seen = transport.seen.lock().expect("lock");
+        assert_eq!(seen[0].method, http::Method::GET);
         assert_eq!(
-            find_provider("anthropic").expect("catalog").default_models[0],
-            MODEL_IDS[0],
-            "the ping model is the first catalog default"
+            seen[0].url,
+            "https://api.anthropic.com/v1/models?limit=1000"
         );
+        assert_eq!(seen[0].headers["x-api-key"], SECRET);
+        assert_eq!(seen[0].headers["anthropic-version"], API_VERSION);
     }
 
     /// `mapOpenAIToolToAnthropic` of `anthropic/index.ts:63-106`: the OpenAI shape is
@@ -1640,7 +1630,7 @@ mod tests {
         assert_eq!(seen[0].timeout_ms, 15_000);
         assert_eq!(
             seen[0].body.as_deref().expect("body"),
-            r#"{"model":"claude-sonnet-4-5","max_tokens":4,"messages":[{"role":"user","content":"ping"}]}"#
+            r#"{"model":"claude-sonnet-4-6","max_tokens":4,"messages":[{"role":"user","content":"ping"}]}"#
         );
     }
 

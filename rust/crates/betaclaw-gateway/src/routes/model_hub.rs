@@ -183,43 +183,20 @@ async fn list_providers(State(_state): State<SharedState>, headers: HeaderMap) -
     if let Some(response) = ensure_auth(&headers) {
         return response;
     }
-    let env = EnvOverrides::new();
-    let github_ready = env
-        .get("GITHUB_OAUTH_CLIENT_ID")
-        .is_some_and(|value| !value.trim().is_empty());
-
     let providers: Vec<Value> = catalog()
         .iter()
+        .filter(|provider| !provider.auth_methods.is_empty())
         .map(|provider| {
-            let oauth_ready = match provider.id.as_str() {
-                "openai-codex" | "openrouter" => true,
-                other => other == "github-copilot" && github_ready,
-            };
-            let mut methods: Vec<&ProviderAuthMethod> = provider
-                .auth_methods
-                .iter()
-                .filter(|method| match method {
-                    ProviderAuthMethod::None | ProviderAuthMethod::ApiKey => true,
-                    ProviderAuthMethod::Oauth => {
-                        provider.id == "openai-codex" || provider.id == "openrouter" || oauth_ready
-                    }
-                })
-                .collect();
+            let oauth_ready = matches!(provider.id.as_str(), "openai-codex" | "openrouter");
+            let mut methods: Vec<_> = provider.auth_methods.iter().collect();
             methods.sort_by_key(|method| match method {
                 ProviderAuthMethod::None => 0,
                 ProviderAuthMethod::ApiKey => 1,
                 ProviderAuthMethod::Oauth => 2,
             });
-            if methods.is_empty() {
-                methods.push(&ProviderAuthMethod::ApiKey);
-            }
             let mut value = serde_json::to_value(provider).unwrap_or(Value::Null);
             value["authMethods"] = json!(methods);
-            value["oauthConfigured"] = json!(if provider.id == "openrouter" {
-                true
-            } else {
-                oauth_ready
-            });
+            value["oauthConfigured"] = json!(oauth_ready);
             value
         })
         .collect();
@@ -1219,48 +1196,6 @@ async fn exchange_open_router_code(
     })
 }
 
-/// `exchangeGitHubCode` from `oauth/callback/route.ts:79-`.
-async fn exchange_github_code(
-    context: &ModelHubContext,
-    code: &str,
-    callback_url: &str,
-) -> Result<ExchangedTokens, String> {
-    let client_id = context
-        .env
-        .get("GITHUB_OAUTH_CLIENT_ID")
-        .unwrap_or_default();
-    let client_secret = context
-        .env
-        .get("GITHUB_OAUTH_CLIENT_SECRET")
-        .unwrap_or_default();
-    if client_id.trim().is_empty() || client_secret.trim().is_empty() {
-        return Err("Missing GITHUB_OAUTH_CLIENT_ID or GITHUB_OAUTH_CLIENT_SECRET.".to_string());
-    }
-    let json = post_json(
-        context,
-        "https://github.com/login/oauth/access_token",
-        json!({
-            "client_id": client_id.trim(),
-            "client_secret": client_secret.trim(),
-            "code": code,
-            "redirect_uri": callback_url,
-        }),
-        &[
-            ("Content-Type", "application/json"),
-            ("Accept", "application/json"),
-        ],
-    )
-    .await?;
-    let access_token = ensure_string(json.get("access_token"));
-    if access_token.is_empty() {
-        return Err("GitHub OAuth response did not include access_token.".to_string());
-    }
-    Ok(ExchangedTokens {
-        access_token,
-        refresh_token: None,
-    })
-}
-
 /// `exchangeOpenAICode` from `oauth/callback/route.ts:127-172`.
 async fn exchange_openai_code(
     context: &ModelHubContext,
@@ -1401,10 +1336,6 @@ async fn oauth_callback(
                 Err(message) => return popup_result(false, &message, StatusCode::OK),
             }
         }
-        "github-copilot" => match exchange_github_code(&context, code, &callback_url).await {
-            Ok(exchanged) => exchanged,
-            Err(message) => return popup_result(false, &message, StatusCode::OK),
-        },
         "openai-codex" => {
             let Some(verifier) = state.code_verifier.as_deref() else {
                 return popup_result(
