@@ -21,7 +21,7 @@ describe('master view utility flow', () => {
       'utf8',
     );
 
-    expect(createRunFormSource).toContain('Create Master Run');
+    expect(createRunFormSource).toContain('Neuer Auftrag');
     expect(apiSource).toContain('/api/master/runs');
     expect(masterViewHookSource).toContain('run.start');
     expect(masterViewHookSource).toContain('run.export');

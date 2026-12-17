@@ -138,15 +138,13 @@
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
         "src/modules/personas/**",
-        "src/modules/profile/**",
         "src/shared/personaTypes.ts",
         "src/shared/personas/**",
         "src/lib/persona-templates.ts",
         "src/lib/personalityMatrix.ts",
         "src/components/dashboard/PersonalityRadar.tsx",
         "src/components/PersonasView.tsx",
-        "src/components/personas/**",
-        "src/components/profile/**"
+        "src/components/personas/**"
       ],
       "owner": "team-chat",
       "systemDoc": "docs/PERSONA_ROOMS_SYSTEM.md",

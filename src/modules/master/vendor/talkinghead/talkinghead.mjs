@@ -2624,7 +2624,7 @@ class TalkingHead {
     if ( this.viewName !== 'full' || this.isAvatarOnly) {
       i = this.mtRandomized[ Math.floor( Math.random() * this.mtRandomized.length ) ];
       j = this.mtAvatar[i];
-      if ( !j.needsUpdate ) {
+      if ( j && !j.needsUpdate ) {
         Object.assign(j,{ base: (this.mood.baseline[i] || 0) + ( 1 + vol/255 ) * Math.random() / 5, needsUpdate: true });
       }
     }
@@ -4246,7 +4246,11 @@ class TalkingHead {
   */
   start() {
     if ( this.armature && this.isRunning === false ) {
-      this.audioCtx.resume();
+      const context = this.audioCtx;
+      context.resume().catch(error => {
+        // The avatar can be replaced while the browser waits for a user gesture.
+        if (context.state !== 'closed') console.warn('Audio resume failed', error);
+      });
       this.animTimeLast = performance.now();
       this.isRunning = true;
       if ( !this.isAvatarOnly ) {
@@ -4260,7 +4264,8 @@ class TalkingHead {
   */
   stop() {
     this.isRunning = false;
-    this.audioCtx.suspend();
+    // A pending showAvatar() may finish after the view closed its context.
+    if (this.audioCtx.state !== 'closed') this.audioCtx.suspend();
   }
 
   /**

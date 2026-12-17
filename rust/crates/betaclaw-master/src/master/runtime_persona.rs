@@ -28,6 +28,7 @@ use crate::personas::types::{PersonaProfile, SystemPersonaKey};
 /// `MasterRuntimePersonaConfig` from `runtimePersona.ts:5-11`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MasterRuntimePersonaConfig {
+    pub user_id: String,
     pub persona_id: String,
     pub model_hub_profile_id: String,
     pub preferred_model_id: Option<String>,
@@ -56,22 +57,26 @@ pub enum MasterRuntimePersonaError {
     Repository(#[from] PersonaRepositoryError),
 }
 
-/// `persona.modelHubProfileId || 'p1'` — an absent *and* an empty value both
-/// fall back to `p1`.
-fn model_hub_profile_id(persona: &PersonaProfile) -> String {
-    match persona.model_hub_profile_id.as_deref() {
-        Some(value) if !value.is_empty() => value.to_string(),
-        _ => "p1".to_string(),
-    }
-}
-
 fn config_from(
     persona: &PersonaProfile,
     repo: &PersonaRepository,
+    env: &MasterEnv,
 ) -> Result<MasterRuntimePersonaConfig, MasterRuntimePersonaError> {
     Ok(MasterRuntimePersonaConfig {
+        user_id: persona.user_id.clone(),
         persona_id: persona.id.clone(),
-        model_hub_profile_id: model_hub_profile_id(persona),
+        model_hub_profile_id: persona
+            .model_hub_profile_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                env.get("MODEL_HUB_PROFILE_ID")
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("p1")
+            .to_owned(),
         preferred_model_id: persona.preferred_model_id.clone(),
         system_instruction: repo.persona_system_instruction(&persona.id)?,
         allowed_tool_function_names: persona.allowed_tool_function_names.clone(),
@@ -93,14 +98,17 @@ pub fn get_master_runtime_persona_config(
             Some(persona) if persona.user_id == input.user_id => persona,
             _ => return Err(MasterRuntimePersonaError::PersonaIdInvalidForUser),
         };
-        return config_from(&persona, repo);
+        return config_from(&persona, repo, env);
     }
 
     // `input.personaId && repo.getPersona(input.personaId)?.systemPersonaKey === 'master'`
     let requested_master = match input.persona_id.as_deref() {
         Some(persona_id) if !persona_id.is_empty() => repo
             .get_persona(persona_id)?
-            .map(|persona| persona.system_persona_key == Some(SystemPersonaKey::Master))
+            .map(|persona| {
+                persona.user_id == input.user_id
+                    && persona.system_persona_key == Some(SystemPersonaKey::Master)
+            })
             .unwrap_or(false),
         _ => false,
     };
@@ -117,7 +125,7 @@ pub fn get_master_runtime_persona_config(
         None => ensure_master_persona(Some(&input.user_id), repo)?,
     };
 
-    config_from(&persona, repo)
+    config_from(&persona, repo, env)
 }
 
 #[cfg(test)]
@@ -281,6 +289,21 @@ mod tests {
             .system_instruction
             .as_deref()
             .is_some_and(|text| text.contains("--- SOUL.md ---")));
+    }
+
+    #[test]
+    fn another_owners_master_never_supplies_runtime_settings() {
+        let dir = TempDir::new();
+        let repo = open_repo(&dir);
+        let other = ensure_master_persona(Some("other"), &repo).unwrap();
+        let mut settings = env(None);
+        settings.insert("MODEL_HUB_PROFILE_ID".into(), "workspace-default".into());
+        let resolved =
+            get_master_runtime_persona_config(&input("owner", Some(&other.id)), &repo, &settings)
+                .unwrap();
+        assert_eq!(resolved.user_id, "owner");
+        assert_ne!(resolved.persona_id, other.id);
+        assert_eq!(resolved.model_hub_profile_id, "workspace-default");
     }
 
     #[test]

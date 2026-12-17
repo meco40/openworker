@@ -28,6 +28,7 @@ coverage/
 /.codex/environments/
 *.db
 *.db-*
+.betaclaw-migrations.lock
 *.sqlite
 *.sqlite-*
 *.sqlite3
@@ -91,3 +92,4 @@ rust/**/target/
 # Unused legacy avatar assets without verified license provenance
 /public/models/hologram-female.glb
 /public/models/hologram-female-face.gltf
+/public/vendor/master-tracking/

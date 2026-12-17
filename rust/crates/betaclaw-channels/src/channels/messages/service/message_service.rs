@@ -18,6 +18,7 @@ use crate::channels::messages::service::inbound::handle_inbound::{
     handle_inbound_message, InboundDeps, InboundParams, InboundResult,
 };
 use crate::channels::messages::service::ports::{SubagentToolCallParams, SubagentToolInvoker};
+use crate::channels::messages::service::types::PendingToolApproval;
 use crate::messages_store::types::{
     Conversation, InboxItemRecord, InboxListInput, InboxListResult,
 };
@@ -89,6 +90,10 @@ impl MessageService {
             .summary
             .maybe_refresh_conversation_summary(conversation)
             .await
+    }
+
+    pub fn pending_web_approvals(&self, user: &str) -> Vec<PendingToolApproval> {
+        self.inbound.tools.pending_web_approvals(user)
     }
 
     /// `respondToolApproval(params)` (`messageService.ts:406-435`).

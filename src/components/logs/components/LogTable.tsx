@@ -35,9 +35,9 @@ export const LogTable: React.FC<LogTableProps> = ({
     search || levelFilter !== 'all' || sourceFilter !== 'all' || categoryFilter !== 'all';
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-black/50 font-mono text-xs shadow-2xl">
+    <div className="flex min-h-72 flex-1 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-black/50 font-mono text-xs shadow-2xl">
       {/* Table Header */}
-      <div className="flex shrink-0 items-center border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 font-black tracking-tighter text-zinc-500 uppercase select-none">
+      <div className="hidden shrink-0 items-center border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 font-black tracking-tighter text-zinc-500 uppercase select-none md:flex">
         <span className="w-20 shrink-0">Time</span>
         <span className="w-16 shrink-0">Level</span>
         <span className="w-24 shrink-0">Source</span>

@@ -22,7 +22,9 @@ const ViewLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
     aria-live="polite"
     className="flex min-h-[240px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/40 text-xs font-semibold tracking-wide text-zinc-400"
   >
-    Loading {label}...
+    {label === 'Creator' || label === 'Master'
+      ? label + ' wird geladen …'
+      : 'Loading ' + label + '...'}
   </output>
 );
 
@@ -59,9 +61,6 @@ const SecurityView = dynamic(() => import('@/components/SecurityView'), {
 const ConfigEditor = dynamic(() => import('@/components/ConfigEditor'), {
   loading: loading('Gateway Config'),
 });
-const ProfileView = dynamic(() => import('@/components/ProfileView'), {
-  loading: loading('Operator Profile'),
-});
 const StatsView = dynamic(() => import('@/components/stats/StatsView'), {
   loading: loading('Usage Stats'),
 });
@@ -77,18 +76,16 @@ const KnowledgeView = dynamic(() => import('@/components/KnowledgeView'), {
 const CronView = dynamic(() => import('@/modules/cron/components/CronView'), {
   loading: loading('Cron'),
 });
-const InstancesView = dynamic(() => import('@/modules/ops/components/InstancesView'), {
-  loading: loading('Instances'),
-});
-const SessionsView = dynamic(() => import('@/modules/ops/components/SessionsView'), {
-  loading: loading('Sessions'),
-});
 const NodesView = dynamic(() => import('@/modules/ops/components/NodesView'), {
   loading: loading('Nodes'),
 });
 const ConversationDebuggerView = dynamic(
   () => import('@/modules/conversation-debugger/ConversationDebuggerView'),
   { loading: loading('Conversation Debugger') },
+);
+const Creator = dynamic(
+  () => import('@/modules/creator/Creator').then((mod) => mod.PersonaCreator),
+  { loading: loading('Creator') },
 );
 const MasterView = dynamic(() => import('@/modules/master/components/MasterView'), {
   loading: loading('Master'),
@@ -120,7 +117,8 @@ interface AppShellViewContentProps {
     decision: ChatApprovalDecision,
   ) => void;
   onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
+  onNewConversation: (title?: string) => Promise<boolean>;
+  onRenameConversation: (id: string, title: string) => Promise<void>;
   onDeleteConversation: (id: string) => void;
   onDeleteMessage: (message: Message) => void;
   coupledChannels: Record<string, CoupledChannel>;
@@ -145,14 +143,32 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
   onRespondApproval,
   onSelectConversation,
   onNewConversation,
+  onRenameConversation,
   onDeleteConversation,
   onDeleteMessage,
   coupledChannels,
   onUpdateCoupling,
   onSimulateIncoming,
 }) => {
+  const [pinned, setPinned] = React.useState(false);
+  const creating = currentView === View.CREATOR;
+  const [visited, setVisited] = React.useState(creating);
+  if (creating && !visited) setVisited(true);
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6">
+    <div
+      className={
+        creating
+          ? 'min-h-0 min-w-0 flex-1 overflow-hidden'
+          : 'min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6'
+      }
+    >
+      {(creating || visited) && (
+        <div hidden={!creating} className="h-full">
+          <ViewErrorBoundary key="creator" label="Creator">
+            <Creator active={creating} />
+          </ViewErrorBoundary>
+        </div>
+      )}
       {currentView === View.DASHBOARD && (
         <ViewErrorBoundary key={currentView} label="Control Plane">
           <Dashboard
@@ -180,6 +196,7 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
             activePersonaId={activePersonaId}
             onSelectConversation={onSelectConversation}
             onNewConversation={onNewConversation}
+            onRenameConversation={onRenameConversation}
             onDeleteConversation={onDeleteConversation}
             onDeleteMessage={onDeleteMessage}
           />
@@ -202,16 +219,6 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
       {currentView === View.TASKS && (
         <ViewErrorBoundary key={currentView} label="Task Monitor">
           <TaskManagerView />
-        </ViewErrorBoundary>
-      )}
-      {currentView === View.INSTANCES && (
-        <ViewErrorBoundary key={currentView} label="Instances">
-          <InstancesView />
-        </ViewErrorBoundary>
-      )}
-      {currentView === View.SESSIONS && (
-        <ViewErrorBoundary key={currentView} label="Sessions">
-          <SessionsView />
         </ViewErrorBoundary>
       )}
       {currentView === View.CRON && (
@@ -239,11 +246,6 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
           <ConfigEditor />
         </ViewErrorBoundary>
       )}
-      {currentView === View.PROFILE && (
-        <ViewErrorBoundary key={currentView} label="Operator Profile">
-          <ProfileView metricsState={controlPlaneMetricsState} />
-        </ViewErrorBoundary>
-      )}
       {currentView === View.STATS && (
         <ViewErrorBoundary key={currentView} label="Usage Stats">
           <StatsView />
@@ -269,9 +271,9 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
           <ConversationDebuggerView />
         </ViewErrorBoundary>
       )}
-      {currentView === View.MASTER && (
-        <ViewErrorBoundary key={currentView} label="Master">
-          <MasterView />
+      {(currentView === View.MASTER || pinned) && (
+        <ViewErrorBoundary key="master" label="Master">
+          <MasterView companion={currentView !== View.MASTER} pinned={pinned} onPin={setPinned} />
         </ViewErrorBoundary>
       )}
     </div>

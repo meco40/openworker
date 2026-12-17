@@ -29,6 +29,9 @@ declare module '@met4citizen/talkinghead' {
       scale?: { set: (x: number, y: number, z: number) => void };
     };
     audioCtx: AudioContext;
+    initAudioGraph(sampleRate: number): void;
+    workletLoaded?: boolean;
+    audioReverbNode: AudioNode;
     audioSpeechGainNode?: AudioNode;
     mtAvatar?: Record<string, { newvalue?: number; needsUpdate?: boolean }>;
     showAvatar(avatar: TalkingHeadAvatarOptions): Promise<void>;
@@ -41,7 +44,7 @@ declare module '@met4citizen/talkinghead' {
       onAudioStart?: () => void,
       onAudioEnd?: () => void,
       onSubtitles?: (text: string) => void,
-    ): void;
+    ): Promise<void>;
     streamAudio?(chunk: { audio: ArrayBuffer | Int16Array }): void;
     streamNotifyEnd?(): void;
     streamInterrupt?(): void;

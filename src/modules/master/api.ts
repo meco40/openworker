@@ -69,6 +69,180 @@ export async function fetchWorkspaces(): Promise<WorkspaceSummary[]> {
 
 // ─── Master settings ──────────────────────────────────────────────────────────
 
+export interface MasterModelEntry {
+  entryId: string;
+  modelName: string;
+  providerId?: string;
+  accountId?: string;
+}
+
+export type MasterModelRole = 'planning' | 'code' | 'subagent';
+export type MasterRoleChoice = 'inherit' | 'auto' | `fixed:${string}`;
+export type MasterRoleChoices = Record<MasterModelRole, MasterRoleChoice>;
+
+export interface MasterModelRolesSnapshot {
+  profileId: string;
+  preferredModelId: string | null;
+  roles: MasterRoleChoices;
+  entries: MasterModelEntry[];
+}
+
+const validChoice = (value: unknown) =>
+  value === 'inherit' ||
+  value === 'auto' ||
+  (typeof value === 'string' && /^fixed:\S+$/.test(value));
+
+async function readModelRoles(response: Response): Promise<MasterModelRolesSnapshot> {
+  if (response.status === 404) {
+    throw new MasterSystemPersonaDisabledError();
+  }
+  if (response.status === 409) {
+    throw new Error('Das Modellprofil wurde geändert. Bitte neu laden.');
+  }
+  if (response.status === 400) {
+    throw new Error('Die Modellwahl ist nicht mehr verfügbar. Bitte den Katalog neu laden.');
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Du hast keinen Zugriff auf diese Modellvorgaben.');
+  }
+  if (!response.ok) {
+    throw new Error('Die Modellvorgaben konnten nicht verarbeitet werden.');
+  }
+
+  const data = await parseOkJson<MasterModelRolesSnapshot>(response);
+
+  if (
+    typeof data.profileId !== 'string' ||
+    !data.profileId.trim() ||
+    !(data.preferredModelId === null || typeof data.preferredModelId === 'string') ||
+    !validChoice(data.roles?.planning) ||
+    !validChoice(data.roles?.code) ||
+    !validChoice(data.roles?.subagent) ||
+    !Array.isArray(data.entries) ||
+    !data.entries.every(
+      (entry) =>
+        entry &&
+        typeof entry.entryId === 'string' &&
+        /^\S+$/.test(entry.entryId) &&
+        typeof entry.modelName === 'string' &&
+        typeof entry.providerId === 'string' &&
+        typeof entry.accountId === 'string',
+    ) ||
+    new Set(data.entries.map((entry) => entry.entryId)).size !== data.entries.length
+  ) {
+    throw new Error('Die Modellvorgaben sind unvollständig.');
+  }
+  return data;
+}
+
+export async function fetchMasterModelRoles(
+  signal?: AbortSignal,
+): Promise<MasterModelRolesSnapshot> {
+  return readModelRoles(await fetch('/api/master/model-roles', { cache: 'no-store', signal }));
+}
+
+export async function saveMasterModelRoles(
+  profileId: string,
+  roles: MasterRoleChoices,
+  signal?: AbortSignal,
+): Promise<MasterModelRolesSnapshot> {
+  return readModelRoles(
+    await fetch('/api/master/model-roles', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ profileId, roles }),
+      signal,
+    }),
+  );
+}
+
+export async function fetchMasterModelEntries(signal?: AbortSignal): Promise<MasterModelEntry[]> {
+  const payload = await parseOkJson<{ entries?: unknown }>(
+    await fetch('/api/master/conversations', { cache: 'no-store', signal }),
+  );
+  if (!Array.isArray(payload.entries)) {
+    throw new Error('Modellkatalog fehlt.');
+  }
+  const entries = new Map<string, MasterModelEntry>();
+  for (const raw of payload.entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Record<string, unknown>;
+    const entryId = entry.entryId ?? entry.id;
+    const modelName = entry.modelName ?? entry.model;
+    if (typeof entryId !== 'string' || !entryId.trim() || /\s/.test(entryId)) continue;
+    if (typeof modelName !== 'string' || !modelName.trim()) continue;
+    if (entry.status !== undefined && entry.status !== 'active') continue;
+    entries.set(entryId, {
+      entryId,
+      modelName,
+      ...(typeof entry.providerId === 'string' ? { providerId: entry.providerId } : {}),
+      ...(typeof entry.accountId === 'string' ? { accountId: entry.accountId } : {}),
+    });
+  }
+  if (payload.entries.length && !entries.size) {
+    throw new Error('Modellkatalog konnte nicht gelesen werden.');
+  }
+  return [...entries.values()];
+}
+
+export interface PrivateMasterMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface PrivateMasterReply {
+  text: string;
+  provider: string;
+  model: string;
+}
+
+export async function sendPrivateMasterMessage(
+  entryId: string,
+  messages: PrivateMasterMessage[],
+  signal: AbortSignal,
+): Promise<PrivateMasterReply> {
+  if (!entryId || /\s/.test(entryId)) {
+    throw new Error('Bitte ein festes Modell auswählen.');
+  }
+
+  const response = await fetch('/api/master/private', {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    headers: { 'content-type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      modelOverride: 'fixed:' + entryId,
+      messages,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      response.status === 401
+        ? 'Bitte erneut anmelden.'
+        : response.status === 400
+          ? 'Nachricht oder Modellauswahl ist ungültig.'
+          : 'Das gewählte Modell konnte nicht antworten.',
+    );
+  }
+
+  const data = (await response.json()) as Partial<PrivateMasterReply> & { ok?: boolean };
+  if (
+    data.ok !== true ||
+    typeof data.text !== 'string' ||
+    !data.text.trim() ||
+    typeof data.provider !== 'string' ||
+    typeof data.model !== 'string'
+  ) {
+    throw new Error('Die Modellantwort ist ungültig.');
+  }
+
+  return { text: data.text, provider: data.provider, model: data.model };
+}
+
 export async function fetchMasterSettings(): Promise<MasterSettingsSnapshot> {
   const response = await fetch('/api/master/settings', { cache: 'no-store' });
   if (response.status === 404) {

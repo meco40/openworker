@@ -237,6 +237,8 @@ fn compute_ai_confidence_adjustment(
     parts.push("- evidenceCount: integer >= 0".to_string());
 
     let request = MasterModelRequest {
+        model_context: None,
+        preferred_model_id: None,
         messages: vec![
             MasterModelMessage {
                 role: "system".to_string(),
@@ -394,6 +396,7 @@ mod tests {
                 return Err("no persona".to_string());
             }
             Ok(MasterRuntimePersonaConfig {
+                user_id: "owner".to_string(),
                 persona_id: "p".to_string(),
                 model_hub_profile_id: "p1".to_string(),
                 preferred_model_id: None,

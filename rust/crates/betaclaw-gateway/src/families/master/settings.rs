@@ -16,6 +16,9 @@ use axum::Json;
 use betaclaw_core::master::feature_flags::is_master_system_persona_enabled;
 use betaclaw_core::master::live_events::MasterInvalidationResource::Settings;
 use betaclaw_core::master::repository::tool_policy_store::MasterToolPolicyInput;
+use betaclaw_core::master::runtime_persona::{
+    get_master_runtime_persona_config, MasterRuntimePersonaInput,
+};
 use betaclaw_core::master::system_persona::ensure_master_persona;
 use betaclaw_core::master::tool_policy::service::{
     load_tool_policy, save_tool_policy, LoadToolPolicyInput, SaveToolPolicyInput,
@@ -33,8 +36,6 @@ use super::support::{
 };
 use super::Services;
 
-/// The Model Hub pipeline a persona's `preferredModelId` must belong to.
-const PREFERRED_PIPELINE: &str = "p1";
 /// `defaultToolPolicy()` of `settings/route.ts:43-49`.
 const DEFAULT_TOOL_SECURITY: &str = "allowlist";
 const DEFAULT_TOOL_ASK: &str = "on_miss";
@@ -80,13 +81,48 @@ pub(super) async fn put_settings(
 
     let mut update = PersonaUpdate::default();
     let mut changed = false;
-    if let Some(value) = body.get("preferredModelId") {
-        update.preferred_model_id = Some(preferred_model(&services.model_hub_db_path, value)?);
+    let requested_profile = body
+        .get("modelHubProfileId")
+        .map(model_hub_profile)
+        .transpose()?;
+    if let Some(profile) = &requested_profile {
+        update.model_hub_profile_id = Some(profile.clone());
         changed = true;
     }
-    if let Some(value) = body.get("modelHubProfileId") {
-        update.model_hub_profile_id = Some(model_hub_profile(value)?);
-        changed = true;
+    if body.get("preferredModelId").is_some() || requested_profile.is_some() {
+        let runtime = get_master_runtime_persona_config(
+            &MasterRuntimePersonaInput {
+                user_id: user.clone(),
+                persona_id: Some(master.id.clone()),
+            },
+            &repos.personas,
+            &services.env,
+        )
+        .map_err(server_error)?;
+        let stored = serde_json::to_value(&master).map_err(server_error)?;
+        let current_profile = stored["modelHubProfileId"].as_str();
+        let target_profile = match &requested_profile {
+            Some(Some(profile)) => Some(profile.as_str()),
+            Some(None) if current_profile.is_some() => None,
+            _ => Some(runtime.model_hub_profile_id.as_str()),
+        };
+        let preference = body
+            .get("preferredModelId")
+            .unwrap_or(&stored["preferredModelId"]);
+        if !preference.is_null() && target_profile.is_none() {
+            return Err(bad_request(
+                "Clear preferredModelId when resetting modelHubProfileId.",
+            ));
+        }
+        let validated = preferred_model(
+            &services.model_hub_db_path,
+            target_profile.unwrap_or(&runtime.model_hub_profile_id),
+            preference,
+        )?;
+        if body.get("preferredModelId").is_some() {
+            update.preferred_model_id = Some(validated);
+            changed = true;
+        }
     }
     if let Some(value) = body.get("isAutonomous") {
         update.is_autonomous = Some(js_truthy(Some(value)));
@@ -147,14 +183,17 @@ pub(super) async fn put_settings(
     Ok(Json(payload).into_response())
 }
 
-/// `preferredModelId` (`settings/route.ts:125-146`). `null` clears it. A non-empty
-/// string must name an active model of pipeline `p1`.
-fn preferred_model(db_path: &str, value: &Value) -> Result<Option<String>, ApiError> {
+/// Validate explicit entries and unambiguous legacy names in the effective profile.
+fn preferred_model(
+    db_path: &str,
+    profile_id: &str,
+    value: &Value,
+) -> Result<Option<String>, ApiError> {
     match value {
         Value::Null => Ok(None),
         Value::String(model) if !model.trim().is_empty() => {
             let normalized = model.trim();
-            if preferred_model_available(db_path, normalized).map_err(server_error)? {
+            if preferred_model_available(db_path, profile_id, normalized).map_err(server_error)? {
                 Ok(Some(normalized.to_string()))
             } else {
                 Err(bad_request(format!(
@@ -181,16 +220,40 @@ fn model_hub_profile(value: &Value) -> Result<Option<String>, ApiError> {
     }
 }
 
-/// `isPreferredModelAvailable` (`settings/route.ts:30-36`): an active `p1` entry
-/// carries the requested model name.
-fn preferred_model_available(db_path: &str, model_id: &str) -> Result<bool, String> {
+fn preferred_model_available(
+    db_path: &str,
+    profile_id: &str,
+    model_id: &str,
+) -> Result<bool, String> {
     let repository = SqliteModelHubRepository::open(db_path).map_err(|error| error.to_string())?;
     let pipeline = repository
-        .list_pipeline_models(PREFERRED_PIPELINE)
+        .list_pipeline_models(profile_id)
         .map_err(|error| error.to_string())?;
-    Ok(pipeline
-        .iter()
-        .any(|entry| entry.status == PipelineStatus::Active && entry.model_name == model_id))
+    Ok(unique_active_match(
+        model_id,
+        pipeline
+            .iter()
+            .filter(|entry| entry.status == PipelineStatus::Active)
+            .map(|entry| (entry.id.as_str(), entry.model_name.as_str())),
+    ))
+}
+
+fn unique_active_match<'a>(
+    preference: &str,
+    entries: impl Iterator<Item = (&'a str, &'a str)>,
+) -> bool {
+    let fixed = preference.strip_prefix("fixed:");
+    if fixed.is_some_and(|id| id.is_empty() || id.chars().any(char::is_whitespace)) {
+        return false;
+    }
+    entries
+        .filter(|&(id, name)| match fixed {
+            Some(expected) => id == expected,
+            None => name == preference,
+        })
+        .take(2)
+        .count()
+        == 1
 }
 
 /// `isValidModelHubProfileId` (`settings/route.ts:38-41`): the trimmed value matches
@@ -263,6 +326,42 @@ mod tests {
     use betaclaw_core::master::feature_flags::MasterEnv;
 
     use crate::families::master::test_support::{Harness, OWNER};
+
+    #[test]
+    fn model_selection_requires_an_unambiguous_active_target() {
+        let entries = [("a", "shared"), ("b", "shared"), ("c", "unique")];
+        let available = |value| super::unique_active_match(value, entries.iter().copied());
+        assert!(available("unique"));
+        assert!(!available("shared"));
+        assert!(available("fixed:a"));
+        assert!(available("fixed:b"));
+        assert!(!available("fixed:shared"));
+        assert!(!available("fixed:"));
+        assert!(!available("fixed:unknown"));
+        assert!(!super::unique_active_match("fixed:a", std::iter::empty()));
+    }
+
+    #[tokio::test]
+    async fn invalid_combined_routing_update_preserves_the_previous_settings() {
+        let harness = Harness::new();
+        let (_, before) = harness
+            .send(Method::GET, "/api/master/settings", Some(OWNER), None)
+            .await;
+        let (status, _) = harness
+            .send(
+                Method::PUT,
+                "/api/master/settings",
+                Some(OWNER),
+                Some(r#"{"modelHubProfileId":"another","preferredModelId":"fixed:missing","maxToolCalls":17}"#),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, after) = harness
+            .send(Method::GET, "/api/master/settings", Some(OWNER), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(before["runtimeSettings"], after["runtimeSettings"]);
+    }
 
     #[tokio::test]
     async fn settings_read_and_update_round_trip() {

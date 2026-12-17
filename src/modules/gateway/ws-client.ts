@@ -23,7 +23,7 @@ type PendingRequest = {
 
 type EventHandler = (payload: unknown, seq?: number) => void;
 type StateHandler = (state: ConnectionState) => void;
-type StreamHandler = (delta: string, done: boolean) => void;
+type StreamHandler = (delta: string, done: boolean, seq?: number) => void;
 export type GatewayClientRequestError = Error & { code?: string };
 
 // ─── Constants ───────────────────────────────────────────────
@@ -214,9 +214,17 @@ export class GatewayClient {
         if (pending) pending.timer = timer;
       };
 
-      this.streamHandlers.set(id, (delta: string, done: boolean) => {
+      let next = 1;
+      let gap = false;
+      this.streamHandlers.set(id, (delta: string, done: boolean, seq?: number) => {
+        if (params.streamSequence === true && seq !== undefined) {
+          if (seq < next) return;
+          if (seq !== next) gap = true;
+          next = seq + 1;
+        }
         resetStreamIdleTimer();
-        onChunk(delta);
+        // After a lost frame wait for completion and let Master reload the saved answer.
+        if (!gap) onChunk(delta);
         if (done) {
           clearTimeout(timer);
           this.streamHandlers.delete(id);
@@ -386,7 +394,7 @@ export class GatewayClient {
       case 'stream': {
         const handler = this.streamHandlers.get(frame.id);
         if (handler) {
-          handler(frame.delta, frame.done);
+          handler(frame.delta, frame.done, frame.seq);
         }
         break;
       }

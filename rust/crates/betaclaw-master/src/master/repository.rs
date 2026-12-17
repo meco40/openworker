@@ -68,6 +68,7 @@ pub mod helpers;
 pub mod mappers;
 pub mod migration_store;
 pub mod notes_store;
+pub mod personal_memories;
 pub mod reminders_store;
 pub mod runs_store;
 pub mod scopes_store;

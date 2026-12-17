@@ -59,6 +59,12 @@ When a request depends on recency (e.g., "latest", "current", "today", "as of no
 
 Use these workflows by default for this repository.
 
+On Windows, start delegated Codex CLI tasks from this Desktop session with
+`pwsh -NoProfile -File scripts/codex-agent.ps1 -Task "…"`. This invokes the
+standalone npm CLI without inheriting Desktop's MSIX core registration. It
+defaults to read-only. Use `-Sandbox workspace-write` for explicitly assigned
+edits. Keep the parent process and the machine-wide sandbox configuration intact.
+
 ### Environment bootstrap
 
 ```powershell
@@ -73,6 +79,7 @@ Required local memory settings in `.env.local`:
 - `CANONICAL_DATABASE_URL` as in the example for the local development database
 - Own `NEXTAUTH_SECRET`, `AUTH_DEFAULT_EMAIL`, `AUTH_DEFAULT_PASSWORD`
 - `MODEL_HUB_ENCRYPTION_KEY=<32-byte-key>`
+- For canonical recall configure independent secrets `HINDSIGHT_API_KEY` and `GRAPHITI_MODEL_HUB_TOKEN`. Use the existing Model Hub profile `p1-graphiti` for Hindsight extraction. See `docs/HINDSIGHT.md`.
 
 ### Local development workflow (preferred)
 
@@ -81,6 +88,7 @@ Required local memory settings in `.env.local`:
 ```powershell
 docker compose -f docker-compose.postgres.yml up -d
 pnpm run world-model:migrate
+docker compose -p betaclaw-hindsight --env-file .env.local -f docker-compose.hindsight.yml up -d
 ```
 
 The `world-model:*` commands run Rust subcommands of `betaclaw-scheduler` (`migrate`, `provision-roles`, `verify-rls`, `reconcile`, `rebuild-projections`, `backfill`) through `scripts/rust-scheduler-ops.mjs`, which loads `.env.local` first. The TypeScript versions of these scripts are gone; flags, env variables and output are unchanged.
@@ -109,7 +117,7 @@ its child processes.
 
 `pnpm run dev` starts the Rust gateway on `127.0.0.1:3000`, the Next.js UI on
 port 3001 in proxy mode (`BETACLAW_UI_MODE=proxy`) and the scheduler. The gateway
-owns the public listener, answers all 113 API routes natively in Rust, terminates
+owns the public listener, answers the routes in `scripts/verify/route-table.json` natively in Rust, terminates
 `/ws`, and reverse proxies frontend pages and HMR to the Next.js dev server.
 `pnpm run dev:static` builds the static export (`pnpm run build:export`) and starts
 the Rust gateway in static mode (`BETACLAW_UI_MODE=static`), serving the UI natively
@@ -137,9 +145,9 @@ and `BETACLAW_WORKSPACE_CLEANUP`. The values are `rust` or `off`:
 Port 3000 is only the default, not a fixed contract, because it is frequently
 taken by another application on the machine.
 
-- Development stack: set `GATEWAY_PORT` (or `PORT`) to a free port.
-  `pnpm run dev` probes the port first and aborts with instructions instead of
-  letting the gateway die with a bare "address in use".
+- Development stack: `npm run dev` and `pnpm run dev` automatically skip busy
+  ports and print the public gateway URL. `GATEWAY_PORT` (or `PORT`) and
+  `WEB_UI_PORT` set the preferred ports. Static mode needs only the gateway port.
 - Compose: set `GATEWAY_PUBLISHED_PORT` in `.env.local`. Only the published host
   port changes; the container still listens on 3000, so the internal upstream
   wiring is unaffected.
@@ -210,6 +218,9 @@ pnpm run test
 pnpm run check
 pnpm run build
 
+# Creator shaders (temporary Docker container, no browser)
+pnpm run test:creator:shaders
+
 # Rust backend
 pnpm run rust:fmt:check
 pnpm run rust:clippy
@@ -277,7 +288,8 @@ The public production smoke creates its own isolated project and empty volumes,
 verifies real login/WebSocket/chat/embeddings and Python/Chromium, then removes
 only that project's volumes. Its HTTP model fixture is not a live-model quality test.
 
-E2E in containers:
+E2E in containers uses the separate Compose project `betaclaw-e2e` with its own
+build and dependency volumes. The first run populates these caches.
 
 ```powershell
 pwsh -File scripts/e2e/run-smoke-in-container.ps1

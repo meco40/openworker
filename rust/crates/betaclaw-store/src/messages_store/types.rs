@@ -214,8 +214,8 @@ pub struct Conversation {
     pub channel_type: String,
     pub external_chat_id: Option<String>,
     pub user_id: String,
-    /// Never populated by a query in this slice; absent in TypeScript too, so it
-    /// is omitted from the JSON instead of serialised as `null`.
+    /// Persisted Master project binding. Personal and legacy conversations
+    /// omit this field from their JSON representation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
     pub title: String,

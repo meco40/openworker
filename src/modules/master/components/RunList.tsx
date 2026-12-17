@@ -55,7 +55,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
   const FILTER_CHIPS: FilterChip[] = [
     {
       id: 'all',
-      label: 'All',
+      label: 'Alle',
       count: runs.length,
       baseStyle:
         'border-zinc-800 bg-zinc-950/60 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300',
@@ -63,7 +63,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
     },
     {
       id: 'active',
-      label: 'Active',
+      label: 'Aktiv',
       count: counts.active,
       baseStyle:
         'border-emerald-900/60 bg-emerald-950/30 text-emerald-600 hover:border-emerald-700/50 hover:text-emerald-400',
@@ -71,7 +71,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
     },
     {
       id: 'done',
-      label: 'Done',
+      label: 'Abgeschlossen',
       count: counts.done,
       baseStyle:
         'border-indigo-900/60 bg-indigo-950/30 text-indigo-500/70 hover:border-indigo-700/50 hover:text-indigo-300',
@@ -79,7 +79,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
     },
     {
       id: 'failed',
-      label: 'Failed',
+      label: 'Fehlgeschlagen',
       count: counts.failed,
       baseStyle:
         'border-rose-900/60 bg-rose-950/30 text-rose-500/60 hover:border-rose-700/50 hover:text-rose-300',
@@ -124,23 +124,26 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (paginated.length === 0) return;
-      const currentIndex = paginated.findIndex((r) => r.id === selectedRunId);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        const next = Math.min(currentIndex + 1, paginated.length - 1);
-        onSelectRun(paginated[next].id);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prev = Math.max(currentIndex - 1, 0);
-        onSelectRun(paginated[prev].id);
-      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const buttons = e.currentTarget.closest('ul')?.querySelectorAll('li > button');
+      if (!buttons) return;
+      const currentIndex = Array.from(buttons).indexOf(e.currentTarget);
+      if (currentIndex < 0) return;
+      const next = Math.max(
+        0,
+        Math.min(currentIndex + (e.key === 'ArrowDown' ? 1 : -1), paginated.length - 1),
+      );
+      (buttons[next] as HTMLButtonElement).focus();
+      onSelectRun(paginated[next].id);
     },
-    [paginated, selectedRunId, onSelectRun],
+    [paginated, onSelectRun],
   );
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
   const isFiltered = search.trim() !== '' || statusFilter !== 'all';
+  const selectedOnPage = paginated.some((run) => run.id === selectedRunId);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/40 shadow-xl">
@@ -163,13 +166,15 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
               />
             </svg>
           </div>
-          <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">Runs</h3>
+          <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
+            Aufträge
+          </h3>
           <span className="ml-1 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-zinc-500">
             {runs.length}
           </span>
           {isFiltered && filtered.length !== runs.length && (
             <span className="rounded-md border border-indigo-800/60 bg-indigo-950/40 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-indigo-400">
-              {filtered.length} shown
+              {filtered.length} Treffer
             </span>
           )}
         </div>
@@ -198,16 +203,16 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
               type="search"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search contracts…"
+              placeholder="Nach Titel suchen…"
               className="w-full rounded-lg border border-zinc-800 bg-zinc-900/80 py-1.5 pr-3 pl-7 text-xs text-zinc-200 placeholder-zinc-600 transition-colors outline-none focus:border-zinc-600 focus:ring-0"
-              aria-label="Search runs by title"
+              aria-label="Aufträge nach Titel durchsuchen"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => handleSearch('')}
                 className="absolute top-1/2 right-2 -translate-y-1/2 text-zinc-600 transition-colors hover:text-zinc-400"
-                aria-label="Clear search"
+                aria-label="Suche löschen"
               >
                 <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path
@@ -222,7 +227,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
           </div>
 
           {/* Status filter chips */}
-          <fieldset className="flex min-w-0 flex-wrap gap-1.5" aria-label="Filter by status">
+          <fieldset className="flex min-w-0 flex-wrap gap-1.5" aria-label="Nach Status filtern">
             {FILTER_CHIPS.map((chip) => (
               <button
                 key={chip.id}
@@ -274,8 +279,8 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
                 d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
               />
             </svg>
-            <p className="text-sm font-medium text-zinc-600">No runs yet</p>
-            <p className="mt-1 text-xs text-zinc-700">Create your first Master Run above.</p>
+            <p className="text-sm font-medium text-zinc-600">Noch keine Aufträge</p>
+            <p className="mt-1 text-xs text-zinc-700">Erstelle oben deinen ersten Auftrag.</p>
           </div>
         ) : filtered.length === 0 ? (
           // Filter/search empty state
@@ -294,7 +299,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
                 d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
               />
             </svg>
-            <p className="text-sm font-medium text-zinc-600">No matches</p>
+            <p className="text-sm font-medium text-zinc-600">Keine passenden Aufträge gefunden</p>
             <button
               type="button"
               onClick={() => {
@@ -304,20 +309,18 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
               }}
               className="mt-2 text-xs text-indigo-400 underline-offset-2 hover:underline"
             >
-              Clear filters
+              Filter zurücksetzen
             </button>
           </div>
         ) : (
           <>
-            <ul aria-label="Master runs" className="space-y-2">
+            <ul aria-label="Aufträge von Master" className="space-y-2">
               {paginated.map((run, index) => (
                 <li key={run.id}>
                   <button
                     type="button"
                     aria-current={selectedRunId === run.id ? 'true' : undefined}
-                    tabIndex={
-                      selectedRunId === run.id || (selectedRunId === null && index === 0) ? 0 : -1
-                    }
+                    tabIndex={selectedRunId === run.id || (!selectedOnPage && index === 0) ? 0 : -1}
                     onClick={() => onSelectRun(run.id)}
                     onKeyDown={handleKeyDown}
                     className={`w-full rounded-xl border p-3.5 text-left transition-all ${
@@ -337,7 +340,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
                     <div className="mt-3 space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-[9px] font-semibold tracking-wide text-zinc-600 uppercase">
-                          Progress
+                          Fortschritt
                         </span>
                         <span className="font-mono text-[9px] font-semibold text-zinc-400">
                           {run.progress}%
@@ -346,7 +349,7 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
                       <progress
                         value={run.progress}
                         max={100}
-                        aria-label={`${run.title} progress`}
+                        aria-label={`Fortschritt für ${run.title}`}
                         className={`block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-zinc-800/80 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-zinc-800/80 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current [&::-webkit-progress-value]:transition-all [&::-webkit-progress-value]:duration-500 ${
                           run.status === 'FAILED'
                             ? 'text-rose-500'
@@ -368,22 +371,24 @@ export const RunList: React.FC<RunListProps> = ({ runs, selectedRunId, onSelectR
               <div className="mt-4 flex items-center justify-between gap-2">
                 <button
                   type="button"
+                  aria-label="Vorherige Seite"
                   onClick={() => setPage(Math.max(0, safePage - 1))}
                   disabled={safePage === 0}
                   className="rounded-lg border border-zinc-700 px-3 py-1.5 text-[10px] font-bold tracking-wide text-zinc-400 uppercase transition-all hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  ← Prev
+                  ← Zurück
                 </button>
                 <span className="font-mono text-[10px] text-zinc-500">
-                  {safePage + 1} / {totalPages}
+                  Seite {safePage + 1} von {totalPages}
                 </span>
                 <button
                   type="button"
+                  aria-label="Nächste Seite"
                   onClick={() => setPage(Math.min(totalPages - 1, safePage + 1))}
                   disabled={safePage >= totalPages - 1}
                   className="rounded-lg border border-zinc-700 px-3 py-1.5 text-[10px] font-bold tracking-wide text-zinc-400 uppercase transition-all hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Next →
+                  Weiter →
                 </button>
               </div>
             )}

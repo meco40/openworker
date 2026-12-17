@@ -210,7 +210,7 @@ const PersonasView: React.FC = () => {
   );
 
   return (
-    <div className="animate-in fade-in flex h-full duration-500">
+    <div className="animate-in fade-in flex h-full flex-col duration-500 lg:flex-row">
       <PersonasSidebar
         personas={personas}
         activePersonaId={activePersonaId}
@@ -225,7 +225,7 @@ const PersonasView: React.FC = () => {
       />
 
       {/* ── Right Panel: Editor ───────────────────────────── */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {!selectedPersona ? (
           <div className="flex flex-1 items-center justify-center text-zinc-600">
             <div className="space-y-2 text-center">

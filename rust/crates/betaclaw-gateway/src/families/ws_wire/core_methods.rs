@@ -33,8 +33,17 @@ pub fn chat_stream(s: Arc<WsServices>, call: WsCall) -> WsFuture {
                 .as_deref(),
         );
         let client = call.client.clone();
-        // `ctx.sendRaw`: a frame that cannot be queued is dropped, as in TypeScript.
-        let sink = Arc::new(move |frame: Value| {
+        // Opt-in keeps existing v2 clients on their original wire format. Number
+        // the frames at enqueue time, including keepalives and the terminal frame.
+        let sequence = (call.params["streamSequence"] == true).then(|| std::sync::Mutex::new(0u64));
+        let sink = Arc::new(move |mut frame: Value| {
+            let mut counter = sequence
+                .as_ref()
+                .map(|v| v.lock().unwrap_or_else(|e| e.into_inner()));
+            if let Some(seq) = counter.as_deref_mut() {
+                *seq += 1;
+                frame["seq"] = Value::from(*seq);
+            }
             let _ = client.enqueue_text(frame.to_string());
         });
         match chat::stream(
@@ -250,8 +259,30 @@ mod tests {
         let frames = sent_frames(&mut rx);
         assert_eq!(frames.len(), 3);
         assert_eq!(frames[0]["type"], "stream");
+        assert!(frames[0].get("seq").is_none());
         assert_eq!(frames[0]["delta"], "He");
         assert_eq!(frames[1]["delta"], "llo");
+        assert_eq!(frames[2]["done"], true);
+    }
+
+    #[tokio::test]
+    async fn chat_stream_sequence_includes_done_when_requested() {
+        let (fake, services) = fixture();
+        fake.state.lock().unwrap().deltas = vec!["a".into(), "a".into()];
+        let (client, mut rx) = test_client();
+        let outcome = invoke(
+            &services,
+            "chat.stream",
+            json!({"conversationId":"c1","content":"hi","streamSequence":true}),
+            &client,
+        )
+        .await;
+        assert_eq!(outcome, WsOutcome::Streamed);
+        let frames = sent_frames(&mut rx);
+        assert_eq!(frames.len(), 3);
+        for (index, frame) in frames.iter().enumerate() {
+            assert_eq!(frame["seq"], index + 1);
+        }
         assert_eq!(frames[2]["done"], true);
     }
 

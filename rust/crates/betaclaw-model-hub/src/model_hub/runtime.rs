@@ -170,6 +170,7 @@ impl TestModeService {
 
         if last_user_message.contains("parallel-check") && !has_parallel_tool_result {
             return Ok(GatewayResponse {
+                fallback_reason: None,
                 ok: true,
                 text: String::new(),
                 model,
@@ -208,6 +209,7 @@ impl TestModeService {
         };
 
         Ok(GatewayResponse {
+            fallback_reason: None,
             ok: true,
             text,
             model,

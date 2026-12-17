@@ -1,6 +1,6 @@
 //! Port of `src/server/channels/messages/repository/migrations/index.ts`.
 //!
-//! # Statement-for-statement parity
+//! # Legacy schema and additive Rust migrations
 //!
 //! The seven tables, their indexes, the additive `ALTER TABLE` upgrades and the
 //! FTS5 virtual table with its three triggers are reproduced in the same order,
@@ -10,13 +10,8 @@
 //!
 //! Two properties of the source are worth stating explicitly:
 //!
-//! * **There is no bookkeeping table.** `runMigrations` is a ladder of
-//!   idempotent DDL — `CREATE ... IF NOT EXISTS` plus a `hasColumn` probe before
-//!   every `ALTER TABLE`. Unlike `src/lib/db/migrations.ts` it does not keep a
-//!   `_migrations` ledger, so "applied migrations" cannot be queried and there
-//!   is nothing to backfill. The port does not invent one: adding a table to
-//!   this shared file would change what the TypeScript backend sees when it
-//!   opens the same database.
+//! * Legacy migrations use idempotent DDL. Versioned Rust additions use
+//!   `messages_store_migrations`, isolated from other stores sharing this file.
 //! * **The FTS5 rebuild is guarded, not scheduled.**
 //!   [`migrate_fts_rebuild`] compares the row counts and only runs the expensive
 //!   `'rebuild'` when the index is behind, so a large legacy database pays for
@@ -298,6 +293,8 @@ pub fn run_migrations(connection: &Connection) -> rusqlite::Result<()> {
         connection.execute_batch("ALTER TABLE conversations ADD COLUMN persona_id TEXT")?;
     }
 
+    migrate_master_workspaces_v1(connection)?;
+
     if !has_column(connection, "channel_bindings", "persona_id")? {
         connection.execute_batch("ALTER TABLE channel_bindings ADD COLUMN persona_id TEXT")?;
     }
@@ -406,6 +403,72 @@ pub fn run_migrations(connection: &Connection) -> rusqlite::Result<()> {
     migrate_fts_rebuild(connection)
 }
 
+/// Existing conversations remain personal. Never infer ownership from an
+/// active project, a directory, a title or a previously selected task.
+fn migrate_master_workspaces_v1(connection: &Connection) -> rusqlite::Result<()> {
+    let tx = connection.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS messages_store_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );",
+    )?;
+
+    let applied: bool = tx.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM messages_store_migrations WHERE version = 1
+        )",
+        [],
+        |row| row.get(0),
+    )?;
+    if !applied {
+        tx.execute_batch(
+            "ALTER TABLE conversations ADD COLUMN master_workspace_id TEXT
+                CHECK (master_workspace_id IS NULL OR length(trim(master_workspace_id)) > 0);
+
+             CREATE INDEX idx_conv_master_workspace
+                ON conversations (user_id, persona_id, master_workspace_id, updated_at DESC);
+
+             CREATE TRIGGER master_workspace_insert
+             BEFORE INSERT ON conversations
+             WHEN NEW.master_workspace_id IS NOT NULL
+             BEGIN
+                SELECT RAISE(ABORT, 'Invalid Master workspace binding')
+                WHERE NEW.channel_type <> 'WebChat'
+                   OR NEW.external_chat_id IS NULL
+                   OR NEW.external_chat_id NOT GLOB
+                      'master-project-????????-????-????-????-????????????'
+                   OR NOT EXISTS (
+                       SELECT 1 FROM persona_projects p
+                       WHERE p.id = NEW.master_workspace_id
+                         AND p.user_id = NEW.user_id
+                         AND p.persona_id = NEW.persona_id
+                   );
+             END;
+
+             CREATE TRIGGER master_workspace_immutable
+             BEFORE UPDATE OF master_workspace_id, user_id, persona_id,
+                              channel_type, external_chat_id, id ON conversations
+             WHEN OLD.master_workspace_id IS NOT NEW.master_workspace_id
+                OR (OLD.master_workspace_id IS NOT NULL AND (
+                       OLD.user_id IS NOT NEW.user_id
+                    OR OLD.persona_id IS NOT NEW.persona_id
+                    OR OLD.channel_type IS NOT NEW.channel_type
+                    OR OLD.external_chat_id IS NOT NEW.external_chat_id
+                    OR OLD.id IS NOT NEW.id
+                ))
+             BEGIN
+                SELECT RAISE(ABORT, 'Master workspace binding is immutable');
+             END;
+
+             INSERT INTO messages_store_migrations (version, name)
+             VALUES (1, 'master_workspace_binding');",
+        )?;
+    }
+    tx.commit()
+}
+
 /// `ALTER TABLE agent_room_swarms` ladder from `migrations/index.ts:250-269`,
 /// in source order.
 const ADDITIVE_SWARM_COLUMNS: &[(&str, &str)] = &[
@@ -481,7 +544,7 @@ mod tests {
     /// migration declares, and `better-sqlite3` on the TypeScript side produces
     /// the same four. [`table_names`] filters them out so this constant stays a
     /// statement about what `runMigrations` itself creates.
-    const OWNED_TABLES: [&str; 9] = [
+    const OWNED_TABLES: [&str; 10] = [
         "agent_room_swarms",
         "channel_bindings",
         "channel_credentials",
@@ -490,6 +553,7 @@ mod tests {
         "conversations",
         "messages",
         "messages_fts",
+        "messages_store_migrations",
         "persona_projects",
     ];
 
@@ -510,6 +574,7 @@ mod tests {
                 "idx_channel_bindings_user_updated",
                 "idx_conv_external",
                 "idx_conv_external_user",
+                "idx_conv_master_workspace",
                 "idx_conv_user_updated",
                 "idx_conversation_project_state_user_updated",
                 "idx_msg_conv",
@@ -531,6 +596,7 @@ mod tests {
                 "updated_at",
                 "model_override",
                 "persona_id",
+                "master_workspace_id",
             ]
         );
         assert_eq!(
@@ -607,7 +673,7 @@ mod tests {
         run_migrations(&connection).expect("third");
 
         assert_eq!(table_names(&connection), OWNED_TABLES);
-        assert_eq!(index_names(&connection).len(), 13);
+        assert_eq!(index_names(&connection).len(), 14);
         let triggers: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'messages_%'",
@@ -722,6 +788,60 @@ mod tests {
         assert!(has_column(&connection, "conversations", "persona_id").expect("probe"));
         assert!(has_column(&connection, "messages", "client_message_id").expect("probe"));
         assert!(has_column(&connection, "channel_bindings", "persona_id").expect("probe"));
+    }
+
+    #[test]
+    fn master_workspace_v1_preserves_existing_personal_chats() {
+        let db = open(OpenOptions::new(":memory:")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE conversations (
+                id TEXT PRIMARY KEY,
+                channel_type TEXT NOT NULL,
+                external_chat_id TEXT,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                model_override TEXT,
+                persona_id TEXT
+             );
+             INSERT INTO conversations VALUES (
+                'old', 'WebChat',
+                'master-123e4567-e89b-42d3-a456-426614174000',
+                'u1', 'Bestehend', 't0', 't1', 'model-a', 'p1'
+             );",
+        )
+        .unwrap();
+
+        run_migrations(&db).unwrap();
+        run_migrations(&db).unwrap();
+
+        let row: (String, String, Option<String>) = db
+            .query_row(
+                "SELECT title, model_override, master_workspace_id
+                 FROM conversations WHERE id = 'old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("Bestehend".into(), "model-a".into(), None));
+
+        let versions: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages_store_migrations
+                 WHERE version = 1 AND name = 'master_workspace_binding'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(versions, 1);
+        assert!(db
+            .execute(
+                "UPDATE conversations SET master_workspace_id = 'injected'
+                 WHERE id = 'old'",
+                [],
+            )
+            .is_err());
     }
 
     #[test]

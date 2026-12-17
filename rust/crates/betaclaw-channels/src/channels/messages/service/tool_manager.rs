@@ -330,6 +330,21 @@ impl ToolManager {
         Ok(command)
     }
 
+    /// Messages outlive the one-shot grants. Only the live store can tell
+    /// which requests can still be decided.
+    pub fn pending_web_approvals(&self, user: &str) -> Vec<PendingToolApproval> {
+        let now = now_ms();
+        let mut pending = lock(&self.pending_approvals);
+        pending.retain(|_, p| now - p.created_at_ms <= TOOL_APPROVAL_TTL_MS);
+        let mut items: Vec<_> = pending
+            .values()
+            .filter(|p| p.user_id == user && p.platform == ChannelType::WebChat)
+            .cloned()
+            .collect();
+        items.sort_by_key(|p| p.created_at_ms);
+        items
+    }
+
     pub fn get_pending_approval(&self, token: &str) -> Option<PendingToolApproval> {
         lock(&self.pending_approvals).get(token).cloned()
     }
@@ -630,6 +645,27 @@ mod tests {
                 output: "skill exploded".into()
             }
         );
+    }
+
+    #[test]
+    fn pending_web_approvals_are_live_and_owner_scoped() {
+        let tm = manager(Arc::new(FakeBackend::default()), true);
+        let web = tm.create_pending_approval(
+            &conversation(),
+            ChannelType::WebChat,
+            "chat",
+            draft_for_ls(),
+        );
+        tm.create_pending_approval(
+            &conversation(),
+            ChannelType::Telegram,
+            "chat",
+            draft_for_ls(),
+        );
+        assert!(tm.pending_web_approvals("other").is_empty());
+        assert_eq!(tm.pending_web_approvals("u-1"), vec![web.clone()]);
+        assert!(tm.delete_pending_approval(&web.token));
+        assert!(tm.pending_web_approvals("u-1").is_empty());
     }
 
     #[test]

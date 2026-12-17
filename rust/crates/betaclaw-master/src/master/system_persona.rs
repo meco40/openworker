@@ -20,15 +20,7 @@
 //! fail on I/O or a slug conflict. [`MasterSystemPersonaError`] keeps the first
 //! message verbatim and wraps the repository error, so no failure is swallowed.
 //!
-//! # One `Master` persona per personas database
-//!
-//! `createPersona` asserts a *global* unique slug (`personaRepository.ts:398-410`
-//! with `CREATE UNIQUE INDEX idx_personas_slug_unique ON personas (slug)`) and
-//! the name is the fixed string `Master`, so provisioning for a second user in
-//! the same database raises `Persona slug already exists: "master".`. That is
-//! the TypeScript behaviour too and is pinned by a test; the port neither hides
-//! it nor invents a uniquifying suffix (`backfillPersonaSlugsAndWorkspaces` uses
-//! one only for the legacy backfill path).
+//! Slugs are globally unique. Each additional Master gets an isolated workspace.
 
 use crate::personas::repository::{PersonaRepository, PersonaRepositoryError};
 use crate::personas::types::{
@@ -272,23 +264,37 @@ mod tests {
     }
 
     #[test]
-    fn the_slug_is_unique_per_database_so_a_second_user_conflicts() {
-        // `personaRepository.ts:398-410` asserts a *global* unique slug and the
-        // schema carries `CREATE UNIQUE INDEX ... ON personas (slug)`, so two
-        // users each provisioning a "Master" persona collide on `master`. This
-        // is the TypeScript behaviour, not a port defect: `ensureMasterPersona`
-        // is only reachable for one user per personas database.
+    fn master_personas_have_stable_isolated_workspaces_per_user() {
         let dir = TempDir::new();
         let repo = open_repo(&dir);
         let first = ensure_master_persona(Some("user-1"), &repo).unwrap();
-        assert_eq!(first.user_id, "user-1");
-
-        let error = ensure_master_persona(Some("user-2"), &repo).unwrap_err();
+        assert_eq!(first.slug, "master");
+        repo.save_file(&first.id, PersonaFileName::User, "private-1")
+            .unwrap();
+        let second = ensure_master_persona(Some("user-2"), &repo).unwrap();
+        assert_eq!(second.name, MASTER_PERSONA_NAME);
         assert_eq!(
-            error.to_string(),
-            "Persona slug already exists: \"master\"."
+            second.slug,
+            format!(
+                "master_{}",
+                uuid::Uuid::parse_str(&second.id).unwrap().simple()
+            )
         );
-        // The first user's persona is untouched.
-        assert_eq!(repo.list_all_personas().unwrap().len(), 1);
+        repo.save_file(&second.id, PersonaFileName::User, "private-2")
+            .unwrap();
+        drop(repo);
+        let repo = open_repo(&dir);
+        for (persona, content) in [(&first, "private-1"), (&second, "private-2")] {
+            let same = ensure_master_persona(Some(&persona.user_id), &repo).unwrap();
+            assert_eq!(same.id, persona.id);
+            assert_eq!(same.slug, persona.slug);
+            assert_eq!(
+                repo.get_file(&same.id, PersonaFileName::User)
+                    .unwrap()
+                    .as_deref(),
+                Some(content)
+            );
+        }
+        assert_eq!(repo.list_all_personas().unwrap().len(), 2);
     }
 }

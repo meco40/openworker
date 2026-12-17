@@ -12,6 +12,7 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
   onDismiss,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const handleDownload = useCallback(() => {
     const blob = new Blob([exportBundle], { type: 'application/json' });
@@ -24,12 +25,14 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
   }, [exportBundle, runId]);
 
   const handleCopy = useCallback(async () => {
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(exportBundle);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // clipboard unavailable — silently ignore
+      setCopied(false);
+      setCopyFailed(true);
     }
   }, [exportBundle]);
 
@@ -37,7 +40,7 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
     <section className="overflow-hidden rounded-2xl border border-indigo-500/30 bg-zinc-900/40 shadow-xl shadow-indigo-900/10">
       {/* Header */}
       <div className="border-b border-zinc-800/80 bg-zinc-950/40 px-6 py-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-500/15">
               <svg
@@ -56,10 +59,10 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
               </svg>
             </div>
             <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-              Export Bundle
+              Auftragsdaten
             </h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void handleCopy()}
@@ -81,10 +84,10 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
                       d="M5 13l4 4L19 7"
                     />
                   </svg>
-                  Copied
+                  Kopiert
                 </span>
               ) : (
-                'Copy'
+                'Kopieren'
               )}
             </button>
             <button
@@ -92,13 +95,13 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
               onClick={handleDownload}
               className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[10px] font-bold tracking-wide text-white uppercase transition-all hover:bg-indigo-500 active:scale-95"
             >
-              Download
+              Herunterladen
             </button>
             <button
               type="button"
               onClick={onDismiss}
               className="rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-500 transition-all hover:bg-zinc-800 hover:text-zinc-300 active:scale-95"
-              aria-label="Dismiss export bundle"
+              aria-label="Exportansicht schließen"
             >
               <svg
                 className="h-3.5 w-3.5"
@@ -119,7 +122,19 @@ export const ExportBundlePanel: React.FC<ExportBundlePanelProps> = ({
         </div>
       </div>
       <div className="p-4">
-        <pre className="max-h-72 overflow-auto rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 font-mono text-xs leading-relaxed text-zinc-300">
+        <output className="sr-only">
+          {copied ? 'Auftragsdaten in die Zwischenablage kopiert.' : ''}
+        </output>
+        {copyFailed && (
+          <p role="alert" className="mb-3 text-xs text-rose-300">
+            Kopieren nicht möglich. Markiere die Auftragsdaten und kopiere sie manuell.
+          </p>
+        )}
+        <pre
+          aria-label="Auftragsdaten im JSON-Format"
+
+          className="max-h-72 overflow-auto rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 font-mono text-xs leading-relaxed text-zinc-300"
+        >
           {exportBundle}
         </pre>
       </div>

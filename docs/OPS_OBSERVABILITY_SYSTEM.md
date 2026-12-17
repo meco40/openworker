@@ -31,14 +31,13 @@ Quellen: `app/api/config/route.ts`, `src/server/config/gatewayConfig.ts`
 
 ### 2.2 Ops
 
-| Methode | Pfad                 | Zweck                                                                        |
-| ------- | -------------------- | ---------------------------------------------------------------------------- |
-| GET     | `/api/ops/nodes`     | Health, Doctor, Channels, Personas, Automation, Exec-Approvals               |
-| POST    | `/api/ops/nodes`     | Operative Aktionen (z. B. `exec.approve`, Pairing, Binding, Secret-Rotation) |
-| GET     | `/api/ops/sessions`  | Sessionsuche/-filterung (q, activeMinutes, includeUnknown, includeGlobal)    |
-| GET     | `/api/ops/instances` | WebSocket-Connection-Instanzen pro User + global                             |
+| Methode | Pfad                         | Zweck                                                                        |
+| ------- | ---------------------------- | ---------------------------------------------------------------------------- |
+| GET     | `/api/ops/nodes`             | Health, Doctor, Channels, Personas, Automation, Exec-Approvals               |
+| POST    | `/api/ops/nodes`             | Operative Aktionen (z. B. `exec.approve`, Pairing, Binding, Secret-Rotation) |
+| GET     | `/api/channels/inbox/search` | Inbox-Suche (q, activeMinutes, includeUnknown, includeGlobal)                |
 
-Quellen: `app/api/ops/*`, `src/modules/ops/types.ts`
+Quellen: `rust/crates/betaclaw-gateway/src/families/ops_wire/ops.rs`, `src/modules/ops/types.ts`
 
 ### 2.3 Health und Diagnose
 
@@ -112,7 +111,7 @@ Die oben genannten Endpunkte sind ueber `withUserContext(...)` oder `withResolve
 - Route-Wrapper: `app/api/_shared/withUserContext.ts`
 - Standard-Unauthorized-Response: `src/server/http/unauthorized.ts`
 
-`/api/ops/sessions` beachtet zusaetzlich `includeGlobalApplied` nur fuer nicht-authentisierte Kontexte.
+`/api/channels/inbox/search` erlaubt die globale Übersicht nur dem Operator. `includeGlobalApplied` zeigt die erteilte Berechtigung an.
 
 ### 3.1 Internal Ingest (Engineering Snapshots)
 

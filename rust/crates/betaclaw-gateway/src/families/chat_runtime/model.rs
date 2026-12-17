@@ -22,9 +22,7 @@ use betaclaw_core::model_hub::service::refresh::NoCodexRefresh;
 use betaclaw_core::model_hub::service::types::DispatchWithFallbackOptions;
 use betaclaw_core::model_hub::service::{ServiceDependencies, ServiceError};
 use betaclaw_core::model_hub::sqlite::SqliteModelHubRepository;
-use betaclaw_core::model_hub::types::{
-    GatewayAuditContext, GatewayAuditKind, GatewayMessage, GatewayRequest, GatewayResponse,
-};
+use betaclaw_core::model_hub::types::{GatewayRequest, GatewayResponse};
 
 use super::failed;
 
@@ -102,45 +100,35 @@ impl ModelGateway for ModelHubGateway {
 
 /// Shared handle to [`ModelHubGateway`] that implements [`ExtractionModel`].
 #[derive(Clone)]
-pub struct SharedModelHub(pub Arc<ModelHubGateway>);
+pub struct SharedModelHub {
+    pub model: Arc<ModelHubGateway>,
+    pub canonical: bool,
+}
 
 impl ExtractionModel for SharedModelHub {
     async fn run_extraction_model(&self, prompt: &str) -> Result<String, ExtractionModelError> {
         let encryption_key = self
-            .0
+            .model
             .encryption_key
             .clone()
             .map_err(|error| ExtractionModelError(error.to_string()))?;
-        let mut request = GatewayRequest::new("", vec![GatewayMessage::user(prompt)]);
-        request.audit_context = Some(GatewayAuditContext {
-            kind: GatewayAuditKind::KnowledgeExtraction,
-            conversation_id: None,
-            turn_seq: None,
-            memory_context: None,
-            task_id: None,
-            step_id: None,
-            node_id: None,
-        });
-        let transport = crate::knowledge_runtime::ExtractionTransport(self.0.transport.as_ref());
+        let transport =
+            crate::knowledge_runtime::ExtractionTransport(self.model.transport.as_ref());
         let dependencies = ServiceDependencies {
             transport: &transport,
             attachments: &NOOP_ATTACHMENT_STORE,
             observer: &NoopObserver,
-            env: &self.0.env,
+            env: &self.model.env,
             codex: &NoCodexRefresh,
         };
-        let service = get_model_hub_service(&self.0.repository, dependencies);
-        let response = service
-            .dispatch_with_fallback("p1", &encryption_key, &request, None)
-            .await
-            .map_err(|error| ExtractionModelError(error.to_string()))?;
-        if !response.ok {
-            return Err(ExtractionModelError(format!(
-                "Knowledge extraction model call failed: {}",
-                response.error.as_deref().unwrap_or("unknown")
-            )));
-        }
-        Ok(response.text)
+        let service = get_model_hub_service(&self.model.repository, dependencies);
+        crate::knowledge_runtime::dispatch_extraction(
+            &service,
+            &encryption_key,
+            prompt,
+            self.canonical,
+        )
+        .await
     }
 }
 

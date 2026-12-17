@@ -1,475 +1,161 @@
-# Master Seite Einfach Erklärt
+# Master 2.0 verwenden
 
-## Zweck
+## Gespräch
 
-Diese Seite erklärt die **Master-Seite** in einfacher Sprache.
+Master öffnet das zuletzt aktualisierte persönliche Gespräch. Über die Liste neben dem Sprechblasensymbol wechselst du den Verlauf. **+** beginnt einen leeren Entwurf. Erst beim Senden entsteht ein Gespräch. Der Server speichert die Nachrichten. Die Ansicht zeigt bis zu 100 Gespräche und die letzten 100 Nachrichten des gewählten Gesprächs.
 
-Die Master-Seite ist das Kontrollzentrum für größere Aufgaben. Statt nur eine einzelne Chat-Antwort zu geben, kann Master:
+- **Enter** sendet die Nachricht. **Umschalt + Enter** fügt einen Zeilenumbruch ein.
+- **Automatisch** verwendet die Voreinstellungen des Model Hub. **Bevorzugt** erlaubt ein Ausweichmodell. **Fest** bindet das Gespräch an einen aktiven Eintrag mit Anbieter, Konto und Modell. Wenn verfügbar, stehen Anbieter und tatsächlich verwendetes Modell unter der Antwort. Bei einem Modellwechsel nennt Master den Grund, etwa ein Anfragelimit.
+- **Mikrofon** startet ein deutsches Diktat. Prüfe den Text und sende ihn selbst. **Lautsprecher** liest die letzte Antwort vor. Die Schaltflächen erscheinen bei Unterstützung durch den Browser. Sprachdienste des Browsers können Daten extern verarbeiten.
+- Im Eingabefeld wählst du die verfügbare **Stimme** und bei eingerichtetem Dienst das **Diktat**. Auf kleinen Bildschirmen zeigt die Stimmauswahl direkt die gewählte Stimme.
+- Nach der [Aktivierung im Creator](#creator) kannst du im Gespräch zwischen **Mein Porträt** und **3D-Avatar** wechseln. **Creator** neben **Mimik** führt zurück zur Bearbeitung. Für ein eigenes Foto brauchst du weder ein Trainingspaket noch eine Entwickler-Demo.
+- Bei **Freigabe nötig** wartet Master auf deine Entscheidung. Erlaubst du den Befehl für das aktuelle Gespräch unter **Freigaben**, öffnet sich das Gespräch wieder. Die abschließende Antwort kann automatisch vorgelesen werden. Freigabeaufforderungen, Ablehnungen und beim Öffnen geladene Nachrichten starten keine Wiedergabe.
 
-- eine Aufgabe als **Run** anlegen
-- diese Aufgabe Schritt für Schritt ausführen
-- bei riskanten Aktionen um **Freigabe** bitten
-- Teilaufgaben an **Subagenten** abgeben
-- **Erinnerungen** und Automationen verwalten
-- Ergebnisse messen und auswerten
-- eigene Regeln und Einstellungen speichern
+Auf schmalen Bildschirmen steht der Avatar über dem Chat. Wische in der Bereichsleiste seitwärts, um weitere Bereiche zu sehen. Wenn du am Ende des Gesprächs bist, bleibt die letzte Nachricht auch beim Ändern der Fenstergröße sichtbar. Beim Lesen älterer Nachrichten springt der Chat nicht automatisch ans Ende.
 
-Kurz gesagt:
+Beim Wechsel zu den anderen Master-Bereichen bleibt der Entwurf erhalten. Aufnahme und Wiedergabe stoppen. Vor einem Gesprächswechsel musst du deinen Entwurf senden oder leeren. Bei einem Verbindungsfehler prüfe vor erneutem Senden über **Verlauf neu laden**, ob deine Nachricht bereits gespeichert wurde.
 
-**Master ist kein normaler Chat. Master ist ein Arbeitsbereich für geplante, nachvollziehbare und kontrollierte Ausführung.**
+## Projekt oder privates Gespräch
 
-## Wann man die Master-Seite benutzt
+Über **Gesprächsbereich** wählst du ein Projekt deiner Persona oder **Persönlich**. Ein neues Projektgespräch bleibt fest an dieses Projekt gebunden. Persönliche Master-Erinnerungen werden dort nicht eingefügt.
 
-Die Master-Seite ist sinnvoll, wenn eine Aufgabe:
+Unter **Privat** wählst du ein einzelnes Modellkonto. Nur der aktuelle Dialog wird für die Antwort übermittelt. Der Gateway legt dafür keinen WebChat an, ruft keine Erinnerungen ab und führt keine Werkzeuge aus. Beim Verlassen des Bereichs wird der temporäre Dialog verworfen. Für die Verarbeitung und Speicherung beim gewählten Anbieter gelten dessen Bedingungen.
 
-- mehrere Schritte braucht
-- Dateien ändern oder erzeugen soll
-- externe Systeme verwenden könnte
-- Freigaben braucht
-- später überprüfbar sein soll
-- automatisch oder wiederholt laufen soll
+## Aufgaben und Freigaben
 
-## Einfaches Beispiel
+Im leeren Gespräch öffnet **Aufgabe anlegen** das Auftragsformular. Dein Entwurf wird übernommen, sofern das Auftragsfeld leer ist. Prüfe Beschreibung und Workspace vor dem Erstellen. Die Workspace-Auswahl gilt für die Aufgabe. Das persönliche Gespräch bleibt davon getrennt.
 
-Stell dir vor, du willst:
+- **Aufgaben** zeigt die Aufträge, Schritte und Unteragenten. Dort kannst du Aufträge starten, abbrechen und exportieren sowie abgeschlossene Aufträge bewerten.
+- **Freigaben** zeigt getrennt die Gesprächsanfragen im gewählten Gesprächsbereich und die Freigaben für Aufgaben. Befehle kannst du auch direkt im Gespräch **einmal erlauben**, **immer erlauben** oder **ablehnen**. Prüfe den vollständigen Befehl. „Immer erlauben“ speichert eine dauerhafte Befehlsregel. Offene Gesprächsanfragen verfallen nach 30 Minuten oder beim Neustart des Gateways. Der Verlauf bleibt erhalten.
+- **Automation** enthält Erinnerungen und Automationen.
+- **Analyse** zeigt Kennzahlen und Lernfortschritt.
+- **Einstellungen** verwaltet die Master-Persona, ihre Anweisungen, Werkzeugregeln und die Modellwahl für Planung, Code und Unteragenten. Feste Zuordnungen beziehen sich jeweils auf ein Konto und Modell des aktiven Profils.
 
-> "Erstelle eine Projektzusammenfassung, prüfe offene Punkte und exportiere das Ergebnis."
+Bei deaktivierter System-Persona bleiben die Aufgaben mit einer wählbaren Persona verfügbar. Gespräch und Einstellungen entfallen.
 
-Dann ist die Master-Seite besser als ein normaler Chat, weil Master:
+## Persönliches Gedächtnis
 
-- zuerst einen Run dafür anlegt
-- den Status zeigt
-- offene Freigaben anzeigt
-- Zwischenschritte speichert
-- am Ende ein exportierbares Ergebnis liefern kann
+Unter **Gedächtnis** legst du Einträge an. Erst nach deiner Bestätigung werden sie in persönlichen Master-Gesprächen berücksichtigt. Nach einer Korrektur musst du erneut bestätigen. Vergessen entfernt den Eintrag. Bereits gespeicherte Gesprächsnachrichten bleiben erhalten.
 
-## Aufbau der Seite
+Zu einem bestätigten Eintrag kannst du nach ausdrücklicher Freigabe eine Erinnerung für einen bestimmten Zeitpunkt anlegen. Diese hat eine eigene Kopie des Textes. Verwalte sie unter **Automation**.
 
-Die Master-Seite besteht aus mehreren Bereichen.
+## Sprache über den Gateway
 
-### 1. Einstieg
+Diktat und Stimme sind getrennt wählbar, sobald der jeweilige Dienst konfiguriert ist. In `.env.local` stehen die vollständigen Endpunkt-URLs. Die Schlüssel bleiben beim Gateway.
 
-Beim Öffnen sieht man zuerst eine **Entry-Seite** mit dem Master-Avatar.
+| Funktion | Konfiguration                                                                              | Erwartete Schnittstelle                                                                           |
+| -------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Diktat   | `MASTER_STT_URL`, optional `MASTER_STT_MODEL` und `MASTER_STT_API_KEY`                     | Whisper-kompatibler Transkriptionsendpunkt mit Loopback- oder privater IP-Adresse, WAV mit 16 kHz |
+| Stimme   | `MASTER_TTS_URL`, optional `MASTER_TTS_MODEL`, `MASTER_TTS_VOICE` und `MASTER_TTS_API_KEY` | Sprachsynthese mit PCM-Ausgabe bei 24 kHz, für externe Ziele ist HTTPS erforderlich               |
 
-Dort kann man:
+Im Container bezeichnet 127.0.0.1 den Gateway-Container selbst. Beim Vorlesen über einen externen Dienst wird der Antworttext an diesen übermittelt.
 
-- per Stimme sprechen, wenn der Browser das unterstützt
-- alternativ Text eingeben
-- in das eigentliche Dashboard wechseln
+## Studio und Begleiter
 
-Wenn Sprache nicht unterstützt wird, fällt die Seite automatisch auf Texteingabe zurück.
+### Creator
 
-### 2. Kopfbereich
+1. Öffne **Creator** in der Seitenleiste (`/?view=creator`) oder **Master → Studio → Avatar → Creator öffnen**. Prüfe in der **Profilwerkstatt**, ob die richtige Master-Persona angezeigt wird.
+2. Wähle **Porträt auswählen** und ein gut beleuchtetes Frontalfoto mit genau einem vollständig sichtbaren Gesicht und entspanntem Mund (JPEG, PNG oder WebP bis 20 MiB). Das erste geeignete Foto erscheint nach der Analyse als Porträt in der Vorschau. Für ein anderes Foto wähle es unter **Material** aus und klicke auf **Als Porträt verwenden**.
+3. Prüfe das Foto in der Vorschau (WebGL 2). Wähle **Korrekturen → Profil in Master anwenden**. Erst wenn **In Master aktiv** mit dem Dateinamen erscheint, sind Foto, Gesichtspunkte und Korrekturen für diese Persona übernommen.
+4. **Master** öffnet das Gespräch (`/?view=master`). Wähle dort **Mein Porträt**, falls noch eine andere Ansicht angezeigt wird. **3D-Avatar** in der Kopfzeile des Creators führt dagegen direkt zu **Master → Studio → Avatar** (`/?view=master&studio=avatar`).
 
-Im Dashboard zeigt der obere Bereich wichtige Sofort-Infos:
+**Entwurf und aktives Porträt bleiben getrennt.** Creator sichert die Entwürfe der Profilwerkstatt und des Avatar-Trainings mit Originalen lokal im Browser (IndexedDB) je Master-Persona. Warte vor dem Neuladen auf **Lokal gesichert** bzw. **Entwurf lokal gesichert**. Verwende denselben Browser und dieselbe Gateway-Adresse einschließlich Port. Beim Löschen der Websitedaten gehen lokale Stände verloren. Sichere wichtige Dateien separat.
 
-- **Master** Titel
-- Kennzeichnung, ob Master als **System-Persona** läuft
-- **LIVE** Anzeige, wenn aktive Runs laufen
-- **SSE** oder **POLL**, also wie Live-Updates geladen werden
-- schnelle Kennzahlen wie Abschlussrate, Prüfquote und Delegationsquote
+Änderungen am Entwurf erscheinen erst nach erneutem Anwenden in Master. Auch wenn du das Foto aus dem Entwurf entfernst, bleibt es in Master aktiv. Unter **Studio → Avatar** kannst du mit **3D-Avatar verwenden** umschalten und mit **Porträt verwenden** zurückkehren. **Porträt entfernen** löscht nach Bestätigung das übernommene Porträt und lässt den Entwurf bestehen.
 
-### 3. Tabs
+#### Profilwerkstatt und Vorschau
 
-Die Seite ist in Tabs aufgeteilt:
+1. Wähle unter **Material** die Quelle für die Bewegung. Das gewählte Porträt bleibt das Zielbild.
+2. **Bilder & Videos** nimmt per Klick oder per Ziehen auf die Importfläche bis zu 100 Dateien pro Projekt an. Möglich sind JPEG, PNG, WebP, MP4, MOV und WebM (bis 150 MB pro Clip), sofern der Browser den Codec unterstützt. Creator analysiert die Dateien lokal nacheinander. Die ausgewählte Quelle hat Vorrang. Clips mit der Rolle **Aus** werden nur auf Auswahl analysiert. **Erkennung** zeigt GPU oder CPU, die Arbeitsauflösung (lange Kante höchstens 1920 Pixel) und die Analysezeit. Die Originaldateien bleiben unverändert. Verwende Aufnahmen mit einer Person. Die Kamera und das Mikrofon bleiben aus.
+3. **Vergleich** zeigt links die Quelle und rechts dein Porträt. Die importierte Aufnahme liefert die Bewegung. Verwende **Gesamt**, um den vollständigen Bildrand zu prüfen, oder **Porträt**, **Augen** und **Mund** für den Detailvergleich. Mit **Netz anzeigen** und **Messnetz & Spiegelung** wählst du **Konturen**, **Dreiecksnetz** oder **Messpunkte**, regelst die Deckkraft und schaltest Zusatzanker, Halsnetz und Körper einzeln zu. Während der Videowiedergabe zeigt das Netz nur aktuelle Gesichtsmessungen; bei Verlust verschwindet es. Große Positions- oder Größensprünge unterbrechen die Zuordnung. **Bei mehreren Gesichtern stoppen** blendet das Netz zusätzlich aus, sobald mehrere Gesichter erkannt werden. Ist wieder genau eines sichtbar, kannst du mit **Neu erfassen** fortfahren. Das prüft keine Identität. Eine andere Person an derselben Stelle kann unbemerkt bleiben. In der Pause kannst du bei Bedarf **Zur gespeicherten Messung** springen. **Referenz spiegeln** spiegelt Quelle und Netz gemeinsam, ohne die Messwerte, den Avatar oder den Export zu ändern. Die Gesichtszahl zählt Punkte innerhalb der Bildfläche. Die Körperzahl berücksichtigt außerdem die Sichtbarkeit. Die Halszahl erfasst nur verfolgte Bildbereiche zwischen zwei Messungen. Bei einem Foto gibt es daher keine Halsbewegungswerte. Das gestrichelte Halsraster zeigt die geschätzte Lage zwischen Kinn und Schultern.
+4. Die Zeitleiste zeigt bis zu 24 Messungen pro Sekunde, höchstens 720 über die gesamte Datei. Videolänge und Bildrate können von diesem Raster abweichen. Die Pfeiltasten am Regler wechseln um eine Messung. Die Wiedergabe startet stumm. Wähle 0,25× bis 1,5×, um schnelle Bewegungen zu prüfen. **Ton aus** schaltet die Videotonspur ein. Creator hält höchstens zwei vollständige Videomessreihen für die Vorschau vor und berechnet ältere bei Bedarf neu. **Render-Timing** unter der Zeitleiste misst bei der Videowiedergabe bis zu 5, 10 oder 15 Sekunden. Die Anzeige nennt Browser, Pixeldichte, WebGL-Auflösung, Aufrufe je Sekunde, Median und P95 der JavaScript-Dauer sowie P95 der Zeitabstände. Bei **Vorher / Nachher** werden beide Seiten getrennt erfasst. Das sind weder GPU-Zeiten noch angezeigte Bilder pro Sekunde. [Vorschau messen](CREATOR_TRAINING.md#vorschau-messen).
+5. **Vorher / Nachher** zeigt dieselbe Pose ohne und mit dem aktuellen Korrekturprofil. Mit **Trennlinie** liegen beide Ansichten direkt übereinander. Verschiebe die Grenze per Ziehen, Pfeiltasten oder Pos1/Ende. Unter **Korrekturen** gelten alle Werte für das ganze Profil. **Fein** bewegt die Regler um 0,1°, 0,1 px oder 1 Prozentpunkt, **Grob** um 1°, 1 px oder 5 Prozentpunkte. **Umschalt + Pfeil** nutzt die jeweils andere Schrittweite. **± Tasten** blendet Minus, Plus und **Null** ein. Bei direkter Zahleneingabe bestätigt **Enter**, **Esc** verwirft. Ein Doppelklick setzt den Regler auf null, sofern erreichbar. **Kopf**, **Gesicht** und **Oberkörper** lassen sich gruppenweise zurücksetzen. Unter **Oberkörper → Schultern** kannst du **Einzeln** beide Seiten getrennt einstellen, Werte kopieren (**L → R**, **R → L**) oder **Tauschen** wählen. **Parallel** erhält den Höhenunterschied, **Gegenläufig** die mittlere Höhe. Erreicht eine Seite die Grenze, stoppt auch die andere. Zum Entkoppeln **Einzeln** wählen. Links und rechts beziehen sich auf das Bild. Die Körperregler verschieben Porträtbereiche im internen Pixelraster, sie ermitteln keine zusätzlichen Gelenkbewegungen. **Seit dem Laden** vergleicht mit dem beim Öffnen geladenen Profil. Auch **Ausgangswerte wiederherstellen** lässt sich mit **Rückgängig** und **Wiederholen** zurücknehmen oder erneut anwenden. Um die Korrekturen in Master zurückzusetzen, stelle die Regler auf null und wende das Profil erneut an.
+6. **3D-Netz** zeigt die geschätzte Gesichtsoberfläche einer einzelnen gespeicherten Messung. Ziehen dreht sie, das Mausrad zoomt. Alternativ die Schaltflächen für Drehung, Zoom und Zurücksetzen verwenden. **Referenznetz · OBJ** exportiert 468 Oberflächenpunkte und 852 Dreiecke mit relativer, nicht metrischer Tiefe. Ist das Gesicht nicht vollständig im Bild oder fehlt ein Tiefenwert, wähle eine andere Messung. Die zehn Irispunkte des 2D-Messnetzes, verdeckte Rückseiten, Texturen, Zähne und ein Körperskelett sind nicht enthalten.
+7. **Projekt speichern** ist bereits während der Analyse verfügbar. Die lokale `.bcavatar`-Datei enthält die vollständigen Quelldateien samt Ton, Regler, Rollen, Lernbereiche, Trainingseinstellungen und die ausgewählte Position. Bei einer Referenz kommen nur deren Name und Einstellungen hinzu. Sprachprofil und Prüfergebnisse separat sichern. Die Datei enthält private Originalmedien. Falls der Browser keinen Download anzeigt, unter dem Kopfbereich **Letzten Projektstand erneut herunterladen** oder, falls angezeigt, **Speicherort wählen** nutzen. **Projekt öffnen** prüft die Datei, fragt vor dem Ersetzen vorhandener Arbeit und analysiert die Quellen neu.
 
-1. `New Run`
-2. `Runs`
-3. `Approvals`
-4. `Automation`
-5. `Analytics`
-6. `Settings`
+#### Datensätze für einen eigenen Avatar
 
-`Settings` erscheint nur im System-Modus.
+Öffne **Creator → Avatar-Training** (`/?view=creator&studio=training`), wenn du Originale für lokale Trainer zusammenstellen möchtest. **Entwurf sichern** funktioniert auch vor der Exportfreigabe. Links wählst du **Videos** oder **Referenzbilder**, in der Mitte erscheint die Quelle. Im Inspektor legst du unter **Quelle** die Person und Rolle fest, prüfst und markierst Aufnahmen unter **Kontrolle** und sicherst die getrennten Originaldatensätze unter **Export**. Übernimm vorhandene Originalvideos aus der **Profilwerkstatt** oder füge weitere Clips lokal hinzu. Eine neu hinzugefügte Aufnahme beginnt als **Nicht zugeordnet** und **Nicht verwenden**. Weise die **Zielperson** ausdrücklich zu. **Andere Person** und nicht zugeordnete Quellen können nur Bewegungsrollen erhalten. **Zielaussehen** verwendet keine RGB-Bilder anderer Personen.
 
-## Die Tabs im Detail
+Je Datensatz sind bis zu vier Lernclips und genau ein separat aufgenommener Validierungsclip möglich. **Material prüfen** wertet sichtbare Gesichtsmessungen stichprobenartig aus. Unterscheide angeforderte Bildpositionen von tatsächlich gemessenen Videobild-Zeitstempeln. Keine automatisch geprüfte Identität, Gefühle oder Modellqualität. Unter **Abschnitte markieren** kannst du **Mund**, **Augen**, **Mimik** und **Kopf** mit Start und Ende in Sekunden beschreiben, etwa Lippenschluss, Blinzeln, Lachen oder traurig wirkende Mimik. Diese manuellen Markierungen ändern weder den vollständigen Clip noch dessen Lern- oder Validierungsrolle. Die Werkbank zeigt ihre Anzahl getrennt nach Bereich und Datenrolle. Über die Zeitleiste kannst du Zeitmarken bearbeiten und für Lernclips Abschnitte vom Lernen ausschließen. Der Export enthält weiterhin die vollständige Originaldatei.
 
-### New Run
+Wähle unter **Referenzbilder** die Aktion **Bilder aus Profilwerkstatt übernehmen**. Du kannst bis zu acht verschiedene Fotos mit je höchstens 20 MiB verwenden. Markiere für ein Mundmodell das gewählte Porträt mit **Für das Aussehen trainieren**. Es muss als erstes Lernfoto im Zielpaket stehen. Der Import prüft die exakte Datei per SHA-256. Ein neu gespeichertes Bild kann trotz gleichen Aussehens abweichen.
 
-Hier startet man neue Aufgaben.
+Bestätige vor dem Export die Rechte und die unabhängigen Aufnahmen. Beide Pakete enthalten private Originalvideos samt vorhandenem Ton. **Zielaufnahmen exportieren** erzeugt `Creator-Zielavatar.bcdataset` mit den ausgewählten Trainingsfotos. **Bewegungsquellen exportieren** erzeugt `Creator-Bewegung.bcdataset` für das separate Bewegungsmodell. Unter **Export → Erweitert · lokale Trainer** findest du die [manuellen Aufrufe](../scripts/avatar/README.md). Der Export startet kein Training und ändert den aktiven Avatar nicht.
 
-Felder:
+Für ein lokal trainiertes Mundmodell öffne über **Datensatz öffnen** das Zielpaket zusammen mit `Bildvergleich.json` und `Mundmodell.bcmouth`. Prüfe die acht Bildpaare. **Am Porträt ausprobieren** öffnet **Profilwerkstatt → Korrekturen → Mundmodell** mit einer statischen Lächelpose. Starte den **Sprechtest** separat. **Mund in Master aktivieren** übernimmt das Modell für das passende Porträt.
 
-- **Persona**
-  - im System-Modus ist Master fest eingestellt
-  - im Legacy-Modus kann eine Persona gewählt werden
-- **Workspace**
-  - bestimmt, in welchem Arbeitsbereich gearbeitet wird
-- **Title**
-  - kurzer Name für die Aufgabe
-- **Contract**
-  - genaue Beschreibung, was erledigt werden soll
+#### Lokales Sprachtraining
 
-Beispiel:
+**Profilwerkstatt → Sprachtraining** lernt die Mundbewegung aus Ton und Bild. Die Stimme bleibt gleich. Die Rollen und Lernbereiche hier gelten nur für das Sprachprofil.
 
-- Title: `Release Notes erstellen`
-- Contract: `Analysiere die letzten Änderungen, fasse die wichtigsten Punkte zusammen, markiere Risiken und exportiere das Ergebnis als lesbares Bundle.`
+1. Zwei verschiedene Sätze derselben Person mit Ton importieren. Ideal sind 10 bis 30 Sekunden pro Clip, ein ruhiger Hintergrund, freie Sicht auf Mund und Augen, ein einzelner Sprecher und kurze Sprechpausen. Für die Kieferprüfung braucht der Prüfsatz mindestens drei Messungen mit geschlossenen Lippen. Sätze mit M, B und P helfen dabei. Bei fehlender Kopfdrehung eine zusätzliche Aufnahme mit langsamer Drehung in beide Richtungen ergänzen.
+2. Unter **Sprachtraining** öffnet **+ Video** eine reine Videoauswahl. Der erste Clip erhält automatisch **Lernen**, der zweite **Prüfen**. Neben **Lokal trainieren** zeigt Creator, was noch fehlt. Mit **Prüfvideo hinzufügen** eine separate Aufnahme eines anderen Satzes wählen. Weitere Clips lassen sich beiden Gruppen zuweisen oder mit **Aus** ausschließen. **Lernbereich** begrenzt nur Lernclips. Dafür auf der Zeitleiste den Anfang und das Ende ansteuern und **Ab hier** bzw. **Bis hier** wählen. Alternativ **Erste Messung** und **Letzte Messung** direkt eingeben, jeweils mit **Enter** bestätigen oder mit **Esc** verwerfen. Beide Grenzen zählen mit, die erste Position ist 1. **Alles** setzt den Bereich zurück. **Bewegungen im Material** zählt erkannte Positionen in aktiven Videos, keine unabhängigen Ereignisse.
+3. Die Balken für **Lernen** und **Prüfen** zeigen die Zahl verwertbarer Messungen. Pro Gruppe sind mindestens 48 nötig. **Bewegungen prüfen** zeigt bereits vor dem Training, wie stark die Mundbewegungen in den nutzbaren Lern- und Prüfdaten variieren. **Ausgelassene Messungen im Clip** zeigt Gründe und Anzahl für den ganzen Clip. Creator überspringt sehr leise Abschnitte, stark gedrehte Gesichter, zu kleine Münder und angeschnittene Augen oder Lippen. Identische dekodierte Tonspuren werden abgewiesen. Der Hash erkennt neu kodierte oder anders zugeschnittene Dubletten nicht zuverlässig. Die Quellen selbst auf Identität, Synchronität und Verdeckungen prüfen. Für das Tontraining sind höchstens 120 Sekunden und 150 MB pro Clip vorgesehen. Stumme Videos bleiben für die Vorschau nutzbar.
+4. Unter **Feinabstimmung** zuerst **Automatisch** wählen. Hat ein langer Lernclip zu viel Einfluss, **Clips ausgleichen** ausprobieren. Unter **Parameter anpassen** lassen sich Regularisierung und Gewichtung getrennt einstellen. [Hinweise zur Auswahl und zu den Grenzwerten](CREATOR_TRAINING.md#einstellungen-wählen).
+5. **Lokal trainieren** schätzt die Kieferöffnung, Lippenrundung, Zahnsichtbarkeit und Breite. Die Zahnsichtbarkeit ist ein indirekter Wert aus der Mundform. Die Tabelle zeigt den Fehler der Steuerwerte auf dem Prüfmaterial vor den manuellen Korrekturen und der Glättung im Renderer. **Gewinn** ist die relative Fehlerreduktion. Bei automatischer Regularisierung und genügend Lernmaterial vergleicht **Abstimmung** drei Stärken an getrennten Lernclips oder zwei Lernabschnitten. Prüfclips bleiben davon getrennt. Nur freigegebene Bewegungen gehen ins Profil ein. **Wo bleibt der Standard?** erklärt Ablehnungen. Unter **Prüfclips im Detail** ein Video wählen, um Unterschiede pro Bewegung und den Lippenschluss zu prüfen. Die Prüfung entscheidet über die Auswahl und ist damit kein unabhängiger Nachweis für neue Stimmen.
+6. Mit **Mund aus Ton** steuert die Tonspur den Mund deines Porträts. Kopf und Blick folgen weiterhin der Aufnahme. **Vorher / Nachher** vergleicht Standard und Profil bei gleichen Korrekturen. Unter **Kurven** eine Bewegung wählen. Die Kurve lässt sich mit Maus oder Tastatur bedienen. **Standard** und **Profil** blenden einzelne Linien ein und aus. **Max.** zeigt die größte Einzelabweichung des gewählten Kanals. **Zur Lücke** oder **Nächste Lücke** springt zu ausgesonderten Messungen und zeigt den Grund. Abgedunkelte Abschnitte liegen außerhalb des Lernbereichs. **Größte Abweichung** springt zur größten gemeinsamen Abweichung der freigegebenen Bewegungen im ausgewählten Clip. **Aufnahme** stellt die gemessene Mimik wieder her.
+7. Unter **Läufe vergleichen** einen Lauf benennen und **Als Referenz festlegen** wählen. Dann **Material bearbeiten**, nur die Einstellungen ändern und erneut trainieren. Die Tabelle vergleicht Fehler und Freigabe je Bewegung. Nach dem Öffnen eines gespeicherten Projekts steht zunächst **Referenzvorgabe** statt **Referenzlauf**. Erst **Lokal trainieren** prüft beide Einstellungen an denselben neu analysierten Lern- und Prüfclips. Bei identischen Einstellungen genügt ein Lauf. Andere Videos, Rollen oder Lernbereiche löschen die Referenz. [Zwei Läufe vergleichen](CREATOR_TRAINING.md#zwei-läufe-vergleichen).
+8. Im **Sprechtest** unter **Eigene Audiodatei → Aufnahme wählen** eine lokale Aufnahme laden (bis 30 Sekunden und 12 MB) und **Abspielen** wählen. Die Audiodatei bleibt im Browser und wird nicht gespeichert. In der lokalen Windows-Vorschau stehen je nach Installation Sarah und Hedda (Deutsch) oder Zira (Englisch) für Vorlagen oder eigene Sätze mit bis zu 240 Zeichen zur Wahl. **Import probehören** zeigt ein geöffnetes `.bcvoice`-Profil ohne Aktivierung. Ohne Profil ist nur der Standard sichtbar. Bei einem abweichenden Master-Profil kann es als Referenz dienen. **Blindtest** ordnet die beiden Ansichten zufällig A und B zu. **Abspielen** bzw. **Sprechen** startet die gewählten Durchgänge mit einstellbaren Pausen. Beide Ansichten teilen sich eine PCM-Tonspur. **Wiederholen** verwendet die letzte im Test verfügbare Aufnahme für denselben Text und dieselbe Stimme. Bei geeigneten Zeitmarken lässt sich eine **Lautstelle** mit 200 bis 1200 ms Kontext je Seite wiederholen. Die Marken sind Orientierungshilfen, keine Messung der Lippensynchronität. Im Blindtest erst nach vollständiger Wiedergabe A, B oder **Gleichwertig** wählen. Dann erscheint die Zuordnung. Das Blindtest-Protokoll wird lokal für die Persona gespeichert. Mit **Als JSON exportieren** sicherst du es separat. Die automatisierten Prüfungen nutzen künstliche Audiodaten und belegen keine Live-Qualität mit Sarah.
+9. Unter **Profile und Prüfbericht** das freigegebene Sprachprofil als `.bcvoice` und die Messwerte als `.json` getrennt sichern. **Prüfbericht speichern** setzt dieselben Lern- und Prüfclips, Lernbereiche und Messungen wie beim Training voraus. **Profil öffnen** prüft bei `.bcvoice` nur Format und Parameter, nicht die Qualität. Die Datei enthält weder Stimme noch Video. **Import probehören** öffnet den Sprechtest ohne automatische Wiedergabe oder Aktivierung. Nur vertraute Profile ausdrücklich in Master aktivieren. [Inhalt der Dateien](CREATOR_TRAINING.md#was-wird-gespeichert).
+10. **In Master aktivieren** speichert nur das Sprachprofil für die Master-Persona in diesem Browser. Es steuert beim Vorlesen mit PCM-Ton den Mund des Porträts. **Auf Standard zurücksetzen** löscht dieses Profil. Nach dem Ersetzen oder Löschen holt **Voriges Profil wiederherstellen** den letzten Stand zurück, auch wenn du zwischendurch zu **Korrekturen** oder in einen anderen App-Bereich wechselst. Beim Neuladen der Seite oder einer zwischenzeitlichen Änderung des Profils entfällt die Rücknahme. Die manuellen Korrekturen werden separat übernommen. Die Quellen bleiben im Browser. Bei der lokalen Windows-Stimme geht nur der Testtext an den Sprachdienst.
 
-Wichtig:
+### Live-Studio im Gespräch
 
-- Ohne Contract kann kein Run erstellt werden.
-- Nach dem Erstellen springt man typischerweise zu `Runs`.
+1. Wähle **Master → Gespräch → Mein Porträt → Live-Studio → Kamera starten**. Die Vorschau braucht kein Mikrofon. Links siehst du die Webcam, rechts dein Porträt.
+2. Schau geradeaus, entspanne das Gesicht und schließe den Mund kurz. Bei Bedarf **Neu kalibrieren** wählen. **Ganzes Bild** zeigt den vollständigen Kameraausschnitt. **Gesicht** vergrößert die Mitte der Vorschau. Die Erkennung verwendet immer das ganze Bild. Prüfe einseitiges Zwinkern, Augenbrauen, einen langsamen Blickwechsel und ein Lächeln. Achte beim Sprechen auf den Lippenschluss bei M, B und P.
+3. Optional startet **Mit Mikrofon aufnehmen** eine Aufnahme von bis zu 30 Sekunden. **Aufnahme stoppen** beendet den Ton und lässt die Kamera an. **Kamera stoppen** oder ein Tabwechsel beendet beides. **Datensatz herunterladen** speichert Stimme und Gesichtsdaten lokal als `master-motion-*.json`. Behandle diese Datei als vertraulich. **Datensatz verwerfen** gibt die nächste Aufnahme frei. Es gibt keinen Videoexport oder Upload. Diese Datei dient zur Wiedergabe im Live-Studio. Für das Avatar-Training im Creator brauchst du Originalvideos.
+4. Nach **Kamera stoppen** kannst du mit **Mimik prüfen** die Messpunkte neben deinem Porträt betrachten. Über **Pause** und den Regler kannst du die Pose auswählen. Die Pfeiltasten am Regler wechseln jeweils um eine Messung. **Datensatz öffnen** lädt einen zuvor heruntergeladenen Datensatz aus dem Live-Studio, wenn keine Aufnahme in der Ansicht liegt. Der Ton bleibt aus. **Zurück zur Kamera** beendet die Analyse. Die Kamera startet erst auf Klick.
 
-### Runs
+**Netz anzeigen** blendet das Messnetz ein. Die Kamera zählt zu den 478 Modellpunkten nur die zusätzlich bestätigten Bildmessungen. Die Zahl variiert mit Schärfe, Licht und Bildausschnitt. Für den Hals sollten Kinn und Schultern im Bild sein. In der Messansicht sind Modellpunkte blau, bestätigte Bildmessungen grün und geschätzte Positionen ocker. Bei älteren Datensätzen fehlen die Bildmessungen. Die zusätzlichen Positionen auf dem Avatar folgen dann den benachbarten Modellpunkten.
 
-Hier sieht man alle bisherigen und laufenden Aufgaben.
+### 3D-Avatar und Bewegungseditor
 
-Funktionen:
+- **Studio → Avatar** prüft eigenständige GLB-Dateien bis 32 MiB. Prüfe die Vorschau, trage Quelle und Lizenz ein und wähle **Avatar übernehmen**. Die Auswahl und Bewegungseinstellungen bleiben lokal im Browser bei deiner Persona. **Zum Standard zurücksetzen** stellt das mitgelieferte 3D-Modell und seine Bewegungswerte wieder her. Das Creator-Porträt bleibt separat gespeichert.
+- Das mitgelieferte 3D-Modell ist für die Frontansicht optimiert. Beim Vorlesen mit Serverstimme folgen die Lippen dem zurückgelieferten Audiosignal. Bei der Browserstimme schätzt Master die Lautdauer aus dem deutschen Text und korrigiert die Position an gemeldeten Wortgrenzen. Die Genauigkeit hängt dabei von der Systemstimme ab.
+- **Orbit ausprobieren** lädt den zweiten, im Projekt erstellten Avatar zur Vorschau. Die Übernahme wechselt nur die Figur.
+- **Studio → 3D-Bewegung trainieren** erstellt Clips aus manuell gesetzten Posen oder einer freiwilligen Kameraaufnahme. Diese Gesten gelten für den 3D-Avatar. Die Bildauswertung läuft lokal. Beim Speichern werden die Bewegungswerte an den Gateway gesendet. Das Rohvideo wird nicht gespeichert. `pnpm run dev`, `pnpm run build` und `pnpm run build:export` stellen über `avatar:sync-tracking` die geprüften Modelle und die Laufzeit bereit. Beim ersten Mal und bei fehlenden oder beschädigten Modelldateien ist Internetzugang erforderlich.
+- Speichere mindestens drei unterschiedlich bewertete Trainingsclips und einen eigenständigen Testclip. Der Rust-Gateway berechnet auf der CPU, welche Gesten zu welcher Szene passen. Schließen pausiert den Lauf. Vergleiche die Vorschau und gib das Ergebnis ausdrücklich frei. Du kannst zur vorherigen Version zurückkehren. Neue Läufe lernen mit einem kleinen neuronalen Netz aus den Bewertungen. Ältere lineare Modelle bleiben lesbar.
+- **Als Begleiter anheften** hält das Gespräch beim Wechsel in andere App-Bereiche offen. Benachrichtigungen sind zunächst aus. Unter **Einstellungen** kannst du sie auf diesem Gerät aktivieren und Ruhezeiten festlegen.
 
-- Liste aller Runs
-- Suche nach Titel
-- Filter nach Status
-  - alle
-  - aktiv
-  - fertig
-  - fehlgeschlagen
-- Auswahl eines Runs
-- Steuerung des ausgewählten Runs
+### Lokale Entwickler-Demos
 
-Zu jedem Run sieht man typischerweise:
+**Hybrid**, **FlashHead** und **LAM 3D** sind separate Vorschauen mit vorbereiteten Entwicklerdaten. Die Auswahl erscheint in der Entwicklungsoberfläche mit `NEXT_PUBLIC_MASTER_PREVIEW=lam` je nach verfügbaren Modellen. Die Route `/__rust/master-preview/{asset}` erfordert einen lokalen Debug-Gateway im Proxy-Modus ohne Authentifizierung und ohne Demo-Modus. Dein eigenes Porträt funktioniert unabhängig von dieser Route und von `hybrid.bin`.
 
-- Titel
-- Status
-- Zeitpunkt
-- ob Freigaben fehlen
-- Detail-Schritte
+- In der lokalen Master-Vorschau ist **Sarah · Deutsch** vorausgewählt, sobald der [lokale Supertonic-Dienst](MASTER_AVATAR_UMSETZUNGSPLAN.md#sarah-in-master) beim Laden bereit ist. **Hedda · Deutsch** bleibt als Windows-Stimme auswählbar und ist ohne den Dienst voreingestellt. Nach Start oder Stopp des Dienstes die Seite neu laden.
+- In der lokalen Master-Vorschau ist **Auto-Vorlesen** für Sarah und die lokalen Windows-Stimmen voreingestellt. Neue Antworten im sichtbaren Gespräch werden einmal vorgelesen. Der Lautsprecher stoppt die Wiedergabe. Schaltest du Auto-Vorlesen aus, reagiert das Gesicht kurz und zeigt „Antwort bereit“. Der Browser merkt sich die Einstellung. Browser- und Serverstimmen startest du weiterhin manuell.
+- Ohne gespeicherte Auswahl ist **FlashHead** in der lokalen Windows-Entwicklervorschau bei vorhandenen Modelldateien und lokaler Stimme vorausgewählt. Das frontale Demo-Porträt spricht die fertige Antwort direkt im Gespräch. Beim ersten Start lädt das Modell auf der GPU. Mit **Auto-Vorlesen** startet die Stimme selbstständig, mit dem Lautsprecher kannst du die Antwort stoppen oder wiederholen. Die Browserstimme liefert keine Audiodaten für FlashHead. Dafür wechselt die Ansicht zu LAM.
+- Bei [vorbereitetem HD-Porträt](MASTER_AVATAR_UMSETZUNGSPLAN.md#fortschritt-und-nächste-entscheidung) berechnet FlashHead das Gesicht in einer Nahaufnahme und fügt es in Demo-Porträt ein. Der sichtbare Ausschnitt bleibt gleich. Die Vorschau verwendet diese Fassung automatisch, auch in Ruhe.
+- Scheitel und seitliche Haarpartien folgen beim Sprechen der Kopfbewegung. In Pausen bewegt der Browser Kopf und Schultern weiter und steuert das Blinzeln. Das funktioniert auch nach einem Sprachstopp. Bei reduzierter Bewegung oder ohne WebGL 2 bleibt nur das Blinzeln. Nach drei Minuten ohne Modellaufruf kann die nächste Antwort wieder Ladezeit brauchen.
+- Bei vorhandener Kalibrierung zeigt FlashHead unten **Mimik**. **Auto** erkennt einige positive Satzanfänge wie „Wie schön“ oder „Prima“ bei den lokalen Stimmen. **Neutral** lässt FlashHead den Ausdruck allein aus dem Ton erzeugen. **Lächeln** verstärkt ihn für die nächste und weitere Antworten bis zum Umschalten. Für einen direkten Vergleich mit einer lokalen Stimme einen Text eingeben und **Entwurf sprechen** anklicken. Der Text bleibt im Eingabefeld und wird dabei nicht als Nachricht gesendet. Der Lautsprecher stoppt auch diese Probe.
+- **Hybrid** erscheint, wenn das trainierte Paket für Demo-Porträt lokal vorliegt. Mit Sarah oder einer Windows-Stimme, **Mimik** und **Entwurf sprechen** lässt sich derselbe Text direkt mit FlashHead vergleichen. Mit dem aktuellen Paket zeigt Hybrid Bild 6 bis zum Oberkörper. WebGL 2 bewegt Kopf, Haare, Lider, Wangen, Schultern und Mund. Nach einem lokalen Modellwechsel die Seite neu laden. Die Lautzeiten und die Lautstärke der aktuellen Antwort steuern Lippen und Kiefer. FlashHead muss dafür während des Gesprächs nicht laufen. Bei Serverstimmen fehlen die Lautzeiten, damit ist nur eine einfachere Mundbewegung möglich.
+- Die Auswahl zwischen **Hybrid**, **FlashHead**, **LAM 3D** und **3D-Avatar** merkt sich der Browser. Der lokale Testlink `/?view=master&avatar=hybrid` startet Hybrid einmalig beim Laden der Seite, ohne die gespeicherte Auswahl zu ändern. Bei einem Ladefehler von Hybrid oder FlashHead wechselt die lokale Vorschau auf LAM. Beim 3D-Avatar wechseln **Porträt** und **Oberkörper** den Bildausschnitt. **LAM 3D** bleibt frontal und passt den Ausschnitt an das Fenster an. **DE** und **EN** spielen dort Sprachproben ab. Bei Grafikfehlern kannst du weiterschreiben.
 
-#### Run Controls
+## Lokales Gesichtstraining
 
-Für einen ausgewählten Run gibt es Aktionen wie:
+Die Erkennung läuft in unterstützten Browsern in einem Hintergrundthread. Die Aufnahmezeit beginnt nach dem ersten Probedurchlauf. Das Schultermodell wird nur für **Kopfdrehung relativ zur Schulterstellung erfassen** geladen. **Lokale Erkennung über die Grafikkarte beschleunigen** nutzt WebGL. Wenn die Initialisierung scheitert, wechselt die Erkennung auf die CPU und zeigt einen Hinweis. Die 3D-Darstellung nutzt unabhängig davon WebGL.
 
-- **Start**
-- **Cancel**
-- **Export**
+Im Studio kannst du zusätzlich **Mikrofon und 478 Gesichtspunkte** aktivieren. Diese Einwilligung gilt jeweils für eine Aufnahme. Nur mit Ton entsteht ein exportierbarer Trainingsdatensatz. **Datensatz herunterladen** speichert eine lokale JSON-Datei mit deiner Stimme und Gesichtsgeometrie. Behandle sie als vertraulich. **Datensatz verwerfen** entfernt die aktuelle Aufnahme aus der Ansicht. Bereits heruntergeladene Dateien bleiben auf deinem Gerät. Beim normalen Speichern eines Gestenclips werden weder Ton noch Gesichtsnetz übermittelt.
 
-Wenn ein Run auf Freigabe wartet, kann die Entscheidung direkt aus dem Kontext des Runs ausgelöst werden.
+Für das experimentelle Rust-Modell brauchst du zwei getrennte Aufnahmen mit unterschiedlichen Sätzen. Lege sie unter `.local/face/train.json` und `.local/face/test.json` ab. Beim Training entsteht eine neue Datei. Ein vorhandenes Modell wird nicht überschrieben.
 
-#### Run Detail
-
-Hier sieht man die einzelnen Schritte des Runs.
-
-Das hilft bei Fragen wie:
-
-- Was wurde schon gemacht?
-- Wo hängt der Run?
-- Welcher Schritt ist fehlgeschlagen?
-
-#### Feedback
-
-Wenn ein Run abgeschlossen ist, kann man Feedback geben.
-
-Das ist nützlich, um später die Qualität zu verbessern.
-
-#### Export Bundle
-
-Wenn ein Run exportiert wird, erscheint ein Ergebnis-Bundle.
-
-Das ist praktisch, wenn man:
-
-- Ergebnisse weitergeben will
-- einen Nachweis braucht
-- einen dokumentierten Abschluss speichern möchte
-
-### Approvals
-
-Hier sieht man alle offenen und kürzlich bearbeiteten Freigaben.
-
-Eine Freigabe ist nötig, wenn Master etwas tun will, das kontrolliert werden soll, zum Beispiel:
-
-- Shell-Befehle ausführen
-- Dateien schreiben
-- HTTP-POST Aktionen starten
-- E-Mails senden
-
-Mögliche Entscheidungen:
-
-- **approve_once**
-  - nur dieses eine Mal erlauben
-- **approve_always**
-  - für denselben Fingerabdruck künftig automatisch erlauben
-- **deny**
-  - Aktion verbieten
-
-Beispiel:
-
-Master möchte einen Befehl ausführen:
-
-> `shell.exec` im Projektordner
-
-Dann kann der Nutzer entscheiden:
-
-- einmal erlauben
-- immer erlauben
-- ablehnen
-
-### Automation
-
-Hier sieht man Erinnerungen und automatische Vorgänge.
-
-Die Ansicht zeigt:
-
-- welche Erinnerungen existieren
-- ob sie `pending`, `fired`, `paused` oder `cancelled` sind
-- welche Automationen noch offen sind
-
-Beispiel:
-
-- Erinnerung: `Morgen um 09:00 offene PR prüfen`
-- Status zuerst: `pending`
-- nach Ausführung: `fired`
-
-Das hilft, wiederkehrende oder zeitgesteuerte Aufgaben im Blick zu behalten.
-
-### Analytics
-
-Hier sieht man Leistungswerte von Master.
-
-Wichtige Kennzahlen:
-
-- **Completion**
-  - wie viele Runs erfolgreich abgeschlossen wurden
-- **Verify Pass**
-  - wie oft Prüfungen erfolgreich waren
-- **Delegation**
-  - wie erfolgreich Subagenten-Aufgaben waren
-
-Zusätzlich gibt es den Bereich **Learning Loop**.
-
-Das ist eine geplante, tägliche Lern- und Verbesserungslogik. Sie zeigt zum Beispiel:
-
-- Learning Cycle Success
-- Tool Forge Success
-
-Einfach gesagt:
-
-Master schaut hier nicht nur auf einzelne Aufgaben, sondern auf die Qualität seiner Arbeitsweise insgesamt.
-
-### Settings
-
-Dieser Bereich ist die Schaltzentrale für Master selbst.
-
-Hier kann man einstellen:
-
-- bevorzugtes Modell
-- Model-Hub-Profil
-- ob Master autonom arbeiten darf
-- maximale Anzahl von Tool-Aufrufen
-- erlaubte Tool-Funktionen
-- Tool-Policy
-- Inhalte von `SOUL.md`, `AGENTS.md` und `USER.md`
-
-#### Tool Policy
-
-Die Tool Policy bestimmt, wie vorsichtig Master mit Tools umgehen soll.
-
-Wichtige Modi:
-
-- `deny`
-  - nichts erlauben
-- `allowlist`
-  - nur ausdrücklich erlaubte Dinge zulassen
-- `full`
-  - grundsätzlich alles innerhalb der erlaubten Grenzen zulassen
-
-Zusätzlich gibt es das Verhalten für Freigaben:
-
-- `off`
-  - keine Nachfrage
-- `on_miss`
-  - nur fragen, wenn etwas nicht auf der Allowlist steht
-- `always`
-  - immer fragen
-
-Beispiel:
-
-- Security: `allowlist`
-- Ask: `on_miss`
-- Allowlist: `shell.exec:gateway:D:/web/clawtest:*`
-
-Bedeutung in einfacher Sprache:
-
-- Shell-Befehle in diesem Projektordner sind bekannt
-- alles andere braucht eine Freigabe oder wird blockiert, je nach Regel
-
-## Live-Verhalten der Seite
-
-Die Master-Seite versucht, live zu bleiben.
-
-Dafür gibt es zwei Wege:
-
-- **SSE**
-  - der Server sendet Änderungen direkt an die Seite
-- **Polling**
-  - die Seite fragt regelmäßig selbst nach
-
-Die Anzeige im Kopfbereich zeigt:
-
-- `SSE`, wenn Live-Events aktiv verbunden sind
-- `POLL`, wenn auf regelmäßige Abfragen zurückgefallen wird
-
-Das ist wichtig, damit man offene Freigaben oder Statuswechsel schnell sieht.
-
-## Beispiele aus dem Alltag
-
-### Beispiel 1: Dokument erstellen
-
-Du möchtest:
-
-> "Erstelle aus den letzten Änderungen eine verständliche Kunden-Zusammenfassung."
-
-Ablauf:
-
-1. In `New Run` Titel und Contract eingeben.
-2. Run erstellen.
-3. In `Runs` den Run starten.
-4. In `Run Detail` beobachten, was passiert.
-5. Falls eine Aktion Freigabe braucht, in `Approvals` entscheiden.
-6. Am Ende Ergebnis exportieren.
-
-### Beispiel 2: Sichere Shell-Nutzung
-
-Du möchtest, dass Master nur in einem bestimmten Projektordner Shell-Befehle ausführt.
-
-Dann:
-
-1. `Settings` öffnen.
-2. Tool Policy auf `allowlist` stellen.
-3. Ask auf `on_miss` stellen.
-4. den Projektordner auf die Allowlist setzen.
-
-Ergebnis:
-
-- bekannte Befehle im erlaubten Bereich laufen kontrolliert
-- unbekannte Bereiche werden nicht einfach so ausgeführt
-
-### Beispiel 3: Warten auf Freigabe
-
-Ein Run möchte eine riskante Aktion ausführen.
-
-Dann passiert Folgendes:
-
-- der Run wechselt auf `AWAITING_APPROVAL`
-- in `Approvals` erscheint der Eintrag
-- nach deiner Entscheidung geht es weiter oder der Schritt wird gestoppt
-
-### Beispiel 4: Teilaufgaben auslagern
-
-Eine Aufgabe ist groß und wird aufgeteilt.
-
-Dann sieht man unter `Runs` zusätzlich **Subagent Sessions**.
-
-Damit kann man verstehen:
-
-- welche Teilaufgaben ausgelagert wurden
-- ob sie laufen, fertig oder fehlgeschlagen sind
-- ob eine Session abgebrochen wurde
-
-## Wichtige Begriffe einfach erklärt
-
-### Run
-
-Ein Run ist ein kompletter Arbeitsauftrag von Anfang bis Ende.
-
-### Contract
-
-Der Contract ist die genaue Aufgabenbeschreibung für den Run.
-
-### Approval
-
-Eine Approval ist eine notwendige Freigabe für eine sensible Aktion.
-
-### Subagent
-
-Ein Subagent ist ein ausgelagerter Helfer für eine Teilaufgabe.
-
-### Workspace
-
-Der Workspace ist der Arbeitskontext, also der Bereich, in dem Master arbeitet.
-
-### Export Bundle
-
-Das Export Bundle ist das verpackte Ergebnis eines Runs.
-
-## Wie die Master-Seite intern aufgebaut ist
-
-### Einfaches Struktur-Diagramm
-
-```mermaid
-flowchart TD
-    A[Master Seite] --> B[Entry Seite]
-    A --> C[Dashboard]
-
-    C --> D[New Run]
-    C --> E[Runs]
-    C --> F[Approvals]
-    C --> G[Automation]
-    C --> H[Analytics]
-    C --> I[Settings]
-
-    E --> E1[Run List]
-    E --> E2[Run Controls]
-    E --> E3[Run Detail]
-    E --> E4[Subagent Sessions]
-    E --> E5[Feedback]
-    E --> E6[Export Bundle]
-
-    I --> I1[Tool Policy]
-    I --> I2[Runtime Settings]
-    I --> I3[Instruction Files]
+```powershell
+Push-Location rust
+cargo rustc --locked -p betaclaw-gateway --example train_face -- -C opt-level=3
+if ($LASTEXITCODE -eq 0) {
+  $tool = './target/debug/examples/train_face'
+  & $tool train ../.local/face/train.json ../.local/face/test.json ../.local/face/model.json &&
+    & $tool benchmark ../.local/face/model.json ../.local/face/test.json &&
+    & $tool predict ../.local/face/model.json ../.local/face/test.json ../.local/face/prediction.json
+}
+Pop-Location
 ```
 
-### Datenfluss-Diagramm
+Der Fehlerwert RMSE sollte auf unabhängigen Aufnahmen kleiner als beim Trainingsmittel sein. Das Beispiel sagt relative Gesichtspunkte voraus und aktiviert keine Animation im Livebetrieb. Die Übertragung auf die Gesichtskanäle einer bestimmten Figur erfordert eine eigene Kalibrierung.
 
-```mermaid
-flowchart LR
-    UI[Master UI] --> Hook[useMasterView]
-    Hook --> API[/api/master/*]
-    API --> Runtime[Master Runtime]
-    Runtime --> Repo[(Master Datenbank)]
+## Prüfwerkzeuge
 
-    Runtime --> Events[/api/master/events SSE/]
-    Events --> Hook
-```
+- `pwsh -NoProfile -File scripts/e2e/master-recovery.ps1` prüft PostgreSQL-Ausfall, Neustart und wiederholte Aktionen in einem eigenen Docker-Netz ohne Zugriff auf die Entwicklungsdatenbank.
+- `node scripts/avatar/benchmark-speech.mjs --cases .local/speech-cases --check` prüft die WAV-Dateien (16 kHz, Mono, PCM16) und gleichnamige TXT-Dateien. Ohne `--check` vergleicht das Skript einen lokal gestarteten Whisper-Dienst und einen Vosk-WebSocket. `--help` zeigt Adressen und Optionen. Die Messung endet beim fertigen Transkript.
 
-### Ablauf eines Runs
-
-```mermaid
-flowchart TD
-    A[Run erstellen] --> B[Run starten]
-    B --> C[Master plant Schritte]
-    C --> D{Braucht Aktion Freigabe?}
-    D -- Nein --> E[Schritt ausführen]
-    D -- Ja --> F[Approval anlegen]
-    F --> G[Nutzer entscheidet]
-    G -- approve_once oder approve_always --> E
-    G -- deny --> H[Aktion blockiert]
-    E --> I{Fertig?}
-    I -- Nein --> C
-    I -- Ja --> J[Run abgeschlossen]
-    J --> K[Feedback / Export]
-```
-
-## Was an der Seite besonders wichtig ist
-
-- Master arbeitet **nicht blind**
-- sensible Aktionen können **angehalten und freigegeben** werden
-- große Aufgaben bleiben **sichtbar und nachvollziehbar**
-- Teilaufgaben sind **delegierbar**
-- Automationen und Erinnerungen sind **im selben Kontrollzentrum**
-- Einstellungen und Tool-Regeln sind **dauerhaft speicherbar**
-
-## Kurzfassung für Nicht-Techniker
-
-Wenn man es ganz einfach sagen will:
-
-Die Master-Seite ist eine Art **Arbeitsleitstand für KI-Aufgaben**.
-
-Sie hilft dabei,
-
-- Aufgaben sauber anzulegen
-- den Fortschritt zu sehen
-- riskante Aktionen zu kontrollieren
-- Ergebnisse zu exportieren
-- Regeln und Automationen dauerhaft zu verwalten
-
-Sie ist also weniger ein Chat-Fenster und mehr ein **Cockpit für planbare KI-Arbeit**.
+Der [Umsetzungsplan](MASTER_2_0.md) dokumentiert die offenen Punkte.

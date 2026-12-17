@@ -237,12 +237,46 @@ pub fn store_entities<R: EntityWriteStore + ?Sized>(
     // PASS 1: create or merge entities and aliases; no relations yet.
     let mut pending_relations: Vec<(String, Vec<ExtractedRelation>)> = Vec::new();
     for raw in &context.entities {
-        let validated = extractor.validate_owner(raw.clone(), &window.messages);
+        let mut validated = extractor.validate_owner(raw.clone(), &window.messages);
         if validated.name.is_empty() {
             continue;
         }
 
-        let existing = repo.resolve_entity(&validated.name, &graph_filter)?;
+        let mut existing = repo.resolve_entity(&validated.name, &graph_filter)?;
+        if validated.category == EntityCategory::Person {
+            use crate::world_model::projector::person_identity::{
+                conflicting_salutations, without_salutation,
+            };
+            let bare = without_salutation(&validated.name).to_owned();
+            if bare != validated.name && existing.is_none() {
+                let candidate = repo.resolve_entity(&bare, &graph_filter)?;
+                let compatible = if let Some(found) = &candidate {
+                    found.entity.category == EntityCategory::Person
+                        && found.entity.canonical_name.eq_ignore_ascii_case(&bare)
+                        && !repo
+                            .entity_aliases(&found.entity.id)?
+                            .iter()
+                            .any(|a| conflicting_salutations(&a.alias, &validated.name))
+                } else {
+                    true
+                };
+                if compatible {
+                    validated
+                        .aliases
+                        .push(std::mem::replace(&mut validated.name, bare));
+                    existing = candidate;
+                } else {
+                    validated.aliases.retain(|a| !a.eq_ignore_ascii_case(&bare));
+                }
+            }
+            let canonical = existing
+                .as_ref()
+                .map(|e| &e.entity.canonical_name)
+                .unwrap_or(&validated.name);
+            validated
+                .aliases
+                .retain(|a| !a.eq_ignore_ascii_case(canonical));
+        }
         let existing_aliases = match existing.as_ref() {
             Some(found) => repo.entity_aliases(&found.entity.id)?,
             None => Vec::new(),

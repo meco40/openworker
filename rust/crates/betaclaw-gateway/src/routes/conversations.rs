@@ -2,7 +2,7 @@
 //!
 //! Port of `app/api/channels/conversations/route.ts`. `GET` lists the user's
 //! conversations and makes sure the default WebChat conversation exists. `POST`
-//! creates one, `DELETE ?id=` removes one, and `PATCH` sets the model override or
+//! creates one, `DELETE ?id=` removes one, and `PATCH` sets the title, model override or
 //! the persona. Errors keep the `{ ok: false, error }` shape. Other methods are
 //! proxied to Next.js.
 //!
@@ -187,7 +187,7 @@ async fn delete_conversation(
 
 /// `PATCH /api/channels/conversations`
 ///
-/// Body: `{ conversationId, modelOverride?: string | null, personaId?: string | null }`.
+/// Body: `{ conversationId, title?: string, modelOverride?: string | null, personaId?: string | null }`.
 /// Keys that are present are applied, even when their value is null.
 async fn update_conversation(
     State(state): State<SharedState>,
@@ -214,6 +214,17 @@ async fn update_conversation(
 
     let store = state.messages.lock().await;
 
+    let title = match fields.and_then(|fields| fields.get("title")) {
+        Some(value) => match value
+            .as_str()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            Some(title) => Some(title),
+            None => return error_response(StatusCode::BAD_REQUEST, "title is required"),
+        },
+        None => None,
+    };
     if let Some(value) = fields.and_then(|fields| fields.get("modelOverride")) {
         let model_override = match value {
             Value::Null => None,
@@ -265,6 +276,21 @@ async fn update_conversation(
         }
     }
 
+    if let Some(title) = title {
+        match store.update_conversation_title(conversation_id, title, &user_id) {
+            Ok(false) => return error_response(StatusCode::NOT_FOUND, "Conversation not found"),
+            Err(error) => return failure(&error),
+            Ok(true) => {}
+        }
+        let item = match store.get_inbox_item(conversation_id, &user_id) {
+            Ok(item) => item,
+            Err(error) => return failure(&error),
+        };
+        drop(store);
+        if let Some(item) = item {
+            emit_inbox_updated(&state, &user_id, "upsert", conversation_id, Some(item));
+        }
+    }
     Json(json!({ "ok": true })).into_response()
 }
 
@@ -393,6 +419,47 @@ mod tests {
         assert_keys(&created, &["conversation", "ok"]);
         assert_eq!(created["conversation"]["title"], "Plan");
         assert_eq!(created["conversation"]["personaId"], "persona-1");
+        assert_eq!(received_events(&mut rx), vec!["inbox.updated"]);
+    }
+
+    #[tokio::test]
+    async fn title_changes_are_scoped_persisted_and_announced() {
+        let scratch = ScratchDir::new();
+        let state = state_in(&scratch);
+        let created = create(&state, r#"{"channelType":"WebChat","title":"Before"}"#).await;
+        let id = created["conversation"]["id"].as_str().unwrap();
+        let mut rx = connect(&state);
+        for (user, title, expected) in [
+            ("other", "Forbidden", StatusCode::NOT_FOUND),
+            (USER, " ", StatusCode::BAD_REQUEST),
+            (USER, " After ", StatusCode::OK),
+        ] {
+            let payload = json!({"conversationId": id, "title": title}).to_string();
+            let (status, _) = send(
+                &state,
+                Method::PATCH,
+                "/api/channels/conversations",
+                Some(user),
+                Some(&payload),
+            )
+            .await;
+            assert_eq!(status, expected);
+            let record = state
+                .messages
+                .lock()
+                .await
+                .get_conversation(id, Some(USER))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                record.title,
+                if expected == StatusCode::OK {
+                    "After"
+                } else {
+                    "Before"
+                }
+            );
+        }
         assert_eq!(received_events(&mut rx), vec!["inbox.updated"]);
     }
 

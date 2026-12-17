@@ -187,18 +187,16 @@ export enum View {
   LOGS = 'logs',
   STATS = 'stats',
   SECURITY = 'security',
-  PROFILE = 'profile',
   TASKS = 'tasks',
   MODELS = 'models',
   PERSONAS = 'personas',
   MEMORY = 'memory',
   KNOWLEDGE = 'knowledge',
   CRON = 'cron',
-  INSTANCES = 'instances',
-  SESSIONS = 'sessions',
   NODES = 'nodes',
   DEBUGGER = 'debugger',
   MASTER = 'master',
+  CREATOR = 'creator',
 }
 
 export interface DebugConversationSummary {

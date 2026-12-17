@@ -1,0 +1,20 @@
+services:
+  sarah:
+    container_name: betaclaw-sarah
+    build:
+      context: scripts/avatar
+      dockerfile: Dockerfile.sarah
+    command: ['CPU']
+    network_mode: none
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp']
+    volumes:
+      - ./.local/lam-test/sarah/supertonic-3:/model:ro
+      - ./scripts/avatar/sarah.py:/sarah.py:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'test', '-S', '/tmp/sarah.sock']
+      interval: 3s
+      timeout: 2s
+      retries: 45

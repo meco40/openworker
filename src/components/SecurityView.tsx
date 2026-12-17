@@ -135,7 +135,7 @@ const SecurityView: React.FC = () => {
 
   return (
     <div className="animate-in fade-in space-y-8 duration-500">
-      <header className="flex items-center justify-between">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-black tracking-tight text-white uppercase">
             Security Panel
@@ -146,7 +146,7 @@ const SecurityView: React.FC = () => {
               : 'Last Check: Pending'}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => void refreshStatus()}
             className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2 text-[10px] font-black tracking-widest text-zinc-300 uppercase hover:text-white disabled:opacity-60"

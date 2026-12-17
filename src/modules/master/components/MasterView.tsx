@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { CompanionPreferences } from './CompanionPreferences';
 import { useMasterView } from '@/modules/master/hooks/useMasterView';
 import ViewErrorBoundary from '@/components/ViewErrorBoundary';
-import MasterEntryPage from './MasterEntryPage';
+import { MasterConversation } from './MasterConversation';
+import styles from './Master.module.css';
 import { CreateRunForm } from './CreateRunForm';
 import { RunList } from './RunList';
+import { activityLabel } from './RunStatusBadge';
 import { RunControls } from './RunControls';
 import { MetricsPanel } from './MetricsPanel';
 import { ExportBundlePanel } from './ExportBundlePanel';
@@ -18,405 +21,226 @@ import { ToolPolicyPanel } from './ToolPolicyPanel';
 import { SubagentSessionsPanel } from './SubagentSessionsPanel';
 import { AutomationPanel } from './AutomationPanel';
 
-// ─── Tab types ────────────────────────────────────────────────────────────────
+const Studio = lazy(() => import('./MasterStudio'));
+const PrivateConversation = lazy(() => import('./PrivateConversation'));
+const ModelRoles = lazy(() => import('./ModelRoles'));
+const Memory = lazy(() =>
+  import('./MasterMemoryPanel').then(({ MasterMemoryPanel }) => ({ default: MasterMemoryPanel })),
+);
+const sections = [
+  ['chat', 'Gespräch'],
+  ['private', 'Privat'],
+  ['memory', 'Gedächtnis'],
+  ['studio', 'Studio'],
+  ['runs', 'Aufgaben'],
+  ['approvals', 'Freigaben'],
+  ['automation', 'Automation'],
+  ['analytics', 'Analyse'],
+  ['settings', 'Einstellungen'],
+] as const;
+type Tab = (typeof sections)[number][0] | 'new';
 
-type Tab = 'new' | 'runs' | 'approvals' | 'automation' | 'analytics' | 'settings';
-
-// ─── Status banner ────────────────────────────────────────────────────────────
-
-function StatusBanner({
-  tone,
-  text,
-  onDismiss,
-}: {
-  tone: 'info' | 'success' | 'error';
-  text: string;
-  onDismiss: () => void;
-}) {
-  const cls =
-    tone === 'success'
-      ? 'border-emerald-700/60 bg-emerald-900/20 text-emerald-200'
-      : tone === 'error'
-        ? 'border-rose-700/60 bg-rose-900/20 text-rose-200'
-        : 'border-indigo-700/40 bg-indigo-900/10 text-indigo-200';
-
-  const icon =
-    tone === 'success' ? (
-      <svg
-        className="h-4 w-4 shrink-0"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-        />
-      </svg>
-    ) : tone === 'error' ? (
-      <svg
-        className="h-4 w-4 shrink-0"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M12 9v3.75m9.303 3.376c.866 1.5-.217 3.374-1.948 3.374H4.645c-1.73 0-2.813-1.874-1.948-3.374L10.05 3.378c.866-1.5 3.032-1.5 3.898 0l5.355 9.748zM12 15.75h.008v.008H12v-.008z"
-        />
-      </svg>
-    ) : (
-      <svg
-        className="h-4 w-4 shrink-0"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-        />
-      </svg>
-    );
-
-  return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${cls}`}
-    >
-      <div className="flex items-center gap-2.5">
-        {icon}
-        <span className="font-medium">{text}</span>
-      </div>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="shrink-0 rounded-lg p-1 text-current opacity-50 transition-all hover:bg-white/10 hover:opacity-100"
-        aria-label="Dismiss"
-      >
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2.5}
-            d="M6 18L18 6M6 6l12 12"
-          />
-        </svg>
-      </button>
-    </div>
-  );
-}
-
-// ─── MasterView ───────────────────────────────────────────────────────────────
-
-const MasterView: React.FC = () => {
+type Props = { companion?: boolean; pinned?: boolean; onPin?: (value: boolean) => void };
+export default function MasterView({ companion = false, pinned = false, onPin }: Props) {
   const view = useMasterView();
-  const [selectedTab, setActiveTab] = useState<Tab>('new');
-  const [showEntry, setShowEntry] = useState(true);
-  const tabs = useMemo(
-    () => [
-      'new',
-      'runs',
-      'approvals',
-      'automation',
-      'analytics',
-      ...(view.masterMode === 'system' ? (['settings'] as const) : []),
-    ],
-    [view.masterMode],
+  const [selected, setActiveTab] = useState<Tab>(() =>
+    typeof window !== 'undefined' &&
+    !companion &&
+    new URLSearchParams(location.search).get('studio') === 'avatar'
+      ? 'studio'
+      : 'chat',
   );
+  const [wasCompanion, setWasCompanion] = useState(companion);
+  if (wasCompanion !== companion) {
+    setWasCompanion(companion);
+    if (!companion && new URLSearchParams(location.search).get('studio') === 'avatar')
+      setActiveTab('studio');
+  }
+  const [collapsed, setCollapsed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusTarget = useRef<Tab | null>(null);
+  const system = view.masterMode === 'system';
+  const personal = (tab: Tab) => ['settings', 'chat', 'private', 'memory', 'studio'].includes(tab);
+  const activeTab = companion ? 'chat' : !system && personal(selected) ? 'runs' : selected;
+  const [chatPending, setChatPending] = useState(0);
+  const pending =
+    chatPending + view.approvalRequests.filter((entry) => entry.status === 'pending').length;
 
-  // A tab that the current mode does not offer falls back to "new".
-  const activeTab: Tab = tabs.includes(selectedTab) ? selectedTab : 'new';
-
-  const tabDefinitions: {
-    id: Tab;
-    label: string;
-    icon: React.ReactNode;
-    badge?: string | number;
-  }[] = [
-    {
-      id: 'new',
-      label: 'New Run',
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-        </svg>
-      ),
-    },
-    {
-      id: 'runs',
-      label: 'Runs',
-      badge: view.runs.length > 0 ? view.runs.length : undefined,
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M4 6h16M4 10h16M4 14h16M4 18h7"
-          />
-        </svg>
-      ),
-    },
-    {
-      id: 'analytics',
-      label: 'Analytics',
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-          />
-        </svg>
-      ),
-    },
-    {
-      id: 'approvals',
-      label: 'Approvals',
-      badge: view.hasPendingApprovals
-        ? view.approvalRequests.filter((request) => request.status === 'pending').length
-        : undefined,
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M12 9v3.75m0 3.75h.008v.008H12v-.008zm9-3.758a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
-      ),
-    },
-    {
-      id: 'automation',
-      label: 'Automation',
-      badge: view.reminders.length > 0 ? view.reminders.length : undefined,
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
-      ),
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      icon: (
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M10.325 4.317a1 1 0 011.35-.936l.242.107a1 1 0 00.966 0l.242-.107a1 1 0 011.35.936l.031.264a1 1 0 00.617.823l.244.1a1 1 0 01.576 1.28l-.09.25a1 1 0 00.132.993l.164.21a1 1 0 010 1.244l-.164.21a1 1 0 00-.132.993l.09.25a1 1 0 01-.576 1.28l-.244.1a1 1 0 00-.617.823l-.031.264a1 1 0 01-1.35.936l-.242-.107a1 1 0 00-.966 0l-.242.107a1 1 0 01-1.35-.936l-.031-.264a1 1 0 00-.617-.823l-.244-.1a1 1 0 01-.576-1.28l.09-.25a1 1 0 00-.132-.993l-.164-.21a1 1 0 010-1.244l.164-.21a1 1 0 00.132-.993l-.09-.25a1 1 0 01.576-1.28l.244-.1a1 1 0 00.617-.823l.031-.264z"
-          />
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M12 15a3 3 0 100-6 3 3 0 000 6z"
-          />
-        </svg>
-      ),
-    },
-  ];
-  const visibleTabs = tabDefinitions.filter((tab) => tabs.includes(tab.id));
-
-  if (showEntry) {
-    return (
-      <MasterEntryPage
-        onEnterDashboard={() => setShowEntry(false)}
-        personaId={view.selectedPersonaId}
-        workspaceId={view.workspaceId}
-      />
-    );
+  function openSection(tab: Tab) {
+    focusTarget.current = tab;
+    setActiveTab(tab);
   }
 
+  useEffect(() => {
+    if (companion) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('studio') === 'avatar') {
+      url.searchParams.delete('studio');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }, [companion]);
+
+  useEffect(() => {
+    if (focusTarget.current === activeTab) {
+      heading.current?.focus();
+    }
+    focusTarget.current = null;
+  }, [activeTab]);
+
   return (
-    <section className="space-y-6">
-      {/* ── Hero header ── */}
-      <header className="group relative flex flex-col justify-between gap-6 overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/40 p-8 shadow-2xl md:flex-row md:items-center">
-        {/* decorative glow blobs */}
-        <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-indigo-600/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-16 -left-16 h-40 w-40 rounded-full bg-violet-600/8 blur-3xl" />
-
-        <div className="relative z-10">
-          <div className="mb-2 flex items-center gap-3">
-            <h2 className="text-3xl font-black tracking-tight text-white uppercase">Master</h2>
-            {view.masterPersona && (
-              <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold tracking-widest text-amber-300 uppercase">
-                {view.masterPersona.systemPersonaKey ?? 'system'}
-              </div>
+    <section
+      className={styles.master}
+      aria-label="Master"
+      data-companion={companion}
+      data-collapsed={companion && collapsed}
+    >
+      <header className={styles.header}>
+        <h2>
+          <svg width="32" height="28" viewBox="0 0 32 28" aria-hidden="true">
+            <path
+              d="M2 12v4m7-10v16M16 2v24m7-20v16m7-10v4"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
+          Master
+        </h2>
+        {system && onPin && (
+          <div className={styles.pin}>
+            {companion && (
+              <button
+                type="button"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {collapsed ? 'Öffnen' : 'Minimieren'}
+              </button>
             )}
-            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1">
-              <span
-                className={`h-2 w-2 rounded-full ${view.hasActiveRuns ? 'animate-pulse bg-emerald-400' : 'bg-zinc-600'}`}
-                aria-hidden="true"
-              />
-              <span className="font-mono text-[10px] font-semibold tracking-wider text-zinc-400">
-                {view.hasActiveRuns ? 'LIVE' : `${view.runs.length} RUNS`}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1">
-              <span
-                className={`h-2 w-2 rounded-full ${view.eventsConnected ? 'bg-sky-400' : 'bg-zinc-600'}`}
-                aria-hidden="true"
-              />
-              <span className="font-mono text-[10px] font-semibold tracking-wider text-zinc-400">
-                {view.eventsConnected ? 'SSE' : 'POLL'}
-              </span>
-            </div>
+            <button
+              type="button"
+              aria-pressed={pinned}
+              title="Gespräch beim Wechsel in andere Bereiche behalten"
+              onClick={() => {
+                setCollapsed(false);
+                onPin(!pinned);
+              }}
+            >
+              {companion ? 'Schließen' : pinned ? 'Begleiter lösen' : 'Als Begleiter anheften'}
+            </button>
           </div>
-          <p className="max-w-lg text-sm leading-relaxed text-zinc-500">
-            Create Master Run contracts, execute autonomously, review approvals, and export verified
-            bundles.
-          </p>
-          {view.masterPersona && (
-            <p className="mt-3 text-xs tracking-wide text-zinc-600">
-              {view.masterMode === 'system'
-                ? `${view.masterPersona.emoji ?? '🧭'} ${view.masterPersona.name} is fixed and managed via the Settings tab.`
-                : `${view.masterPersona.emoji ?? '🤖'} ${view.masterPersona.name} is active for this workspace in legacy mode.`}
-            </p>
-          )}
-        </div>
-
-        {/* right-side quick stats */}
-        <div className="relative z-10 flex shrink-0 items-center gap-4">
-          {view.metrics && (
-            <>
-              <div className="text-center">
-                <div className="font-mono text-xl font-black text-white tabular-nums">
-                  {Math.round((view.metrics.run_completion_rate ?? 0) * 100)}%
-                </div>
-                <div className="font-mono text-[9px] tracking-widest text-zinc-600 uppercase">
-                  Done
-                </div>
-              </div>
-              <div className="h-8 w-px bg-zinc-800" />
-              <div className="text-center">
-                <div className="font-mono text-xl font-black text-white tabular-nums">
-                  {Math.round((view.metrics.verify_pass_rate ?? 0) * 100)}%
-                </div>
-                <div className="font-mono text-[9px] tracking-widest text-zinc-600 uppercase">
-                  Pass
-                </div>
-              </div>
-              <div className="h-8 w-px bg-zinc-800" />
-              <div className="text-center">
-                <div className="font-mono text-xl font-black text-white tabular-nums">
-                  {Math.round((view.metrics.delegation_success_rate ?? 0) * 100)}%
-                </div>
-                <div className="font-mono text-[9px] tracking-widest text-zinc-600 uppercase">
-                  Delegated
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+        )}
+        {!companion && (
+          <nav aria-label="Master-Bereiche">
+            {sections.map(([key, label]) =>
+              !system && personal(key) ? null : (
+                <button
+                  type="button"
+                  key={key}
+                  aria-current={
+                    (activeTab === 'new' ? 'runs' : activeTab) === key ? 'page' : undefined
+                  }
+                  onClick={() => setActiveTab(key)}
+                >
+                  {label}
+                  {key === 'approvals' && pending > 0 && <span> {pending}</span>}
+                </button>
+              ),
+            )}
+          </nav>
+        )}
       </header>
-
-      {/* ── Status banner ── */}
-      {view.statusMessage && (
-        <StatusBanner
-          tone={view.statusMessage.tone}
-          text={view.statusMessage.text}
-          onDismiss={view.dismissStatus}
+      {!system && (
+        <output>
+          Die Master-Systempersona ist deaktiviert. Aufgaben nutzen die ausgewählte Persona.
+        </output>
+      )}
+      {view.statusMessage && !companion && (
+        <output className={styles.notice} data-tone={view.statusMessage.tone}>
+          {view.statusMessage.text}
+          <button type="button" onClick={view.dismissStatus} aria-label="Meldung schließen">
+            ×
+          </button>
+        </output>
+      )}
+      {system && view.masterPersona && (
+        <MasterConversation
+          key={view.masterPersona.id}
+          personaId={view.masterPersona.id}
+          companion={companion}
+          active={activeTab === 'chat' && !(companion && collapsed)}
+          taskStatus={
+            view.selectedRun && view.selectedRun.workspaceId === view.workspaceId
+              ? {
+                  title: view.selectedRun.title,
+                  state: activityLabel(view.selectedRun.status),
+                  detail:
+                    view.selectedRun.lastError ?? view.selectedRunDetail?.steps.at(-1)?.output,
+                  open: () =>
+                    openSection(
+                      view.selectedRun?.status === 'AWAITING_APPROVAL' ? 'approvals' : 'runs',
+                    ),
+                }
+              : undefined
+          }
+          onApprovals={() => openSection('approvals')}
+          onResume={() => openSection('chat')}
+          showApprovals={activeTab === 'approvals'}
+          onApprovalCount={setChatPending}
+          onTask={(text) => {
+            if (text && !view.runContract.trim()) view.setRunContract(text);
+            openSection('new');
+          }}
         />
       )}
-
-      {/* ── Tab bar ── */}
-      <div className="flex items-center gap-1 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-1.5">
-        {visibleTabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`relative flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold tracking-wide transition-all ${
-                isActive
-                  ? 'bg-zinc-800 text-white shadow-sm'
-                  : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300'
-              }`}
-              aria-selected={isActive}
-              role="tab"
-            >
-              <span className={isActive ? 'text-indigo-400' : 'text-current'}>{tab.icon}</span>
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && (
-                <span
-                  className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                    isActive ? 'bg-indigo-500/20 text-indigo-300' : 'bg-zinc-800 text-zinc-500'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-              {/* active underline accent */}
-              {isActive && (
-                <span className="absolute bottom-0.5 left-1/2 h-0.5 w-6 -translate-x-1/2 rounded-full bg-indigo-500" />
-              )}
+      {activeTab === 'chat' && !view.masterPersona && (
+        <output className={styles.notice}>
+          {view.loading ? 'Master wird geladen …' : 'Master ist noch nicht verfügbar.'}
+          <button type="button" onClick={() => openSection('settings')}>
+            Einstellungen
+          </button>
+        </output>
+      )}
+      {activeTab !== 'chat' && (
+        <div className={styles.toolHeader}>
+          <h3 ref={heading} tabIndex={-1}>
+            {activeTab === 'new'
+              ? 'Neue Aufgabe'
+              : sections.find(([key]) => key === activeTab)?.[1]}
+          </h3>
+          {activeTab === 'runs' && (
+            <button type="button" onClick={() => openSection('new')}>
+              + Aufgabe anlegen
             </button>
-          );
-        })}
-      </div>
-
-      {/* ── Tab: New Run ── */}
+          )}
+          {activeTab === 'new' && (
+            <button type="button" onClick={() => openSection('runs')}>
+              Zur Aufgabenliste
+            </button>
+          )}
+        </div>
+      )}
+      {activeTab === 'private' && view.masterPersona && (
+        <ViewErrorBoundary label="Privates Gespräch">
+          <Suspense fallback="Modellkatalog wird geladen …">
+            <PrivateConversation key={view.masterPersona.id} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+      {activeTab === 'memory' && view.masterPersona && (
+        <ViewErrorBoundary label="Gedächtnis">
+          <Suspense fallback="Gedächtnis wird geladen …">
+            <Memory key={view.masterPersona.id} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+      {activeTab === 'studio' && view.masterPersona && (
+        <ViewErrorBoundary label="Studio">
+          <Suspense fallback="Studio wird geladen …">
+            <Studio key={view.masterPersona.id} personaId={view.masterPersona.id} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
       {activeTab === 'new' && (
         <ViewErrorBoundary label="Create Run Form">
           <CreateRunForm
@@ -434,8 +258,9 @@ const MasterView: React.FC = () => {
             onTitleChange={view.setRunTitle}
             onContractChange={view.setRunContract}
             onCreateRun={() => {
-              void view.createRun();
-              setActiveTab('runs');
+              void view.createRun().then((created) => {
+                if (created) setActiveTab((tab) => (tab === 'new' ? 'runs' : tab));
+              });
             }}
             onRefresh={() => void view.refreshAll()}
           />
@@ -519,6 +344,7 @@ const MasterView: React.FC = () => {
       {activeTab === 'approvals' && (
         <ViewErrorBoundary label="Approval Queue">
           <ApprovalQueuePanel
+            taskOnly={system}
             approvals={view.approvalRequests}
             loading={view.loadingAction === 'deciding'}
             onDecide={(approvalRequestId, decision) =>
@@ -536,6 +362,21 @@ const MasterView: React.FC = () => {
 
       {activeTab === 'settings' && (
         <div className="space-y-5">
+          {view.masterPersona && (
+            <CompanionPreferences key={view.masterPersona.id} personaId={view.masterPersona.id} />
+          )}
+          {view.masterSettings && (
+            <ViewErrorBoundary label="Modellrollen">
+              <Suspense fallback="Modellrollen werden geladen …">
+                <ModelRoles
+                  key={JSON.stringify([
+                    view.masterPersona?.id,
+                    view.masterSettings.runtimeSettings.modelHubProfileId,
+                  ])}
+                />
+              </Suspense>
+            </ViewErrorBoundary>
+          )}
           {view.masterSettings && (
             <ViewErrorBoundary label="Tool Policy">
               <ToolPolicyPanel
@@ -557,6 +398,4 @@ const MasterView: React.FC = () => {
       )}
     </section>
   );
-};
-
-export default MasterView;
+}

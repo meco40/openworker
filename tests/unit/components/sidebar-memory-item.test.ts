@@ -5,7 +5,7 @@ import Sidebar from '@/components/Sidebar';
 import { View } from '@/shared/domain/types';
 
 describe('Sidebar memory navigation', () => {
-  it('uses single-user profile label in navigation', () => {
+  it('keeps Memory available without an operator profile', () => {
     const html = renderToStaticMarkup(
       createElement(Sidebar, {
         activeView: View.DASHBOARD,
@@ -18,7 +18,7 @@ describe('Sidebar memory navigation', () => {
     );
 
     expect(navLabels).toContain('Memory');
-    expect(navLabels).toContain('Operator Profile');
+    expect(navLabels).not.toContain('Operator Profile');
     expect(navLabels).not.toContain('SaaS Identity');
     expect(navLabels).not.toContain('Team Collaboration');
   });

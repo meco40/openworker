@@ -1,7 +1,7 @@
 //! Family ops_wire: Ops aggregation, health, doctor, control plane, the internal
 //! Graphiti and engineering-ingest endpoints, and the BetaClaw runtime routes.
 //!
-//! Ports `app/api/ops/{instances,nodes,sessions}/route.ts`,
+//! Ports `app/api/ops/nodes/route.ts`,
 //! `app/api/health/route.ts`, `app/api/health/scheduler/route.ts`,
 //! `app/api/health/world-model/route.ts`, `app/api/doctor/route.ts`,
 //! `app/api/control-plane/metrics/route.ts`,

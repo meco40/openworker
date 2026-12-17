@@ -53,9 +53,9 @@ export const LogsToolbar: React.FC<LogsToolbarProps> = ({
   onClear,
 }) => {
   return (
-    <div className="flex items-center space-x-2">
+    <div className="flex flex-wrap items-center gap-2">
       {/* Search */}
-      <div className="relative flex-1">
+      <div className="relative min-w-0 flex-1 basis-48">
         <svg
           className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500"
           fill="none"

@@ -159,8 +159,36 @@ export type MasterAvatarAudioEvent =
 
 export type MasterAvatarAudioListener = (event: MasterAvatarAudioEvent) => void;
 
+export interface SpeechMark {
+  sample: number;
+  length: number;
+  id: number;
+}
+
+export interface PcmPlayback {
+  localText?: string;
+  marks?: SpeechMark[];
+  pcm: Int16Array;
+  audio: AudioContext;
+  origin: number;
+}
+
 export interface MasterAvatarAudioStream {
+  // A streaming renderer must schedule the voice and the face on one audio clock.
+  drivePcm?: (
+    play: (
+      pcm: Int16Array,
+      audio: AudioContext,
+      signal: AbortSignal,
+      localText?: string,
+    ) => Promise<void>,
+  ) => () => void;
+  observePcm?: (listener: (playback: PcmPlayback | null) => void) => () => void;
   subscribe: (listener: MasterAvatarAudioListener) => () => void;
+  // The player owns the only audible output and sends samples ahead for lip sync.
+  subscribeAnalysis?: (listener: MasterAvatarAudioListener) => () => void;
+  currentViseme?: () => string;
+  speechLevel?: () => number;
 }
 
 // ─── Known action types for approval decisions ────────────────────────────────

@@ -391,6 +391,8 @@ mod tests {
         ) -> Result<KnowledgeExtractionResult, crate::knowledge::extractor::ExtractionModelError>
         {
             Ok(KnowledgeExtractionResult {
+                fact_evidence: Default::default(),
+                fact_subjects: Default::default(),
                 facts: vec!["Ich wohne in Berlin".to_string()],
                 teaser: "Wohnort".to_string(),
                 episode: "Der Nutzer erzaehlt vom Wohnort.".to_string(),

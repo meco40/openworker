@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
+const coreCoverage = 'src/{shared,lib,services}/**';
+const creatorCoverage = 'src/modules/creator/**/*.{ts,tsx}';
+const minimumCoverage = { lines: 70, functions: 70, branches: 70, statements: 70 };
+
 export default defineConfig({
   test: {
     environment: 'node',
@@ -58,9 +62,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json', 'html', 'lcov'],
       reportsDirectory: './coverage',
-      // The gate covers the code that remains after the TypeScript backend was removed
-      // (Rust serves the API). src/server is not in scope; its coverage left with it.
-      include: ['src/shared/**', 'src/lib/**', 'src/services/**'],
+      include: [coreCoverage, creatorCoverage],
       exclude: [
         '.next/**',
         'coverage/**',
@@ -77,23 +79,15 @@ export default defineConfig({
         'dist/**',
         'public/**',
         'src/modules/master/vendor/**',
-        // Coverage is a gate for the tested application core. Browser entrypoints,
-        // external adapters, and operational surfaces below are validated by their
-        // dedicated build/E2E or integration checks and are not part of this unit gate.
-        // Every components tree (src/components, src/skills/components); vitest 5
-        // matches 'components/**' only at the project root.
-        '**/components/**',
-        'src/modules/**',
+        'src/{shared,lib,services}/**/components/**',
         'src/skills/hooks/**',
         'src/lib/db/**',
         'src/lib/debug.ts',
         'src/shared/normalizeArgs.ts',
       ],
       thresholds: {
-        lines: 70,
-        functions: 70,
-        branches: 70,
-        statements: 70,
+        [coreCoverage]: minimumCoverage,
+        [creatorCoverage]: minimumCoverage,
       },
     },
   },

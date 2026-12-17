@@ -4,6 +4,8 @@
 #
 # `e2e-rust-build` compiles both binaries once with the pinned toolchain image. The Node
 # lanes wait for it and mount the same target volume, so they use those binaries.
+# Isolate E2E containers from the development database and optional memory services.
+name: betaclaw-e2e
 services:
   e2e-rust-build:
     image: rust:1.94-bookworm

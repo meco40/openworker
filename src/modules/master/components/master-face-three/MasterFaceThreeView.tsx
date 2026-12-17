@@ -29,7 +29,7 @@ export function MasterFaceThreeView({
         background: 'transparent',
         position: 'relative',
       }}
-      aria-label="AI avatar 3D visualisation"
+      aria-label="3D-Avatar von Master"
     >
       {!isLoaded && !loadError && (
         <div
@@ -44,7 +44,7 @@ export function MasterFaceThreeView({
             fontFamily: 'system-ui, sans-serif',
           }}
         >
-          Lade Hologramm...
+          Avatar wird geladen …
         </div>
       )}
       {loadError && (
@@ -65,7 +65,7 @@ export function MasterFaceThreeView({
             textAlign: 'center',
           }}
         >
-          <strong style={{ fontSize: '13px' }}>3D Hologramm konnte nicht geladen werden</strong>
+          <strong style={{ fontSize: '13px' }}>3D-Avatar konnte nicht geladen werden</strong>
           <span style={{ opacity: 0.8 }}>{loadError}</span>
           <button
             type="button"
@@ -81,7 +81,7 @@ export function MasterFaceThreeView({
               fontWeight: 600,
             }}
           >
-            Retry
+            Erneut versuchen
           </button>
         </div>
       )}

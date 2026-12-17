@@ -1,0 +1,135 @@
+.overlay {
+  pointer-events: none;
+}
+
+.tools {
+  flex: none;
+  min-width: 0;
+  padding-inline: 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #14171f;
+  color: #dce4ec;
+  font-size: 12px;
+}
+
+.tools summary {
+  cursor: pointer;
+  min-height: 32px;
+  padding-block: 7px;
+  color: var(--mint);
+}
+
+.tools > div,
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+}
+
+.tools > div {
+  padding: 5px 0 9px;
+}
+
+.tools label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+}
+
+.tools select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid #48525d;
+  background: #1d2730;
+}
+
+.tools label > output {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tools label input[type='range'] {
+  width: clamp(68px, 22cqw, 108px);
+}
+
+.tools small {
+  flex: 1 1 100%;
+  line-height: 1.45;
+}
+
+.layers {
+  padding: 0;
+  border: none;
+}
+
+.layers:disabled {
+  opacity: 0.55;
+}
+
+.status {
+  flex: none;
+  padding: 2px 6px 6px;
+  color: var(--dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-bottom: 5px;
+}
+
+.statusRow button {
+  padding-inline: 8px;
+  border: 1px solid #48525d;
+  color: var(--mint);
+  font-size: 12px;
+}
+
+.status[data-face='inside'] {
+  color: #97e8bf;
+}
+
+.status:is(
+  [data-status='missing'],
+  [data-status='holding'],
+  [data-status='ambiguous'],
+  [data-status='interrupted'],
+  [data-face='partial']
+) {
+  color: #ffda96;
+}
+
+.status:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.status:is([data-status='unsupported'], [data-status='error']) {
+  color: #ffbaaa;
+}
+
+@media (pointer: coarse) {
+  .tools summary,
+  .tools label,
+  .tools input[type='range'],
+  .tools label select,
+  .statusRow button[type='button'] {
+    min-height: 44px;
+  }
+
+  .tools summary {
+    padding-block: 12px;
+  }
+}

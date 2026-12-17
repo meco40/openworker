@@ -1,5 +1,6 @@
 import React from 'react';
 import type { MasterStep } from '@/modules/master/types';
+import { activityLabel } from './RunStatusBadge';
 
 // ─── Step status config ───────────────────────────────────────────────────────
 
@@ -24,7 +25,7 @@ function StepStatusBadge({ status }: { status: MasterStep['status'] }) {
         className={`h-1.5 w-1.5 rounded-full ${cfg.dot} ${status === 'running' ? 'animate-pulse' : ''}`}
         aria-hidden="true"
       />
-      {status}
+      {activityLabel(status)}
     </span>
   );
 }
@@ -54,7 +55,7 @@ export const RunDetailPanel: React.FC<RunDetailPanelProps> = ({ steps, loading =
             </svg>
           </div>
           <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-            Run Steps
+            Arbeitsschritte
           </h3>
           <span className="ml-1 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-zinc-500">
             {steps.length}
@@ -64,7 +65,7 @@ export const RunDetailPanel: React.FC<RunDetailPanelProps> = ({ steps, loading =
 
       <div className="p-4">
         {loading ? (
-          <div className="flex items-center gap-3 py-4 text-xs text-zinc-500">
+          <output className="flex items-center gap-3 py-4 text-xs text-zinc-500">
             <svg
               className="h-4 w-4 animate-spin text-indigo-400"
               fill="none"
@@ -85,15 +86,19 @@ export const RunDetailPanel: React.FC<RunDetailPanelProps> = ({ steps, loading =
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
               />
             </svg>
-            Loading steps…
-          </div>
+            Arbeitsschritte werden geladen…
+          </output>
         ) : steps.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/40 px-4 py-6 text-center text-xs text-zinc-600">
-            No steps recorded yet.
+            Noch keine Arbeitsschritte erfasst.
           </div>
         ) : (
           /* Timeline layout */
-          <div className="relative max-h-72 overflow-y-auto">
+          <div
+            aria-label="Verlauf der Arbeitsschritte"
+
+            className="relative max-h-72 overflow-y-auto"
+          >
             {/* Vertical line */}
             <div className="absolute top-0 bottom-0 left-5 w-px bg-zinc-800" aria-hidden="true" />
 
@@ -108,24 +113,26 @@ export const RunDetailPanel: React.FC<RunDetailPanelProps> = ({ steps, loading =
                       aria-hidden="true"
                     />
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[9px] font-bold text-zinc-600">
                             #{step.seq}
                           </span>
-                          <span className="text-xs font-semibold text-zinc-200 capitalize">
-                            {step.phase}
+                          <span className="text-xs font-semibold text-zinc-200">
+                            {activityLabel(step.phase)}
                           </span>
                         </div>
                         <StepStatusBadge status={step.status} />
                       </div>
                       {step.output && (
                         <p className="mt-2 line-clamp-2 rounded-lg bg-zinc-900/60 px-2.5 py-1.5 font-mono text-[10px] leading-relaxed text-zinc-400">
+                          <span className="sr-only">Ergebnis: </span>
                           {step.output}
                         </p>
                       )}
                       {step.status === 'error' && step.input && (
                         <p className="mt-2 line-clamp-2 rounded-lg border border-rose-500/20 bg-rose-500/5 px-2.5 py-1.5 font-mono text-[10px] leading-relaxed text-rose-400">
+                          <span className="sr-only">Eingabe beim Fehler: </span>
                           {step.input}
                         </p>
                       )}

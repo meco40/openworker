@@ -29,6 +29,7 @@ export interface EventFrame {
 /** Token-by-token AI streaming frame */
 export interface StreamFrame {
   type: 'stream';
+  seq?: number;
   id: string | number;
   delta: string;
   done: boolean;

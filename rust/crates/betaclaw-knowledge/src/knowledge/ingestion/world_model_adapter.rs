@@ -54,6 +54,8 @@ fn pg_scope(scope: &WorldModelScope) -> PgWorldModelScope {
 fn world_model_extraction(result: &KnowledgeExtractionResult) -> KnowledgeExtraction {
     KnowledgeExtraction {
         facts: result.facts.clone(),
+        fact_subjects: result.fact_subjects.clone(),
+        fact_evidence: result.fact_evidence.clone(),
         events: result
             .events
             .iter()
@@ -114,6 +116,41 @@ impl WorldModelPort for PgWorldModelPort {
 
     fn is_mem0_factual_write_blocked(&self) -> bool {
         is_mem0_factual_write_blocked(&get_world_model_config())
+    }
+
+    async fn recent_facts(
+        &self,
+        scope: &WorldModelScope,
+        conversation_id: &str,
+    ) -> Result<Vec<(String, String)>, WorldModelPortError> {
+        if !get_world_model_config().mode.is_canonical() {
+            return Ok(Vec::new());
+        }
+        use crate::world_model::db::{PgStatement, PgValue};
+        use crate::world_model::repositories::{ambient_query, row_text};
+        let rows = ambient_query::<PgError>(self.executor.as_ref(), Some(&pg_scope(scope)),
+            PgStatement::with_params(
+                "SELECT e.canonical_name, a.object_value
+                 FROM world_model_assertions a
+                 JOIN world_model_observations o ON o.id=a.source_observation_id
+                   AND (o.user_id,o.persona_id,o.workspace_id)=(a.user_id,a.persona_id,a.workspace_id)
+                 JOIN world_model_entities e ON e.id=a.subject_id
+                   AND (e.user_id,e.persona_id,e.workspace_id)=(a.user_id,a.persona_id,a.workspace_id)
+                 JOIN world_model_hindsight_current h ON h.document_id='assertion-'||a.id
+                   AND (h.user_id,h.persona_id,h.workspace_id)=(a.user_id,a.persona_id,a.workspace_id)
+                 WHERE a.user_id=$1 AND a.persona_id=$2 AND a.workspace_id=$3
+                   AND o.payload->>'conversationId'=$4 AND a.status='active'
+                   AND h.kind='semantic' AND h.revision<>'' AND a.predicate='fact'
+                   AND length(a.object_value) BETWEEN 1 AND 1000
+                 ORDER BY a.created_at DESC,a.id LIMIT 80",
+                vec![PgValue::text(&scope.user_id), PgValue::text(&scope.persona_id),
+                PgValue::text(&scope.workspace_id), PgValue::text(conversation_id)]
+            )).await.map_err(|e| WorldModelPortError(e.to_string()))?;
+        Ok(rows
+            .rows
+            .iter()
+            .map(|r| (row_text(r, "canonical_name"), row_text(r, "object_value")))
+            .collect())
     }
 
     fn normalize_extraction(
@@ -314,6 +351,8 @@ mod tests {
 
     fn extraction() -> KnowledgeExtractionResult {
         KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
+            fact_subjects: Default::default(),
             facts: vec!["Der Vertrag gilt ab Montag.".into()],
             teaser: "Vertragsstart vereinbart.".into(),
             episode: "Der Vertragsstart wurde festgelegt.".into(),

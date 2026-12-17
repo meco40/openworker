@@ -70,9 +70,8 @@ pub async fn dispatch_chat(
 
 /// `dispatchWithFallback` from `chat.ts:41-164`.
 ///
-/// Tries each active model in priority order until one succeeds. When
-/// `options.modelOverride` is set, that model goes first; every other active
-/// model follows in pipeline order.
+/// A model name is a soft preference. `fixed:<entryId>` restricts dispatch
+/// to one active entry in the requested profile, including its provider and account.
 pub async fn dispatch_with_fallback(
     repository: &dyn ModelHubRepository,
     profile_id: &str,
@@ -82,6 +81,35 @@ pub async fn dispatch_with_fallback(
     dependencies: &ServiceDependencies<'_>,
 ) -> Result<GatewayResponse, ServiceError> {
     let pipeline = repository.list_pipeline_models(profile_id)?;
+    if let Some(id) = options
+        .and_then(|options| options.model_override.as_deref())
+        .and_then(|choice| choice.trim().strip_prefix("fixed:"))
+    {
+        let mut matches = pipeline.iter().filter(|entry| {
+            entry.profile_id == profile_id
+                && entry.status == PipelineStatus::Active
+                && entry.id == id
+        });
+        let selected = match (matches.next(), matches.next()) {
+            (Some(entry), None) if !id.trim().is_empty() => entry,
+            _ => {
+                return Ok(GatewayResponse::failure(
+                    "",
+                    "",
+                    "Der feste Modelleintrag ist in diesem Profil nicht aktiv oder nicht eindeutig. Bitte die Modellwahl ändern.",
+                ));
+            }
+        };
+        return dispatch_fixed(
+            repository,
+            selected,
+            encryption_key,
+            request,
+            options,
+            dependencies,
+        )
+        .await;
+    }
     let active_models: Vec<&PipelineModelEntry> = pipeline
         .iter()
         .filter(|entry| entry.status == PipelineStatus::Active)
@@ -96,6 +124,7 @@ pub async fn dispatch_with_fallback(
     }
 
     let mut errors: Vec<String> = Vec::new();
+    let mut fallback_reason = None;
     let mut attempted_models: HashSet<String> = HashSet::new();
 
     // ─── Preferred model first ───────────────────────────────────────────────
@@ -105,12 +134,14 @@ pub async fn dispatch_with_fallback(
             .find(|entry| entry.model_name == model_override)
         {
             None => {
+                fallback_reason = Some("model_unavailable");
                 errors.push(format!(
                     "Override model \"{model_override}\" not found in active pipeline."
                 ));
             }
             Some(preferred) => match repository.get_account_record_by_id(&preferred.account_id)? {
                 None => {
+                    fallback_reason = Some("account_unavailable");
                     errors.push(format!(
                         "{}@{}: Account not found",
                         preferred.model_name, preferred.provider_id
@@ -154,9 +185,11 @@ pub async fn dispatch_with_fallback(
                         preferred.provider_id,
                         javascript_template_error(&result.error)
                     ));
+                    fallback_reason = Some("provider_failure");
                     attempted_models.insert(preferred.model_name.clone());
 
                     if indicates_rate_limit(result.error.as_deref()) {
+                        fallback_reason = Some("rate_limit");
                         repository.update_pipeline_model_status(
                             &preferred.id,
                             PipelineStatus::RateLimited,
@@ -180,6 +213,7 @@ pub async fn dispatch_with_fallback(
         }
 
         let Some(account) = repository.get_account_record_by_id(&entry.account_id)? else {
+            fallback_reason.get_or_insert("account_unavailable");
             continue;
         };
         let usable_account = maybe_refresh_open_ai_codex_account(
@@ -205,8 +239,16 @@ pub async fn dispatch_with_fallback(
         .await?;
 
         if result.ok {
-            return Ok(result);
+            return Ok(GatewayResponse {
+                fallback_reason,
+                ..result
+            });
         }
+        fallback_reason.get_or_insert(if indicates_rate_limit(result.error.as_deref()) {
+            "rate_limit"
+        } else {
+            "provider_failure"
+        });
 
         errors.push(format!(
             "{}@{}: {}",
@@ -226,6 +268,58 @@ pub async fn dispatch_with_fallback(
         "",
         format!("All models failed: {}", errors.join(" | ")),
     ))
+}
+
+async fn dispatch_fixed(
+    repository: &dyn ModelHubRepository,
+    entry: &PipelineModelEntry,
+    encryption_key: &str,
+    request: &GatewayRequest,
+    options: Option<&DispatchWithFallbackOptions>,
+    dependencies: &ServiceDependencies<'_>,
+) -> Result<GatewayResponse, ServiceError> {
+    if options.is_some_and(DispatchWithFallbackOptions::is_aborted) {
+        return Ok(GatewayResponse::failure("", "", "Aborted"));
+    }
+    let Some(account) = repository
+        .get_account_record_by_id(&entry.account_id)?
+        .filter(|account| {
+            account.id == entry.account_id && account.provider_id == entry.provider_id
+        })
+    else {
+        return Ok(GatewayResponse::failure(
+            entry.model_name.clone(),
+            entry.provider_id.clone(),
+            "Das fest gewählte Modellkonto fehlt oder gehört zu einem anderen Anbieter.",
+        ));
+    };
+    let usable_account = maybe_refresh_open_ai_codex_account(
+        repository,
+        &account,
+        encryption_key,
+        dependencies.codex,
+    )
+    .await?;
+    if options.is_some_and(DispatchWithFallbackOptions::is_aborted) {
+        return Ok(GatewayResponse::failure("", "", "Aborted"));
+    }
+    let merged = with_pipeline_model(
+        request,
+        entry,
+        map_pipeline_reasoning_effort(entry.reasoning_effort.as_ref(), &entry.provider_id),
+    );
+    let result = dispatch_pipeline_attempt(
+        &usable_account,
+        encryption_key,
+        &merged,
+        options,
+        dependencies,
+    )
+    .await?;
+    if !result.ok && indicates_rate_limit(result.error.as_deref()) {
+        repository.update_pipeline_model_status(&entry.id, PipelineStatus::RateLimited)?;
+    }
+    Ok(result)
 }
 
 async fn dispatch_pipeline_attempt(
@@ -344,6 +438,298 @@ mod tests {
         GatewayRequest::new("gpt-4.1", vec![GatewayMessage::user("hello")])
     }
 
+    #[tokio::test]
+    async fn private_fixed_dispatch_uses_real_adapter_once_without_audit_or_tools() {
+        use crate::model_hub::service::gateway::NoopObserver;
+
+        const INPUT: &str = "PRIVATE_INPUT_CANARY_7C41B982";
+        const OUTPUT: &str = "PRIVATE_OUTPUT_CANARY_842DBF13";
+
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("alternative", "gpt-4.1-mini", 1, PipelineStatus::Active),
+                entry("selected", "gpt-4.1", 2, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai")]);
+
+        let transport = StubTransport::json(
+            StatusCode::OK,
+            &serde_json::json!({
+                "choices": [{"message": {"content": OUTPUT}}],
+                "usage": {
+                    "prompt_tokens": 12,
+                    "completion_tokens": 8,
+                    "total_tokens": 20
+                }
+            }),
+        );
+        let observer = NoopObserver;
+        let deps =
+            ServiceDependencies::for_test(&transport, no_attachments()).with_observer(&observer);
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:selected");
+        let mut private = GatewayRequest::new("", vec![GatewayMessage::user(INPUT)]);
+        private.tools = None;
+        private.audit_context = None;
+        private.system_instruction = None;
+        private.stream = Some(false);
+        private.max_tokens = Some(1_024);
+
+        let result =
+            dispatch_with_fallback(&repository, "p1", KEY, &private, Some(&options), &deps)
+                .await
+                .unwrap();
+
+        assert!(result.ok);
+        assert_eq!(result.text, OUTPUT);
+        assert_eq!(result.model, "gpt-4.1");
+        assert_eq!(result.provider, "openai");
+        assert_eq!(transport.request_count(), 1);
+        assert_eq!(
+            transport.recorded()[0].url,
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert!(repository.status_updates().is_empty());
+        assert!(private.audit_context.is_none());
+        assert!(private.tools.is_none());
+    }
+
+    #[tokio::test]
+    async fn private_fixed_provider_failure_never_retries_or_changes_account() {
+        use crate::model_hub::service::gateway::NoopObserver;
+
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("alternative", "gpt-4.1-mini", 1, PipelineStatus::Active),
+                entry("selected", "gpt-4.1", 2, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai")]);
+        let transport = StubTransport::json(
+            StatusCode::OK,
+            &serde_json::json!({
+                "choices": [{"message": {"content": "UNEXPECTED_RETRY"}}]
+            }),
+        )
+        .with_first_error(HttpError::Timeout);
+        let observer = NoopObserver;
+        let deps =
+            ServiceDependencies::for_test(&transport, no_attachments()).with_observer(&observer);
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:selected");
+        let private = GatewayRequest::new(
+            "",
+            vec![GatewayMessage::user("PRIVATE_TIMEOUT_CANARY_710E")],
+        );
+
+        let result =
+            dispatch_with_fallback(&repository, "p1", KEY, &private, Some(&options), &deps)
+                .await
+                .unwrap();
+
+        assert!(!result.ok);
+        assert_eq!(transport.request_count(), 1);
+        assert!(repository.status_updates().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fixed_dispatch_uses_the_selected_account_despite_duplicate_model_names() {
+        let mut first = entry("first", "gpt-4.1-mini", 1, PipelineStatus::Active);
+        first.account_id = "acc-openrouter".into();
+        first.provider_id = "openrouter".into();
+        let mut selected = entry("selected", "gpt-4.1-mini", 2, PipelineStatus::Active);
+        selected.account_id = "second-openai-account".into();
+        let mut selected_account = account("openai");
+        selected_account.id = selected.account_id.clone();
+        let repository = StubRepository::default()
+            .with_pipeline(vec![first, selected])
+            .with_accounts(vec![account("openrouter"), selected_account]);
+        let transport = StubTransport::json(
+            StatusCode::OK,
+            &serde_json::json!({ "choices": [{ "message": { "content": "selected" } }] }),
+        );
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:selected");
+        let response =
+            dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                .await
+                .unwrap();
+        assert!(response.ok, "{response:?}");
+        assert_eq!(response.model, "gpt-4.1-mini");
+        assert_eq!(response.provider, "openai");
+        assert_eq!(response.text, "selected");
+        assert_eq!(transport.request_count(), 1);
+        assert_eq!(
+            transport.recorded()[0].url,
+            "https://api.openai.com/v1/chat/completions"
+        );
+    }
+
+    #[tokio::test]
+    async fn fixed_dispatch_marks_only_the_selected_duplicate_and_never_falls_back() {
+        let mut selected = entry("second", "gpt-4.1", 2, PipelineStatus::Active);
+        selected.account_id = "other-openai".into();
+        let mut second_account = account("openai");
+        second_account.id = selected.account_id.clone();
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("first", "gpt-4.1", 1, PipelineStatus::Active),
+                selected,
+                entry("fallback", "gpt-4.1-mini", 3, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai"), second_account]);
+        let transport = StubTransport::replay(vec![
+            Err(StatusCode::TOO_MANY_REQUESTS),
+            Err(StatusCode::FORBIDDEN),
+        ]);
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:second");
+        let response =
+            dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                .await
+                .unwrap();
+        assert!(!response.ok);
+        assert_eq!(transport.request_count(), 1);
+        assert_eq!(
+            repository.status_updates(),
+            vec![("second".to_string(), PipelineStatus::RateLimited)]
+        );
+    }
+
+    #[tokio::test]
+    async fn fixed_timeout_does_not_dispatch_a_working_fallback() {
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("fallback", "gpt-4.1", 1, PipelineStatus::Active),
+                entry("selected", "gpt-4.1-mini", 2, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai")]);
+        let transport = StubTransport::json(
+            StatusCode::OK,
+            &serde_json::json!({ "choices": [{ "message": { "content": "fallback" } }] }),
+        )
+        .with_first_error(HttpError::Timeout);
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:selected");
+        let response =
+            dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                .await
+                .unwrap();
+        assert!(!response.ok);
+        assert_eq!(response.model, "gpt-4.1-mini");
+        assert_eq!(response.provider, "openai");
+        assert!(response.error.is_some());
+        assert_eq!(transport.request_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn unavailable_fixed_entries_never_dispatch_even_with_an_active_alternative() {
+        let mut foreign = entry("foreign", "gpt-4.1", 2, PipelineStatus::Active);
+        foreign.profile_id = "other-profile".into();
+        let repository = StubRepository::default()
+            .with_pipeline(vec![
+                entry("fallback", "gpt-4.1", 1, PipelineStatus::Active),
+                foreign,
+                entry("offline", "gpt-4.1", 3, PipelineStatus::Offline),
+                entry("limited", "gpt-4.1", 4, PipelineStatus::RateLimited),
+                entry("duplicate", "gpt-4.1", 5, PipelineStatus::Active),
+                entry("duplicate", "gpt-4.1-mini", 6, PipelineStatus::Active),
+            ])
+            .with_accounts(vec![account("openai")]);
+        let transport = StubTransport::json(
+            StatusCode::OK,
+            &serde_json::json!({ "choices": [{ "message": { "content": "fallback" } }] }),
+        );
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        for choice in [
+            "fixed:",
+            "fixed:removed",
+            "fixed:offline",
+            "fixed:limited",
+            "fixed:foreign",
+            "fixed:duplicate",
+            "fixed:gpt-4.1",
+        ] {
+            let options = DispatchWithFallbackOptions::with_model_override(choice);
+            let response =
+                dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                    .await
+                    .unwrap();
+            assert!(!response.ok, "{choice}");
+            assert!(
+                response
+                    .error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("feste Modelleintrag")),
+                "{choice}: {response:?}"
+            );
+            assert_eq!(transport.request_count(), 0, "{choice}");
+        }
+        assert!(repository.status_updates().is_empty());
+    }
+
+    #[tokio::test]
+    async fn removed_fixed_entry_reports_a_specific_error_for_an_empty_pipeline() {
+        let repository = StubRepository::default().with_pipeline(Vec::new());
+        let transport = StubTransport::default();
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        let options = DispatchWithFallbackOptions::with_model_override("fixed:removed");
+        let response =
+            dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                .await
+                .unwrap();
+        assert!(!response.ok);
+        assert!(response.error.unwrap().contains("feste Modelleintrag"));
+        assert_eq!(transport.request_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn fixed_dispatch_rejects_missing_or_mismatched_accounts() {
+        for account_id in ["missing", "acc-openrouter"] {
+            let mut selected = entry("selected", "gpt-4.1", 1, PipelineStatus::Active);
+            selected.account_id = account_id.into();
+            let repository = StubRepository::default()
+                .with_pipeline(vec![
+                    selected,
+                    entry("fallback", "gpt-4.1-mini", 2, PipelineStatus::Active),
+                ])
+                .with_accounts(vec![account("openai"), account("openrouter")]);
+            let transport = StubTransport::default();
+            let deps = ServiceDependencies::for_test(&transport, no_attachments());
+            let options = DispatchWithFallbackOptions::with_model_override("fixed:selected");
+            let response =
+                dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                    .await
+                    .unwrap();
+            assert!(!response.ok, "{account_id}");
+            assert!(response.error.unwrap().contains("Modellkonto"));
+            assert_eq!(transport.request_count(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn aborted_fixed_dispatch_never_contacts_the_provider() {
+        let repository = StubRepository::default()
+            .with_pipeline(vec![entry(
+                "selected",
+                "gpt-4.1",
+                1,
+                PipelineStatus::Active,
+            )])
+            .with_accounts(vec![account("openai")]);
+        let transport = StubTransport::default();
+        let deps = ServiceDependencies::for_test(&transport, no_attachments());
+        let signal = crate::model_hub::http::AbortSignal::new();
+        signal.abort();
+        let options = DispatchWithFallbackOptions {
+            abort: Some(signal),
+            ..DispatchWithFallbackOptions::with_model_override("fixed:selected")
+        };
+        let response =
+            dispatch_with_fallback(&repository, "p1", KEY, &request(), Some(&options), &deps)
+                .await
+                .unwrap();
+        assert_eq!(response, GatewayResponse::failure("", "", "Aborted"));
+        assert_eq!(transport.request_count(), 0);
+    }
+
     /// An empty pipeline and an all-offline pipeline produce the same message,
     /// which is what `service-dispatch.test.ts:30` and `:46` assert.
     #[tokio::test]
@@ -456,6 +842,7 @@ mod tests {
 
         assert!(response.ok, "{response:?}");
         assert_eq!(response.model, "gpt-4.1");
+        assert_eq!(response.fallback_reason, Some("model_unavailable"));
         assert_eq!(
             transport.request_count(),
             1,

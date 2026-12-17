@@ -35,7 +35,7 @@ export function PersonasSidebar({
   onCreatePersona,
 }: PersonasSidebarProps) {
   return (
-    <div className="flex w-72 shrink-0 flex-col border-r border-zinc-800">
+    <div className="flex max-h-56 w-full shrink-0 flex-col border-b border-zinc-800 lg:max-h-none lg:w-64 lg:border-r lg:border-b-0 xl:w-72">
       <div className="border-b border-zinc-800 p-4">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-black tracking-widest text-white uppercase">Personas</h2>

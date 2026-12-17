@@ -95,10 +95,6 @@ impl ClientRegistry {
             .unwrap_or(0)
     }
 
-    pub fn user_count(&self) -> usize {
-        self.user_index.lock().map(|index| index.len()).unwrap_or(0)
-    }
-
     pub fn get_user_connection_count(&self, user_id: &str) -> usize {
         self.user_index
             .lock()
@@ -151,7 +147,7 @@ mod tests {
         registry.register(client("c3", "u2"));
 
         assert_eq!(registry.connection_count(), 3);
-        assert_eq!(registry.user_count(), 2);
+        assert_eq!(registry.distinct_users().len(), 2);
         assert_eq!(registry.get_user_connection_count("u1"), 2);
         assert_eq!(registry.get_by_user_id("u1").len(), 2);
     }
@@ -167,7 +163,7 @@ mod tests {
         assert_eq!(registry.get_user_connection_count("u1"), 1);
 
         assert!(registry.unregister("c2").is_some());
-        assert_eq!(registry.user_count(), 0);
+        assert!(registry.distinct_users().is_empty());
         assert_eq!(registry.get_user_connection_count("u1"), 0);
         assert!(registry.unregister("missing").is_none());
     }

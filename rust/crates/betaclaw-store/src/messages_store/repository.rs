@@ -208,13 +208,63 @@ impl MessagesStore {
             .list_conversations_by_persona(persona_id, user_id, limit)
     }
 
-    /// `updateConversationTitle` — `sqliteMessageRepository.ts:125-127`.
+    pub fn list_master_chats(
+        &self,
+        persona_id: &str,
+        user_id: &str,
+        limit: i64,
+    ) -> Result<Vec<Conversation>, MessageRepositoryError> {
+        self.conversations()
+            .list_master_chats(persona_id, user_id, limit)
+    }
+
+    pub fn list_scoped_master_chats(
+        &self,
+        persona_id: &str,
+        user_id: &str,
+        workspace_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<Conversation>, MessageRepositoryError> {
+        self.conversations()
+            .list_scoped_master_chats(persona_id, user_id, workspace_id, limit)
+    }
+
+    pub fn create_master_project_chat(
+        &self,
+        user_id: &str,
+        persona_id: &str,
+        workspace_id: &str,
+        title: &str,
+    ) -> Result<Option<Conversation>, MessageRepositoryError> {
+        self.conversations()
+            .create_master_project_chat(user_id, persona_id, workspace_id, title)
+    }
+
+    pub fn update_master_model(
+        &self,
+        id: &str,
+        user_id: &str,
+        persona_id: &str,
+        workspace_id: Option<&str>,
+        model_override: Option<&str>,
+    ) -> Result<bool, MessageRepositoryError> {
+        self.conversations().update_master_model(
+            id,
+            user_id,
+            persona_id,
+            workspace_id,
+            model_override,
+        )
+    }
+
     pub fn update_conversation_title(
         &self,
         id: &str,
         title: &str,
-    ) -> Result<(), MessageRepositoryError> {
-        self.conversations().update_conversation_title(id, title)
+        user_id: &str,
+    ) -> Result<bool, MessageRepositoryError> {
+        self.conversations()
+            .update_conversation_title(id, title, user_id)
     }
 
     /// `getDefaultWebChatConversation` — `sqliteMessageRepository.ts:129-131`.
@@ -668,6 +718,7 @@ mod tests {
                 "conversations",
                 "messages",
                 "messages_fts",
+                "messages_store_migrations",
                 "persona_projects",
             ]
         );
@@ -830,6 +881,141 @@ mod tests {
     // ─── Conversations ─────────────────────────────────────────────────────
 
     #[test]
+    fn master_project_chats_are_bound_to_the_exact_owner_persona_and_workspace() {
+        let dir = TempDir::new("master-project");
+        let store = open(&dir);
+        let project = store
+            .create_project(&CreateProjectInput {
+                user_id: "u1",
+                persona_id: "p1",
+                name: "Projekt",
+                workspace_path: "/projects/one",
+                workspace_relative_path: None,
+            })
+            .unwrap();
+        let workspace = project.id.as_str();
+        let personal = store
+            .create_conversation(&CreateConversationInput {
+                channel_type: "WebChat",
+                external_chat_id: Some("master-123e4567-e89b-42d3-a456-426614174000"),
+                title: Some("Persönlich"),
+                user_id: Some("u1"),
+                persona_id: Some("p1"),
+            })
+            .unwrap();
+
+        for (user, persona, id) in [
+            ("u2", "p1", workspace),
+            ("u1", "p2", workspace),
+            ("u1", "p1", "missing"),
+            ("u1", "p1", project.slug.as_str()),
+            ("u1", "p1", ""),
+        ] {
+            assert!(store
+                .create_master_project_chat(user, persona, id, "Abgelehnt")
+                .unwrap()
+                .is_none());
+        }
+        assert_eq!(store.list_conversations(100, None).unwrap().len(), 1);
+
+        let chat = store
+            .create_master_project_chat("u1", "p1", workspace, "Projektchat")
+            .unwrap()
+            .unwrap();
+        assert_eq!(chat.workspace_id.as_deref(), Some(workspace));
+        assert_eq!(
+            store
+                .get_conversation_project_state(&chat.id, "u1")
+                .unwrap()
+                .active_project_id
+                .as_deref(),
+            Some(workspace)
+        );
+        assert!(store
+            .set_active_project_for_conversation(&chat.id, "u1", None)
+            .is_err());
+        assert_eq!(
+            store.list_master_chats("p1", "u1", 100).unwrap(),
+            vec![personal.clone()]
+        );
+        assert_eq!(
+            store
+                .list_scoped_master_chats("p1", "u1", Some(workspace), 100)
+                .unwrap(),
+            vec![chat.clone()]
+        );
+
+        for (user, persona, selected) in [
+            ("u2", "p1", Some(workspace)),
+            ("u1", "p2", Some(workspace)),
+            ("u1", "p1", Some("missing")),
+            ("u1", "p1", None),
+        ] {
+            assert!(!store
+                .update_master_model(&chat.id, user, persona, selected, Some("forbidden"))
+                .unwrap());
+            assert!(store
+                .list_scoped_master_chats(persona, user, selected, 100)
+                .unwrap()
+                .iter()
+                .all(|row| row.id != chat.id));
+        }
+
+        assert!(!store
+            .update_master_model(&personal.id, "u1", "p1", Some(workspace), Some("wrong"))
+            .unwrap());
+        assert!(store
+            .update_master_model(&chat.id, "u1", "p1", Some(workspace), Some("allowed"))
+            .unwrap());
+        assert!(store.update_persona_id(&chat.id, Some("p2"), "u1").is_err());
+
+        store.close();
+        let reopened = open(&dir);
+        let persisted = reopened
+            .get_conversation(&chat.id, Some("u1"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(persisted.workspace_id.as_deref(), Some(workspace));
+        assert_eq!(persisted.model_override.as_deref(), Some("allowed"));
+        assert_eq!(persisted.persona_id.as_deref(), Some("p1"));
+    }
+
+    #[test]
+    fn deleted_master_projects_never_become_personal_chats() {
+        let dir = TempDir::new("master-project-deleted");
+        let store = open(&dir);
+        let project = store
+            .create_project(&CreateProjectInput {
+                user_id: "u1",
+                persona_id: "p1",
+                name: "Projekt",
+                workspace_path: "/projects/one",
+                workspace_relative_path: None,
+            })
+            .unwrap();
+        let chat = store
+            .create_master_project_chat("u1", "p1", &project.id, "Projektchat")
+            .unwrap()
+            .unwrap();
+        store
+            .delete_project_by_id_or_slug("p1", "u1", &project.id)
+            .unwrap()
+            .unwrap();
+
+        assert!(store.list_master_chats("p1", "u1", 100).unwrap().is_empty());
+        assert!(store
+            .list_scoped_master_chats("p1", "u1", Some(&project.id), 100)
+            .unwrap()
+            .is_empty());
+        assert!(!store
+            .update_master_model(&chat.id, "u1", "p1", Some(&project.id), None)
+            .unwrap());
+        assert!(!store
+            .update_master_model(&chat.id, "u1", "p1", None, None)
+            .unwrap());
+    }
+
+    #[test]
     fn creates_reads_and_updates_a_conversation() {
         let dir = TempDir::new("conversations");
         let store = open(&dir);
@@ -864,7 +1050,7 @@ mod tests {
         );
 
         store
-            .update_conversation_title(&created.id, "Renamed")
+            .update_conversation_title(&created.id, "Renamed", "u-1")
             .expect("rename");
         store
             .update_model_override(&created.id, Some("gemini-3-pro-preview"), "u-1")

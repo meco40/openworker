@@ -56,7 +56,7 @@ export const RunControls: React.FC<RunControlsProps> = ({
             </svg>
           </div>
           <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-            Run Controls
+            Auftrag steuern
           </h3>
         </div>
       </div>
@@ -78,8 +78,10 @@ export const RunControls: React.FC<RunControlsProps> = ({
                 d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"
               />
             </svg>
-            <p className="text-sm font-medium text-zinc-600">Select a run</p>
-            <p className="mt-1 text-xs text-zinc-700">to see controls.</p>
+            <p className="text-sm font-medium text-zinc-600">Wähle einen Auftrag aus.</p>
+            <p className="mt-1 text-xs text-zinc-700">
+              Hier kannst du ihn starten, abbrechen oder exportieren.
+            </p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -94,15 +96,15 @@ export const RunControls: React.FC<RunControlsProps> = ({
                 </div>
                 <div className="flex items-center justify-between gap-2 px-4 py-2.5">
                   <span className="font-mono text-[10px] font-semibold tracking-wide text-zinc-500 uppercase">
-                    Progress
+                    Fortschritt
                   </span>
                   <div className="flex items-center gap-2">
-                    <div className="h-1 w-16 overflow-hidden rounded-full bg-zinc-800">
-                      <div
-                        className="h-full rounded-full bg-indigo-500 transition-all duration-500"
-                        style={{ width: `${selectedRun.progress}%` }}
-                      />
-                    </div>
+                    <progress
+                      aria-label="Auftragsfortschritt"
+                      value={selectedRun.progress}
+                      max={100}
+                      className="h-1 w-16 accent-indigo-500"
+                    />
                     <span className="font-mono text-[10px] font-bold text-zinc-300 tabular-nums">
                       {selectedRun.progress}%
                     </span>
@@ -110,19 +112,19 @@ export const RunControls: React.FC<RunControlsProps> = ({
                 </div>
                 <div className="flex items-center justify-between gap-2 px-4 py-2.5">
                   <span className="font-mono text-[10px] font-semibold tracking-wide text-zinc-500 uppercase">
-                    Paused for approval
+                    Wartet auf Freigabe
                   </span>
                   <span
                     className={`font-mono text-[10px] font-bold ${
                       selectedRun.pausedForApproval ? 'text-amber-300' : 'text-zinc-600'
                     }`}
                   >
-                    {selectedRun.pausedForApproval ? 'YES' : 'no'}
+                    {selectedRun.pausedForApproval ? 'Ja' : 'Nein'}
                   </span>
                 </div>
               </div>
               {selectedRun.lastError && (
-                <div className="border-t border-rose-500/20 bg-rose-500/5 px-4 py-2.5">
+                <div role="alert" className="border-t border-rose-500/20 bg-rose-500/5 px-4 py-2.5">
                   <p className="font-mono text-[10px] leading-relaxed text-rose-300">
                     {selectedRun.lastError}
                   </p>
@@ -138,7 +140,7 @@ export const RunControls: React.FC<RunControlsProps> = ({
                 disabled={loading || !canStart}
                 className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black tracking-wide text-white uppercase shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Start Run
+                Auftrag starten
               </button>
               <button
                 type="button"
@@ -146,7 +148,7 @@ export const RunControls: React.FC<RunControlsProps> = ({
                 disabled={loading}
                 className="rounded-xl border border-zinc-600/80 bg-zinc-900 px-4 py-2 text-xs font-black tracking-wide text-zinc-200 uppercase transition-all hover:bg-zinc-800 hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Export Bundle
+                Auftrag exportieren
               </button>
               {/* Cancel – only for non-finished runs */}
               {!isFinished && !cancelPending && (
@@ -156,12 +158,17 @@ export const RunControls: React.FC<RunControlsProps> = ({
                   disabled={loading}
                   className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-black tracking-wide text-rose-300 uppercase transition-all hover:bg-rose-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Cancel Run
+                  Auftrag abbrechen
                 </button>
               )}
               {!isFinished && cancelPending && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5 px-3.5 py-2">
-                  <span className="text-xs font-medium text-rose-300">Confirm cancel?</span>
+                <div
+                  aria-label="Abbruch bestätigen"
+                  className="flex flex-wrap items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5 px-3.5 py-2"
+                >
+                  <span className="text-xs font-medium text-rose-300">
+                    Auftrag wirklich abbrechen?
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
@@ -171,14 +178,14 @@ export const RunControls: React.FC<RunControlsProps> = ({
                     disabled={loading}
                     className="rounded-lg bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white uppercase transition-all hover:bg-rose-500 disabled:opacity-50"
                   >
-                    Yes
+                    Ja, abbrechen
                   </button>
                   <button
                     type="button"
                     onClick={() => setCancelPending(false)}
                     className="rounded-lg border border-zinc-700 px-2.5 py-1 text-[10px] font-bold text-zinc-400 uppercase transition-all hover:bg-zinc-800"
                   >
-                    No
+                    Nein, fortsetzen
                   </button>
                 </div>
               )}

@@ -982,6 +982,8 @@ fn parse_retry_extraction(
 
     Ok(KnowledgeExtractionResult {
         facts: str_vec(raw.get("facts")),
+        fact_evidence: serde_json::from_value(raw["factEvidence"].clone()).unwrap_or_default(),
+        fact_subjects: serde_json::from_value(raw["factSubjects"].clone()).unwrap_or_default(),
         teaser: raw
             .get("teaser")
             .and_then(Value::as_str)

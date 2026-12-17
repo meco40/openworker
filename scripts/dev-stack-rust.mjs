@@ -3,7 +3,7 @@
  * Developer stack for the Rust migration.
  *
  * Starts three processes:
- *   - `gateway`   the Rust axum gateway, owns http://127.0.0.1:3000 and /ws
+ *   - `gateway`   the Rust axum gateway, serves http://betaclaw.localhost:3000 and /ws
  *   - `web-ui`    Next.js on 127.0.0.1:3001, serving the UI pages and HMR
  *   - `scheduler` the Rust scheduler
  *
@@ -25,19 +25,23 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import net from 'node:net';
 import path, { dirname, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { hostDataEnv } from './dev-host-data.mjs';
+import {
+  devOrigin,
+  formatDevServerLine,
+  resolveDevPorts,
+  updateLocalOrigins,
+} from './dev-ports.mjs';
 
 const require = createRequire(import.meta.url);
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, '..');
 const { loadEnvConfig } = require('@next/env');
 loadEnvConfig(repoRoot);
-
-const UI_PORT = Number.parseInt(String(process.env.WEB_UI_PORT || '3001'), 10);
 
 const children = [];
 let shuttingDown = false;
@@ -91,15 +95,32 @@ function resolvePackageManagerInvocation() {
 
 const packageManager = resolvePackageManagerInvocation();
 
-function startChild(name, args, extraEnv = {}) {
-  const commandArgs = [...packageManager.baseArgs, ...args];
-  console.log(`[dev-stack] starting ${name}: ${packageManager.display} ${args.join(' ')}`);
-  const isCmd = packageManager.command.endsWith('.cmd') || packageManager.command.endsWith('.bat');
-  const proc = spawn(packageManager.command, commandArgs, {
-    stdio: 'inherit',
+function startWebUi(host, port, gatewayPort) {
+  const name = 'web-ui';
+  // Bypass npm exec's Windows shim, which can resolve Next outside the project.
+  const cli = require.resolve('next/dist/bin/next');
+  const args = ['dev', '--turbopack', '-H', host, '-p', String(port)];
+  console.log(`[dev-stack] starting ${name}: next ${args.join(' ')}`);
+  const proc = spawn(process.execPath, [cli, ...args], {
+    stdio: ['inherit', 'pipe', 'inherit'],
     cwd: repoRoot,
-    ...(isCmd ? { shell: true } : {}),
-    env: { ...process.env, ...extraEnv, BETACLAW_DEV_CHILD: name },
+    env: {
+      ...process.env,
+      BETACLAW_DEV_CHILD: name,
+      NEXT_PUBLIC_MASTER_PREVIEW:
+        process.platform === 'win32' &&
+        host === '127.0.0.1' &&
+        ['result/Master.zip', 'result/bust.rgba', 'avatarz/dist-browser/avatarz.js'].every((name) =>
+          fs.existsSync(resolve(repoRoot, '.local/lam-test', name)),
+        )
+          ? 'lam'
+          : '',
+      WEB_UI_PORT: String(port),
+      GATEWAY_PORT: String(gatewayPort),
+    },
+  });
+  createInterface({ input: proc.stdout, crlfDelay: Infinity }).on('line', (line) => {
+    console.log(formatDevServerLine(line, gatewayPort, port));
   });
   children.push({ name, proc });
 
@@ -268,7 +289,7 @@ function worldModelDockerEnv(isWindows) {
  * Returns false when the stack must abort, so callers stop before spawning the
  * UI and scheduler. Otherwise returns 'host' or 'docker', the way the gateway runs.
  */
-function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
+function startRustGateway(port, uiPort, isStaticMode, staticDir, cargoMode) {
   const isWindows = process.platform === 'win32';
   const binaryPath = cargoMode
     ? stagedBinary('betaclaw-gateway')
@@ -285,7 +306,8 @@ function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
       ...hostDataEnv(repoRoot),
       PORT: String(port),
       HOSTNAME: '127.0.0.1',
-      GATEWAY_UPSTREAM_ORIGIN: `http://127.0.0.1:${UI_PORT}`,
+      BETACLAW_DEV_GATEWAY_PORT: String(port),
+      GATEWAY_UPSTREAM_ORIGIN: `http://127.0.0.1:${uiPort}`,
       RUST_LOG: process.env.RUST_LOG || 'info',
       BETACLAW_UI_MODE: process.env.BETACLAW_UI_MODE,
       UI_STATIC_DIR: staticDir,
@@ -301,8 +323,8 @@ function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
       );
       spawnSync('docker', ['rm', '-f', 'betaclaw-dev-gateway'], { stdio: 'ignore' });
       const upstream = isWindows
-        ? `http://host.docker.internal:${UI_PORT}`
-        : `http://127.0.0.1:${UI_PORT}`;
+        ? `http://host.docker.internal:${uiPort}`
+        : `http://127.0.0.1:${uiPort}`;
       const staticMount =
         isStaticMode && fs.existsSync(staticDir)
           ? ['-v', `${staticDir.replace(/\\/g, '/')}:/app/out:ro`]
@@ -343,6 +365,10 @@ function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
         // gateway and the UI decode the same session cookies and share background job ownership.
         '-e',
         'NEXTAUTH_SECRET',
+        '-e',
+        'NEXTAUTH_URL',
+        '-e',
+        'APP_URL',
         // The gateway answers /api/auth itself and seeds the first admin from these, so the
         // container needs them to accept the login of the default user.
         '-e',
@@ -357,6 +383,7 @@ function startRustGateway(port, isStaticMode, staticDir, cargoMode) {
         '-e',
         'BETACLAW_TELEGRAM_POLLER',
         '-e',
+        `BETACLAW_DEV_GATEWAY_PORT=${port}`,
         '-e',
         'BETACLAW_WORKSPACE_CLEANUP',
         '-e',
@@ -512,13 +539,6 @@ async function main() {
     }
   }
 
-  // Fail fast on a busy port instead of letting the child die with a bare
-  // "address in use". Port 3000 is a common conflict with other applications.
-  const gatewayPort = resolveGatewayPort();
-  const isFree = await assertPortFree(gatewayPort);
-  if (!isFree) return;
-  console.log(`[dev-stack] gateway will listen on http://127.0.0.1:${gatewayPort}`);
-
   const cargoMode = hasCargo();
   if (cargoMode) {
     console.log('[dev-stack] building the Rust binaries (dev profile, incremental)...');
@@ -542,21 +562,19 @@ async function main() {
     return;
   }
 
-  const gateway = startRustGateway(gatewayPort, isStaticMode, staticDir, cargoMode);
+  const preferred = resolveGatewayPort();
+  const preferredUi = Number(process.env.WEB_UI_PORT || 3001);
+  const { gatewayPort, uiPort } = await resolveDevPorts(preferred, preferredUi, isStaticMode);
+  updateLocalOrigins(process.env, preferred, gatewayPort);
+  if (gatewayPort !== preferred)
+    console.log(`[dev-stack] Port ${preferred} unavailable, using ${gatewayPort}.`);
+  console.log(`[dev-stack] Open ${devOrigin(gatewayPort)}`);
+  const gateway = startRustGateway(gatewayPort, uiPort ?? 3001, isStaticMode, staticDir, cargoMode);
   if (!gateway) return;
   // Only a containerised gateway needs a non-loopback UI listener (host.docker.internal).
   const uiHost = gateway === 'docker' ? '0.0.0.0' : '127.0.0.1';
   if (!isStaticMode) {
-    startChild('web-ui', [
-      'exec',
-      'next',
-      'dev',
-      '--turbopack',
-      '-H',
-      uiHost,
-      '-p',
-      String(UI_PORT),
-    ]);
+    startWebUi(uiHost, uiPort, gatewayPort);
   } else {
     console.log('[dev-stack] static UI mode active — web-ui (Node) process omitted');
   }
@@ -564,32 +582,8 @@ async function main() {
   if (cargoMode) watchRustSources();
 }
 
-main();
-
-/** Resolves true when the port is free, false when the caller should abort. */
-function assertPortFree(port) {
-  return new Promise((resolvePromise) => {
-    const probe = net.createServer();
-    probe.once('error', (error) => {
-      if (error.code === 'EADDRINUSE') {
-        console.error(
-          `\n[dev-stack] Port ${port} is already in use, so the Rust gateway cannot start.\n` +
-            '            Either stop the other application, or pick a free port:\n' +
-            `              $env:GATEWAY_PORT = '${port === 3000 ? '3100' : port + 1}'\n` +
-            '            The browser derives the WebSocket URL from the page origin,\n' +
-            '            so no client configuration has to change.\n',
-        );
-        shutdown(1);
-        resolvePromise(false);
-        return;
-      }
-      console.error(`[dev-stack] failed to probe port ${port}:`, error.message);
-      shutdown(1);
-      resolvePromise(false);
-    });
-    probe.once('listening', () => {
-      probe.close(() => resolvePromise(true));
-    });
-    probe.listen(port, '127.0.0.1');
-  });
-}
+main().catch((error) => {
+  console.error('[dev-stack]', error.message);
+  process.exitCode = 1;
+  if (children.length) shutdown(1);
+});

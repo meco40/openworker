@@ -500,6 +500,8 @@ mod tests {
 
     fn extraction() -> KnowledgeExtractionResult {
         KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
+            fact_subjects: Default::default(),
             facts: vec![],
             teaser: String::new(),
             episode: String::new(),

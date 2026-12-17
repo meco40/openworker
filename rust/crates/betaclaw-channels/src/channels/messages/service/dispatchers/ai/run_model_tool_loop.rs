@@ -44,6 +44,7 @@ pub async fn run_model_tool_loop(
     let max_tool_calls = normalize_max_tool_calls(params.max_tool_calls);
     let profile_id = params.model_hub_profile_id.clone();
     let mut executed: i64 = 0;
+    let mut fallback_reason = None;
     let mut failed_signature: Option<String> = None;
     let mut consecutive_failed: usize = 0;
     let mut loop_state = create_loop_detector_state();
@@ -73,6 +74,7 @@ pub async fn run_model_tool_loop(
             .dispatch_with_fallback(profile_id.clone(), encryption_key.clone(), request, options)
             .await?;
 
+        fallback_reason = fallback_reason.or(result.fallback_reason);
         if !result.ok {
             let error_text = result.error.clone().filter(|e| !e.is_empty());
             return Ok(ModelOutcome {
@@ -286,23 +288,22 @@ pub async fn run_model_tool_loop(
             });
         }
 
+        let mut metadata = map_of([
+            ("ok", json!(true)),
+            ("runtime", json!("model-hub")),
+            ("profileId", json!(profile_id)),
+            ("model", json!(result.model)),
+            ("provider", json!(result.provider)),
+            ("usage", usage_value(&result.usage)),
+        ]);
+        if let Some(reason) = fallback_reason {
+            metadata.insert("fallbackReason".to_string(), json!(reason));
+        }
         return Ok(ModelOutcome {
             content: normalized,
-            metadata: with_stats(
-                map_of([
-                    ("ok", json!(true)),
-                    ("runtime", json!("model-hub")),
-                    ("profileId", json!(profile_id)),
-                    ("model", json!(result.model)),
-                    ("provider", json!(result.provider)),
-                    ("usage", usage_value(&result.usage)),
-                ]),
-                executed,
-                [],
-            ),
+            metadata: with_stats(metadata, executed, []),
         });
     }
-
     let message = format!("Tool loop exceeded maximum rounds ({max_tool_calls}).");
     Ok(ModelOutcome {
         content: message.clone(),
@@ -558,6 +559,7 @@ mod tests {
         error: Option<&str>,
     ) -> GatewayResponse {
         GatewayResponse {
+            fallback_reason: None,
             ok,
             text: text.to_string(),
             model: "m".to_string(),
@@ -589,17 +591,21 @@ mod tests {
             .await
             .expect("answer");
         assert_eq!(outcome.content, "hello");
+        assert!(!outcome.metadata.contains_key("fallbackReason"));
         assert_eq!(outcome.metadata["ok"], json!(true));
         assert_eq!(outcome.metadata["executedToolCalls"], json!(0));
     }
 
     #[tokio::test]
     async fn a_tool_result_is_fed_back_before_the_final_answer() {
-        let model = ScriptedModel::new(vec![call("calc_sum", json!({"a": 1})), text("done")]);
+        let mut first = call("calc_sum", json!({"a": 1})).unwrap();
+        first.fallback_reason = Some("rate_limit");
+        let model = ScriptedModel::new(vec![Ok(first), text("done")]);
         let outcome = run_model_tool_loop(&model, &manager(false), params(None, &["calc_sum"]))
             .await
             .expect("answer");
         assert_eq!(outcome.content, "done");
+        assert_eq!(outcome.metadata["fallbackReason"], json!("rate_limit"));
         assert_eq!(outcome.metadata["executedToolCalls"], json!(1));
 
         let second = model.request(1);

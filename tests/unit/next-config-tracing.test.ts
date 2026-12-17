@@ -9,7 +9,7 @@ function getRootTraceExcludes(): string[] {
 
 describe('next config output tracing excludes', () => {
   it('allows loopback origins used by the custom development server', () => {
-    expect(nextConfig.allowedDevOrigins).toEqual(['127.0.0.1', 'localhost']);
+    expect(nextConfig.allowedDevOrigins).toEqual(['127.0.0.1', 'localhost', 'betaclaw.localhost']);
   });
 
   it('keeps runtime and generated artifacts out of the development watcher', () => {

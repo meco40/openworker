@@ -44,15 +44,12 @@ pub const ALLOWED_UI_DEFAULT_VIEWS: &[&str] = &[
     "logs",
     "stats",
     "security",
-    "profile",
     "tasks",
     "models",
     "personas",
     "memory",
     "knowledge",
     "cron",
-    "instances",
-    "sessions",
     "nodes",
     "debugger",
     "master",
@@ -168,7 +165,7 @@ mod tests {
 
     #[test]
     fn ui_allow_lists_match_the_shared_schema() {
-        assert_eq!(ALLOWED_UI_DEFAULT_VIEWS.len(), 20);
+        assert_eq!(ALLOWED_UI_DEFAULT_VIEWS.len(), 17);
         assert!(is_allowed_ui_default_view("dashboard"));
         assert!(!is_allowed_ui_default_view("agent-room"));
         assert!(!is_allowed_ui_default_view("nope"));

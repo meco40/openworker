@@ -32,13 +32,7 @@ const MISSING = 'parity-missing';
 
 /** Route probes. Dynamic params are passed as a Promise, like Next does. */
 const CASES = [
-  // ops: read-only instance, node and session views
-  {
-    kind: 'read',
-    label: 'GET /api/ops/instances',
-    method: 'GET',
-    path: '/api/ops/instances',
-  },
+  // node management and inbox search
   {
     kind: 'read',
     label: 'GET /api/ops/nodes',
@@ -54,9 +48,9 @@ const CASES = [
   },
   {
     kind: 'read',
-    label: 'GET /api/ops/sessions',
+    label: 'GET /api/channels/inbox/search',
     method: 'GET',
-    path: '/api/ops/sessions',
+    path: '/api/channels/inbox/search',
   },
 
   // health and doctor: local OS and store status, shape compared
@@ -171,9 +165,8 @@ const CASES = [
  * `gate` marks routes without a 401 gate: they are reported, not compared.
  */
 const AUTH_CASES = [
-  { label: 'ops/instances', method: 'GET', path: '/api/ops/instances' },
   { label: 'ops/nodes', method: 'GET', path: '/api/ops/nodes' },
-  { label: 'ops/sessions', method: 'GET', path: '/api/ops/sessions' },
+  { label: 'channels/inbox/search', method: 'GET', path: '/api/channels/inbox/search' },
   { label: 'health', method: 'GET', path: '/api/health' },
   {
     label: 'health/scheduler',

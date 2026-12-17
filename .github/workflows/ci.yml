@@ -259,6 +259,10 @@ jobs:
         working-directory: rust
         run: cargo test --locked --features test-support
 
+      - name: Test face training example
+        working-directory: rust
+        run: cargo test --locked -p betaclaw-gateway --features test-support --example train_face
+
       - name: Build release binary
         working-directory: rust
         run: cargo build --release --locked
@@ -336,8 +340,38 @@ jobs:
           restore-keys: |
             vitest-${{ runner.os }}-
 
+      - name: Test avatar scripts
+        run: node --experimental-strip-types --test --test-concurrency=1 scripts/avatar/*.test.mjs scripts/avatar/test-*.mjs
+
+      - name: Compile and link Creator shaders
+        run: pnpm run test:creator:shaders
+
       - name: Run unit and integration tests
         run: pnpm run test
+
+  avatar-python:
+    name: Avatar Python Tests (CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: .github/workflows/ci.yml
+
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.4.6 scipy==1.17.1
+          python -m pip install --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.7.1+cpu
+
+      - name: Test avatar scripts with synthetic inputs
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: python -B -m unittest discover -s scripts/avatar -v
 
   test-components:
     name: Component Tests

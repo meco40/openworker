@@ -13,10 +13,10 @@ Historische Analysen, Reports und ersetzte Plaene liegen unter `docs/archive/`.
   - Aktive API-Routen als technische Referenz.
 - **[docs/TASKS_SYSTEM.md](TASKS_SYSTEM.md)**
   - Task-Management, Workspace-Artifakte, Completion-Flow.
-- **[docs/MASTER_AGENT_SYSTEM.md](MASTER_AGENT_SYSTEM.md)**
-  - Master Agent System-Persona, Approvals, Subagent-Sessions, Reminders.
 - **[docs/MASTER_PAGE_GUIDE.md](MASTER_PAGE_GUIDE.md)**
   - Einfache Beschreibung der Master-Seite fuer Endnutzer.
+- **[Master 2.0](MASTER_2_0.md)**
+  - Umsetzungsplan und Abnahmekriterien für Gespräch, Gedächtnis, Stimme und 3D-Avatar.
 
 ## 2) Domänensysteme
 

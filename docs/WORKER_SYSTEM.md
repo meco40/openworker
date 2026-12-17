@@ -34,14 +34,11 @@ Quelle: `src/server/security/policyExplain.ts`
 
 - `GET /api/ops/nodes`
 - `POST /api/ops/nodes`
-- `GET /api/ops/sessions`
-- `GET /api/ops/instances`
+- `GET /api/channels/inbox/search`
 
 Quellen:
 
-- `app/api/ops/nodes/route.ts`
-- `app/api/ops/sessions/route.ts`
-- `app/api/ops/instances/route.ts`
+- `rust/crates/betaclaw-gateway/src/families/ops_wire/ops.rs`
 
 ### 2.2 Automation API (geplante Ausfuehrung)
 

@@ -17,9 +17,10 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::header::{CONNECTION, UPGRADE};
+use axum::http::header::{CACHE_CONTROL, CONNECTION, HOST, UPGRADE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use bytes::Bytes;
@@ -29,6 +30,8 @@ use hyper_util::rt::TokioIo;
 use betaclaw_core::auth::policy::CLIENT_LOOPBACK_HEADER;
 
 use crate::auth_gate::auth_gate_middleware;
+#[cfg(debug_assertions)]
+mod avatar_preview;
 use crate::families::cutover::ProxyFallback;
 use crate::routes;
 use crate::state::SharedState;
@@ -53,6 +56,13 @@ const HOP_BY_HOP: &[&str] = &[
 const PROXY_MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn build_router(state: SharedState) -> Router {
+    let local_proxy = state.config.hostname == "127.0.0.1"
+        && std::env::var("BETACLAW_UI_MODE").as_deref() == Ok("proxy");
+    let dev_port = development_port(
+        std::env::var("NODE_ENV").as_deref() == Ok("production"),
+        std::env::var_os("BETACLAW_DEV_GATEWAY_PORT").as_deref(),
+        local_proxy.then_some(state.config.port),
+    );
     // Fallback for families that are switched to the proxy. The cutover gate reads it
     // from the request.
     let proxy = ProxyFallback::new({
@@ -77,6 +87,17 @@ pub fn build_router(state: SharedState) -> Router {
         .layer(Extension(state.stats.clone()))
         .layer(Extension(state.ops.clone()))
         .layer(Extension(state.tasks.clone()));
+    #[cfg(debug_assertions)]
+    let router = if let Some(port) =
+        dev_port.filter(|_| local_proxy && !state.config.require_auth && !state.config.demo_mode)
+    {
+        router.route(
+            "/__rust/master-preview/{asset}",
+            avatar_preview::routes(port),
+        )
+    } else {
+        router
+    };
     let router = match state.channels.get() {
         Some(channels) => router.layer(Extension(channels.clone())),
         None => router,
@@ -86,8 +107,87 @@ pub fn build_router(state: SharedState) -> Router {
             state.clone(),
             auth_gate_middleware,
         ))
+        .layer(axum::middleware::from_fn(move |request, next| {
+            browser_cache_policy(dev_port, request, next)
+        }))
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state)
+}
+
+fn development_port(
+    production: bool,
+    published: Option<&std::ffi::OsStr>,
+    native: Option<u16>,
+) -> Option<u16> {
+    if production {
+        return None;
+    }
+    // Docker can expose a different port than the one the gateway binds.
+    let port = match published {
+        Some(value) => value.to_str()?.parse().ok()?,
+        None => native?,
+    };
+    (port != 0).then_some(port)
+}
+
+async fn browser_cache_policy(dev_port: Option<u16>, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    let api = path == "/api" || path.starts_with("/api/");
+    let no_store = api || dev_port.is_some() || path == "/__rust/health";
+    let mut response = match dev_port.and_then(|port| dev_browser_response(port, &request, api)) {
+        Some(response) => response,
+        None => next.run(request).await,
+    };
+    if no_store {
+        let current = response
+            .headers()
+            .get(CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        if !current
+            .split(',')
+            .any(|v| v.trim().eq_ignore_ascii_case("no-store"))
+        {
+            let policy = if current.contains("no-transform") {
+                "private, no-store, no-transform"
+            } else {
+                "private, no-store"
+            };
+            response
+                .headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static(policy));
+        }
+    }
+    response
+}
+
+fn dev_browser_response(port: u16, request: &Request, api: bool) -> Option<Response> {
+    let headers = request.headers();
+    let destination = headers.get("sec-fetch-dest").and_then(|v| v.to_str().ok());
+    // Prevent new service workers without disabling regular Web Workers.
+    if destination == Some("serviceworker") || headers.contains_key("service-worker") {
+        return Some(StatusCode::FORBIDDEN.into_response());
+    }
+    if api || destination != Some("document") || request.method() != axum::http::Method::GET {
+        return None;
+    }
+    let authority = headers
+        .get(HOST)?
+        .to_str()
+        .ok()?
+        .parse::<axum::http::uri::Authority>()
+        .ok()?;
+    if !matches!(
+        authority.host(),
+        "127.0.0.1" | "localhost" | "[::1]" | "0.0.0.0"
+    ) {
+        return None;
+    }
+    let target = format!(
+        "http://betaclaw.localhost:{port}{}",
+        request.uri().path_and_query()?.as_str()
+    );
+    Some(Redirect::temporary(&target).into_response())
 }
 
 async fn rust_health(State(state): State<SharedState>) -> Response {
@@ -364,6 +464,134 @@ fn build_upstream_uri(origin: &str, uri: &Uri) -> Uri {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn development_port_only_falls_back_when_unset() {
+        assert_eq!(development_port(false, None, Some(3000)), Some(3000));
+        assert_eq!(development_port(false, None, None), None);
+        assert_eq!(development_port(false, None, Some(0)), None);
+        assert_eq!(
+            development_port(true, Some("3002".as_ref()), Some(3000)),
+            None
+        );
+        for invalid in ["", "0", "65536", "3002/path"] {
+            assert_eq!(
+                development_port(false, Some(invalid.as_ref()), Some(3000)),
+                None
+            );
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn preview_uses_the_redirect_port_for_host_and_origin() {
+        use tower::ServiceExt;
+        let port = development_port(false, Some("3002".as_ref()), Some(3000)).unwrap();
+        let router = Router::new()
+            .route("/{asset}", avatar_preview::routes(port))
+            .layer(axum::middleware::from_fn(move |req, next| {
+                browser_cache_policy(Some(port), req, next)
+            }));
+        let document = Request::builder()
+            .header(HOST, "localhost:3002")
+            .header("sec-fetch-dest", "document")
+            .body(Body::empty())
+            .unwrap();
+        let redirect = router.clone().oneshot(document).await.unwrap();
+        assert_eq!(
+            redirect.headers()["location"],
+            "http://betaclaw.localhost:3002/"
+        );
+
+        // Empty voice input reaches validation on Windows without starting a process.
+        for (method, path, host, origin, status) in [
+            ("GET", "/motion.json", 3002, 3002, 200),
+            ("GET", "/motion.json", 3000, 3002, 404),
+            ("POST", "/voice-de", 3002, 3000, 404),
+            (
+                "POST",
+                "/voice-de",
+                3002,
+                3002,
+                if cfg!(windows) { 400 } else { 404 },
+            ),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(HOST, format!("betaclaw.localhost:{host}"))
+                .header("origin", format!("http://betaclaw.localhost:{origin}"))
+                .header("sec-fetch-site", "same-origin")
+                .header(CLIENT_LOOPBACK_HEADER, "1")
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                router.clone().oneshot(request).await.unwrap().status(),
+                status
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn dev_origin_separates_documents_and_rejects_service_workers_only() {
+        use tower::ServiceExt;
+        let router = Router::new()
+            .fallback(|| async { "asset" })
+            .layer(axum::middleware::from_fn(|req, next| {
+                browser_cache_policy(Some(3002), req, next)
+            }));
+        for (host, dest, path, status) in [
+            ("127.0.0.1:3002", "document", "/login?from=test", 307),
+            ("localhost:3002", "document", "/api/config", 200),
+            ("betaclaw.localhost:3002", "document", "/", 200),
+            ("betaclaw.localhost:3002", "serviceworker", "/sw.js", 403),
+            ("betaclaw.localhost:3002", "worker", "/worker.js", 200),
+            ("betaclaw.localhost:3002", "script", "/app.js", 200),
+            ("example.org", "document", "/", 200),
+        ] {
+            let request = Request::builder()
+                .uri(path)
+                .header(HOST, host)
+                .header("sec-fetch-dest", dest)
+                .body(Body::empty())
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[CACHE_CONTROL], "private, no-store");
+            if status == 307 {
+                assert_eq!(
+                    response.headers()["location"],
+                    "http://betaclaw.localhost:3002/login?from=test"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn api_cache_policy_covers_errors_and_preserves_static_and_stream_headers() {
+        use tower::ServiceExt;
+        let router = Router::new()
+            .route(
+                "/api/events",
+                get(|| async { [(CACHE_CONTROL, "no-cache, no-transform")] }),
+            )
+            .route(
+                "/app.js",
+                get(|| async { [(CACHE_CONTROL, "public, immutable")] }),
+            )
+            .layer(axum::middleware::from_fn(|req, next| {
+                browser_cache_policy(None, req, next)
+            }));
+        for (path, expected) in [
+            ("/api/events", "private, no-store, no-transform"),
+            ("/api/missing", "private, no-store"),
+            ("/app.js", "public, immutable"),
+        ] {
+            let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.headers()[CACHE_CONTROL], expected);
+        }
+    }
 
     #[test]
     fn upstream_uri_preserves_path_and_query() {

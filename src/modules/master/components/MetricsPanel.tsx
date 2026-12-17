@@ -19,7 +19,7 @@ function KpiCard({
       <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${accent}`}>{icon}</div>
       <div>
         <div className="font-mono text-2xl font-black text-white tabular-nums">{value}</div>
-        <div className="mt-0.5 text-[10px] font-bold tracking-widest text-zinc-500 uppercase">
+        <div className="mt-0.5 text-[10px] font-bold tracking-widest [overflow-wrap:anywhere] text-zinc-500 uppercase">
           {label}
         </div>
       </div>
@@ -28,8 +28,8 @@ function KpiCard({
 }
 
 function formatRate(value: number | undefined): string {
-  if (value === undefined) return 'n/a';
-  return `${Math.round(value * 100)}%`;
+  if (value === undefined) return 'Keine Daten';
+  return `${Math.round(value * 100)} %`;
 }
 
 interface MetricsPanelProps {
@@ -59,7 +59,7 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
               </svg>
             </div>
             <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-              Metrics
+              Kennzahlen
             </h3>
           </div>
         </div>
@@ -79,7 +79,9 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
                 d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
               />
             </svg>
-            <p className="text-sm text-zinc-600">Run Master once to populate metrics</p>
+            <p className="text-sm text-zinc-600">
+              Nach dem ersten Auftrag erscheinen hier die Kennzahlen.
+            </p>
           </div>
         </div>
       </section>
@@ -108,12 +110,13 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
               </svg>
             </div>
             <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-              Metrics
+              Kennzahlen
             </h3>
           </div>
           {metrics?.generated_at && (
             <span className="font-mono text-[9px] text-zinc-600">
-              {new Date(metrics.generated_at).toLocaleString()}
+              <span className="sr-only">Stand: </span>
+              {new Date(metrics.generated_at).toLocaleString('de-DE')}
             </span>
           )}
         </div>
@@ -121,7 +124,7 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
 
       <div className="grid gap-3 p-4 sm:grid-cols-3">
         <KpiCard
-          label="Completion"
+          label="Abgeschlossene Aufträge"
           value={formatRate(metrics?.run_completion_rate)}
           accent="text-emerald-400 bg-emerald-500/10"
           icon={
@@ -142,7 +145,7 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
           }
         />
         <KpiCard
-          label="Verify Pass"
+          label="Bestandene Prüfungen"
           value={formatRate(metrics?.verify_pass_rate)}
           accent="text-indigo-400 bg-indigo-500/10"
           icon={
@@ -163,7 +166,7 @@ export const MetricsPanel: React.FC<MetricsPanelProps> = ({ metrics }) => {
           }
         />
         <KpiCard
-          label="Delegation"
+          label="Erfolgreiche Aufgabenübertragung"
           value={formatRate(metrics?.delegation_success_rate)}
           accent="text-sky-400 bg-sky-500/10"
           icon={

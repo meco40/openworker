@@ -49,11 +49,13 @@ vi.mock('next/navigation', () => ({
 }));
 
 // ResizeObserver Mock (for UI components)
-global.ResizeObserver = vi.fn<MockProcedure>().mockImplementation(() => ({
-  observe: vi.fn<MockProcedure>(),
-  unobserve: vi.fn<MockProcedure>(),
-  disconnect: vi.fn<MockProcedure>(),
-}));
+global.ResizeObserver = vi.fn<MockProcedure>().mockImplementation(function () {
+  return {
+    observe: vi.fn<MockProcedure>(),
+    unobserve: vi.fn<MockProcedure>(),
+    disconnect: vi.fn<MockProcedure>(),
+  };
+});
 
 // IntersectionObserver Mock
 global.IntersectionObserver = vi.fn<MockProcedure>().mockImplementation(() => ({

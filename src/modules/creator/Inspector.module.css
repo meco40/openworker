@@ -1,0 +1,277 @@
+.tools {
+  padding: 11px 0 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.panel .disclosure {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: inherit;
+}
+
+.disclosure svg,
+.mouth summary > svg:last-child {
+  color: var(--dim);
+  width: 15px;
+  height: 15px;
+}
+
+.disclosure[aria-expanded='false'] svg,
+.mouth:not([open]) summary > svg:last-child {
+  transform: rotate(-90deg);
+}
+
+.disclosure span {
+  background: var(--active);
+  color: var(--mint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 10px;
+  padding: 1px 6px;
+}
+
+.controls:not([hidden]) {
+  display: grid;
+  gap: inherit;
+  min-width: 0;
+}
+
+.mouth {
+  margin-top: 10px;
+  border: 1px solid #3c394e;
+  border-radius: 8px;
+  background: #211f2c;
+}
+
+.mouth[open] {
+  background: #181921;
+  border-color: #595371;
+}
+
+.mouth > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  color: var(--review);
+  cursor: pointer;
+  list-style: none;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mouth > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mouth > summary:hover {
+  background: #2c293a;
+}
+
+.mouth > summary span {
+  flex: 1;
+  min-width: 0;
+}
+
+.mouth > summary small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.mouthBody {
+  min-width: 0;
+  padding: 8px;
+  border-top: 1px solid #383548;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  border: none;
+  padding: 0;
+}
+
+.steps,
+.copies,
+.nudges {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps button,
+.copies button,
+.nudges button,
+.changes button,
+.shoulders select {
+  border: 1px solid #393d49;
+  background: #1a1d25;
+  padding-inline: 8px;
+  color: #e4e6ed;
+  font-size: 12px;
+}
+
+.steps button,
+.nudges button,
+.copies button {
+  flex: 1 1 auto;
+}
+
+.steps button[aria-pressed='true'] {
+  border-color: #427666;
+  color: var(--mint);
+  background: #1b332f;
+}
+
+.panel .stepHint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.shoulders small {
+  display: block;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+.changes summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--review);
+  font-variant-numeric: tabular-nums;
+}
+
+.changes[data-active='true'] summary {
+  color: var(--mint);
+}
+
+.changes ul {
+  /* Do not move the active slider as differences appear during a drag. */
+  height: 6rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.changes li,
+.shoulders label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 6px;
+  row-gap: 3px;
+  padding-block: 3px;
+}
+
+.changes li span {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+
+.changes button {
+  width: 100%;
+  margin: 6px 0;
+}
+
+.shoulders {
+  font-size: 12px;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: 7px;
+}
+
+.shoulders select {
+  max-width: 100%;
+}
+
+.copies {
+  margin-top: 6px;
+}
+
+.row {
+  min-width: 0;
+  border-radius: 5px;
+}
+
+.row:focus-within {
+  background: #20252d;
+  box-shadow: 0 0 0 3px #20252d;
+}
+
+.row[data-changed='true'] label:first-child {
+  color: var(--mint);
+}
+
+.row[data-changed='true'] label:last-child:not(:focus-within) {
+  border-color: #41675c;
+}
+
+.row input[type='range'] {
+  margin: 0;
+}
+
+.row .warning {
+  display: block;
+  margin-top: 5px;
+  color: #fed199;
+}
+
+.nudges {
+  margin-top: 5px;
+}
+
+.nudges button {
+  gap: 3px;
+}
+
+.nudges svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (pointer: coarse) {
+  .panel :is(button, select, summary, input[type='range']),
+  .panel .disclosure {
+    min-height: 44px;
+  }
+
+  .panel button[type='button'] {
+    min-width: 44px;
+  }
+
+  .changes summary {
+    padding-block: 13px;
+  }
+
+  .panel .row > div:first-child {
+    grid-template-columns: minmax(78px, 1fr) minmax(42px, 1.3fr) 76px;
+  }
+
+  .panel .row input[type='number'] {
+    font-size: 16px;
+  }
+
+  .row label:last-child {
+    min-height: 44px;
+  }
+}

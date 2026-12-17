@@ -1,19 +1,14 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { getAvatarFraming } from '@/modules/master/components/master-face-three/constants';
 
-function loadSource(): string {
-  return fs.readFileSync(
-    path.join(process.cwd(), 'src/modules/master/components/MasterEntryPage.tsx'),
-    'utf8',
-  );
-}
-
-describe('MasterEntryPage visual contract', () => {
-  it('does not wrap the hologram in a bordered box container', () => {
-    const source = loadSource();
-    expect(source).not.toContain('rounded-[28px]');
-    expect(source).not.toContain('border-cyan-400/18');
-    expect(source).not.toContain('p-3 shadow-[0_0_34px');
+describe('Master camera framing', () => {
+  it('places the portrait closer than the bust and compensates for a narrow stage', () => {
+    const bust = getAvatarFraming('bust', 1, 1.7, 1.7);
+    const portrait = getAvatarFraming('portrait', 1, 1.7, 1.7);
+    expect(portrait.distance).toBeLessThan(bust.distance);
+    expect(portrait.targetY).toBeGreaterThan(bust.targetY);
+    expect(getAvatarFraming('bust', 0.4, 1.7, 1.7).distance).toBeGreaterThan(bust.distance);
+    expect(getAvatarFraming('bust', 1, 1.7, 1.7, 0.068)).toEqual(bust);
+    expect(getAvatarFraming('bust', 1, 1.7, 1.7, 0.132).distance).toBeGreaterThan(bust.distance);
   });
 });

@@ -41,7 +41,7 @@ describe('MasterFaceCanvasThree interaction contract', () => {
     const constantsSource = loadSource(
       'src/modules/master/components/master-face-three/constants.ts',
     );
-    expect(constantsSource).toContain('/models/master-avatar-rigged.glb');
+    expect(constantsSource).toContain('/models/master-portrait.glb');
     expect(runtimeSource).toContain('/vendor/headaudio/headworklet.mjs');
     expect(runtimeSource).toContain('/vendor/headaudio/model-en-mixed.bin');
     expect(runtimeSource).toContain('@met4citizen/headaudio/modules/headaudio.mjs');
@@ -73,7 +73,7 @@ describe('MasterFaceCanvasThree interaction contract', () => {
     const viewSource = loadSource(
       'src/modules/master/components/master-face-three/MasterFaceThreeView.tsx',
     );
-    expect(viewSource).toContain('Retry');
+    expect(viewSource).toContain('Erneut versuchen');
     expect(wrapperSource).not.toMatch(/from ['"]\.\/MasterFaceCanvas['"]/);
   });
 });

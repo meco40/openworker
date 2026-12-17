@@ -1,8 +1,10 @@
 # Master Agent System
 
+> Historical reference for the former TypeScript implementation. For current behavior see the [Master guide](MASTER_PAGE_GUIDE.md), [Master 2.0 plan](MASTER_2_0.md) and Rust sources under `rust/crates/betaclaw-master` and `rust/crates/betaclaw-gateway/src/families/master`.
+
 ## Metadata
 
-- Purpose: Authoritative reference for the Master control plane runtime, contracts, APIs, and workspace isolation behavior.
+- Purpose: Historical reference for the Master control plane runtime, contracts, APIs, and workspace isolation behavior.
 - Scope: Production-ready `Master` vertical slice with run lifecycle, approvals, delegations, observability, and voice-session integration.
 - Source of Truth: `app/api/master/*`, `src/server/master/*`, `src/modules/master/*`.
 - Last Reviewed: 2026-03-06

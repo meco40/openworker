@@ -17,7 +17,8 @@
 use serde_json::Value;
 
 use crate::master::execution::runtime::execution_plan::{
-    MasterModelDispatch, MasterModelMessage, MasterModelRequest,
+    MasterModelContext, MasterModelDispatch, MasterModelMessage, MasterModelRequest,
+    MasterModelRole,
 };
 use crate::master::execution::runtime::json_parsing::extract_json_object_from_text;
 use crate::master::feature_flags::MasterEnv;
@@ -79,17 +80,15 @@ fn generated(
     env: &MasterEnv,
     model: &dyn MasterModelDispatch,
 ) -> Option<CodeGenerationContent> {
+    if input.run.user_id != input.scope.user_id {
+        return None;
+    }
     let runtime_persona = get_master_runtime_persona_config(input.scope, persona_repo, env).ok()?;
 
     let mut parts: Vec<String> = Vec::new();
     if let Some(instruction) = &runtime_persona.system_instruction {
         if !instruction.is_empty() {
             parts.push(instruction.clone());
-        }
-    }
-    if let Some(preferred) = &runtime_persona.preferred_model_id {
-        if !preferred.is_empty() {
-            parts.push(format!("Preferred model hint: {preferred}"));
         }
     }
     parts.push("You generate implementation drafts for coding tasks.".to_string());
@@ -101,6 +100,11 @@ fn generated(
     parts.push("Do not return markdown fences.".to_string());
 
     let request = MasterModelRequest {
+        model_context: Some(MasterModelContext::from_runtime(
+            &runtime_persona,
+            MasterModelRole::Code,
+        )),
+        preferred_model_id: runtime_persona.preferred_model_id.clone(),
         messages: vec![
             MasterModelMessage {
                 role: "system".to_string(),
@@ -246,6 +250,72 @@ mod tests {
             user_id: "u1".to_string(),
             persona_id: None,
         }
+    }
+
+    #[test]
+    fn code_generation_routes_the_persona_preference_outside_the_prompt() {
+        struct Recorder(std::cell::RefCell<Option<(String, MasterModelRequest)>>);
+
+        impl MasterModelDispatch for Recorder {
+            fn dispatch_with_fallback(
+                &self,
+                profile_id: &str,
+                request: &MasterModelRequest,
+            ) -> Result<MasterModelResponse, String> {
+                self.0
+                    .replace(Some((profile_id.to_owned(), request.clone())));
+                Err("fixture".to_string())
+            }
+        }
+
+        let dir = TempDir::new();
+        let repo = dir.repo();
+        let env = MasterEnv::new();
+        let scope = scope();
+        let run = run();
+        let persona = get_master_runtime_persona_config(&scope, &repo, &env).expect("persona");
+        let model = Recorder(std::cell::RefCell::new(None));
+        build_code_generation_content(&input(&run, &scope), &repo, &env, &model);
+        let (profile, request) = model.0.into_inner().expect("executor dispatch");
+        assert_eq!(profile, persona.model_hub_profile_id);
+        assert_eq!(
+            request.model_context.as_ref().unwrap().scope(&profile),
+            Some(("u1", persona.persona_id.as_str(), MasterModelRole::Code))
+        );
+        assert_eq!(request.preferred_model_id, persona.preferred_model_id);
+        assert_eq!(request.audit_context["kind"], "worker_executor");
+        assert_eq!(request.audit_context["taskId"], run.id);
+        assert!(!request.messages[0]
+            .content
+            .contains("Preferred model hint:"));
+    }
+
+    #[test]
+    fn foreign_run_never_reaches_dispatch() {
+        struct Forbidden;
+
+        impl MasterModelDispatch for Forbidden {
+            fn dispatch_with_fallback(
+                &self,
+                _: &str,
+                _: &MasterModelRequest,
+            ) -> Result<MasterModelResponse, String> {
+                panic!("foreign run reached dispatch");
+            }
+        }
+
+        let dir = TempDir::new();
+        let repo = dir.repo();
+        let mut run = run();
+        run.user_id = "other".into();
+        let content = build_code_generation_content(
+            &input(&run, &scope()),
+            &repo,
+            &MasterEnv::new(),
+            &Forbidden,
+        );
+        assert_eq!(content.mode, RuntimeMode::Fallback);
+        assert!(repo.list_all_personas().unwrap().is_empty());
     }
 
     #[test]

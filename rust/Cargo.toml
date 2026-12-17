@@ -15,9 +15,12 @@ anyhow = "1"
 axum = { version = "0.8", features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.23"
 bytes = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Keep the existing import names for the maintained API-compatible forks.
+chrono = { package = "sad-chrono", version = "0.5.2", default-features = false, features = ["clock", "std"] }
 # IANA time zones for the automation cron engine (`Intl`-compatible rule evaluation).
-chrono-tz = "0.10"
+chrono-tz = { package = "sad-chrono-tz", version = "0.11.1" }
+# SQLx's chrono feature requires the original crate. Use its native time codecs.
+time = "0.3.47"
 getrandom = "0.4"
 # Signature verification for agent-v2 extension manifests (RSA and ECDSA PEM keys,
 # as `createVerify` in `extensions/security.ts`). Already in the lock file through rustls.
@@ -60,7 +63,7 @@ sqlx-core = { version = "0.9", default-features = false, features = [
 ] }
 sqlx-postgres = { version = "0.9", default-features = false, features = [
   "json",
-  "chrono",
+  "time",
   "uuid",
 ] }
 serde = { version = "1", features = ["derive"] }

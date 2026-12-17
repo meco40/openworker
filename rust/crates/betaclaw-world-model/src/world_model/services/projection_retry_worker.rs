@@ -354,6 +354,8 @@ pub fn extraction_from_json(value: &Value) -> Result<KnowledgeExtraction, String
         .filter(|ledger| ledger.is_object())
         .ok_or_else(|| missing("meeting ledger"))?;
     Ok(KnowledgeExtraction {
+        fact_evidence: serde_json::from_value(value["factEvidence"].clone()).unwrap_or_default(),
+        fact_subjects: serde_json::from_value(value["factSubjects"].clone()).unwrap_or_default(),
         facts: string_list(value.get("facts")).ok_or_else(|| missing("facts"))?,
         events: value
             .get("events")
@@ -1136,6 +1138,7 @@ mod tests {
     fn the_extraction_reshaping_reads_the_ledger_and_the_event_fields() {
         let raw = json!({
             "facts": ["Mira moved"],
+            "factSubjects": {"Mira moved": "Mira"},
             "events": [{
                 "eventType": "dinner", "subject": "Mira", "startDate": "2026-10-12",
                 "endDate": "", "sourceSeq": [3, 4], "confirmationSignals": ["ok"],
@@ -1149,6 +1152,7 @@ mod tests {
             "episode": "Mira called"
         });
         let extraction = extraction_from_json(&raw).expect("extraction");
+        assert_eq!(extraction.fact_subjects["Mira moved"], "Mira");
         assert_eq!(extraction.action_items, vec!["call".to_string()]);
         assert_eq!(extraction.open_points, vec!["where".to_string()]);
         assert_eq!(extraction.confidence, 0.9);

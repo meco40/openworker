@@ -204,19 +204,24 @@ impl<'a> ProjectQueries<'a> {
         project_id: Option<&str>,
     ) -> Result<(), MessageRepositoryError> {
         let normalized_user_id = normalize_user_id(Some(user_id));
-        let conversation: Option<(String, Option<String>)> = self
+        let conversation: Option<(Option<String>, Option<String>)> = self
             .db
             .query_row(
-                "SELECT id, persona_id FROM conversations WHERE id = ?1 AND user_id = ?2 LIMIT 1",
+                "SELECT master_workspace_id, persona_id FROM conversations WHERE id = ?1 AND user_id = ?2 LIMIT 1",
                 params![conversation_id, normalized_user_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let Some((_, conversation_persona_id)) = conversation else {
+        let Some((binding, conversation_persona_id)) = conversation else {
             return Err(MessageRepositoryError::Validation(
                 "Conversation not found.",
             ));
         };
+        if binding.is_some() && binding.as_deref() != project_id {
+            return Err(MessageRepositoryError::Validation(
+                "Dieses Master-Gespräch ist an sein Projekt gebunden.",
+            ));
+        }
 
         let mut next_project_id: Option<String> = None;
         if let Some(project_id) = project_id.filter(|value| !value.is_empty()) {

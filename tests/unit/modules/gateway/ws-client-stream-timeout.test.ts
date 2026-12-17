@@ -82,6 +82,24 @@ describe('GatewayClient requestStream timeout behavior', () => {
     await expect(requestPromise).resolves.toBeUndefined();
   });
 
+  it('ignores repeated frames and stops showing partial text after a gap until done', async () => {
+    vi.resetModules();
+    const { GatewayClient } = await import('@/modules/gateway/ws-client');
+    const client = new GatewayClient('ws://localhost:3000/ws');
+    const chunks: string[] = [];
+    const result = client.requestStream('chat.stream', { streamSequence: true }, (chunk) =>
+      chunks.push(chunk),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    const socket = MockBrowserWebSocket.instances[0];
+    const { id } = JSON.parse(socket.sent[0]);
+    for (const seq of [1, 1, 2, 4, 5, 6]) {
+      socket.emitFrame({ type: 'stream', id, seq, delta: 'a', done: seq === 5 });
+    }
+    await expect(result).resolves.toBeUndefined();
+    expect(chunks).toEqual(['a', 'a']);
+  });
+
   it('still rejects when no stream frame arrives within timeout', async () => {
     vi.resetModules();
     const { GatewayClient } = await import('@/modules/gateway/ws-client');

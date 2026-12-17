@@ -412,16 +412,27 @@ impl PersonaRepository {
         &self,
         input: &CreatePersonaInput,
     ) -> Result<PersonaProfile, PersonaRepositoryError> {
-        let id = uuid::Uuid::new_v4().to_string();
+        let persona_uuid = uuid::Uuid::new_v4();
+        let id = persona_uuid.to_string();
         let now = now_iso();
         let memory_persona_type = input
             .memory_persona_type
             .unwrap_or(MemoryPersonaType::General);
-        let slug = self.resolve_unique_slug_or_throw(&input.name)?;
         let allowed =
             normalize_allowed_tool_function_names(input.allowed_tool_function_names.as_deref());
 
-        self.transaction(|connection| {
+        let slug = self.transaction(|connection| {
+            // System personas share a display name. Keep the original workspace,
+            // but allocate a stable directory per additional Master owner.
+            let slug = match self.resolve_unique_slug_or_throw(&input.name) {
+                Err(PersonaRepositoryError::SlugConflict { slug })
+                    if input.system_persona_key == Some(SystemPersonaKey::Master)
+                        && slug == "master" =>
+                {
+                    format!("master_{}", persona_uuid.simple())
+                }
+                result => result?,
+            };
             connection.execute(
                 "INSERT INTO personas (id, name, slug, emoji, vibe, system_persona_key, preferred_model_id, model_hub_profile_id, memory_persona_type, is_autonomous, max_tool_calls, user_id, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
@@ -442,7 +453,7 @@ impl PersonaRepository {
                     now,
                 ],
             )?;
-            Ok(())
+            Ok(slug)
         })?;
 
         self.replace_allowed_tool_function_names(&id, &allowed, &now)?;

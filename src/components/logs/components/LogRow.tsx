@@ -23,7 +23,7 @@ export const LogRow: React.FC<LogRowProps> = ({ log, isCopied, onCopy }) => {
     <button
       type="button"
       onClick={() => onCopy(log)}
-      className={`group flex w-full cursor-pointer items-start px-4 py-1.5 text-left transition-colors hover:bg-zinc-900/50 ${
+      className={`group flex w-full cursor-pointer flex-wrap items-start gap-y-1 px-4 py-1.5 text-left transition-colors hover:bg-zinc-900/50 md:flex-nowrap ${
         log.level === 'error' ? 'bg-rose-500/[0.03]' : ''
       }`}
       title="Click to copy"
@@ -35,11 +35,11 @@ export const LogRow: React.FC<LogRowProps> = ({ log, isCopied, onCopy }) => {
         [{log.level.toUpperCase()}]
       </span>
       <span className={`w-24 shrink-0 font-bold ${sourceColor}`}>{log.source}</span>
-      <span className="flex-1 break-all text-zinc-400 transition-colors group-hover:text-zinc-200">
+      <span className="order-last min-w-0 basis-full break-all text-zinc-400 transition-colors group-hover:text-zinc-200 md:order-none md:flex-1">
         <span className="mr-2 text-zinc-600">[{log.category}]</span>
         {log.message}
       </span>
-      <span className="w-20 shrink-0 text-right text-zinc-700 tabular-nums">
+      <span className="ml-auto shrink-0 text-right text-zinc-700 tabular-nums md:w-20">
         {isCopied ? (
           <span className="font-bold text-emerald-500">Copied!</span>
         ) : (

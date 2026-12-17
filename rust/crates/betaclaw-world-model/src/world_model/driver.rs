@@ -306,6 +306,22 @@ fn parse_timestamptz(value: &str) -> Result<chrono::DateTime<chrono::Utc>, chron
         .map_err(|_| strict)
 }
 
+// Keep the existing text parser and use SQLx's binary time codecs at the DB boundary.
+fn sql_instant(value: chrono::DateTime<chrono::Utc>) -> Result<time::OffsetDateTime, PgError> {
+    let nanos =
+        i128::from(value.timestamp()) * 1_000_000_000 + i128::from(value.timestamp_subsec_nanos());
+    time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
+        .map_err(|error| PgError::new(error.to_string()))
+}
+
+fn from_sql_instant(
+    value: time::OffsetDateTime,
+) -> Result<chrono::DateTime<chrono::Utc>, sqlx_core::error::Error> {
+    chrono::DateTime::from_timestamp(value.unix_timestamp(), value.nanosecond()).ok_or_else(|| {
+        sqlx_core::error::Error::Decode("PostgreSQL timestamp outside supported range".into())
+    })
+}
+
 async fn run_statement(
     connection: &mut sqlx_postgres::PgConnection,
     statement: PgStatement,
@@ -356,17 +372,24 @@ async fn run_statement(
             (PgValue::Text(value), "UUID") => query.bind(
                 uuid::Uuid::parse_str(value).map_err(|error| PgError::new(error.to_string()))?,
             ),
-            (PgValue::Text(value), "TIMESTAMPTZ") => query.bind(
-                parse_timestamptz(value)
-                    .map_err(|error| invalid_parameter(index, "TIMESTAMPTZ", value, &error))?,
-            ),
-            (PgValue::Text(value), "TIMESTAMP") => query.bind(
-                chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
-                    .map_err(|error| invalid_parameter(index, "TIMESTAMP", value, &error))?,
-            ),
+            (PgValue::Text(value), "TIMESTAMPTZ") => query
+                .bind(sql_instant(parse_timestamptz(value).map_err(|error| {
+                    invalid_parameter(index, "TIMESTAMPTZ", value, &error)
+                })?)?),
+            (PgValue::Text(value), "TIMESTAMP") => {
+                let naive = chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
+                    .map_err(|error| invalid_parameter(index, "TIMESTAMP", value, &error))?;
+                let instant = sql_instant(naive.and_utc())?;
+                query.bind(time::PrimitiveDateTime::new(instant.date(), instant.time()))
+            }
             (PgValue::Text(value), "DATE") => query.bind(
-                chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                    .map_err(|error| invalid_parameter(index, "DATE", value, &error))?,
+                sql_instant(
+                    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+                        .map_err(|error| invalid_parameter(index, "DATE", value, &error))?
+                        .and_time(chrono::NaiveTime::MIN)
+                        .and_utc(),
+                )?
+                .date(),
             ),
             (PgValue::Text(value), "JSON" | "JSONB") => query.bind(
                 serde_json::from_str::<Value>(value)
@@ -393,11 +416,9 @@ async fn run_statement(
             (PgValue::Null, "FLOAT8") => query.bind(Option::<f64>::None),
             (PgValue::Null, "BOOL") => query.bind(Option::<bool>::None),
             (PgValue::Null, "UUID") => query.bind(Option::<uuid::Uuid>::None),
-            (PgValue::Null, "TIMESTAMPTZ") => {
-                query.bind(Option::<chrono::DateTime<chrono::Utc>>::None)
-            }
-            (PgValue::Null, "TIMESTAMP") => query.bind(Option::<chrono::NaiveDateTime>::None),
-            (PgValue::Null, "DATE") => query.bind(Option::<chrono::NaiveDate>::None),
+            (PgValue::Null, "TIMESTAMPTZ") => query.bind(Option::<time::OffsetDateTime>::None),
+            (PgValue::Null, "TIMESTAMP") => query.bind(Option::<time::PrimitiveDateTime>::None),
+            (PgValue::Null, "DATE") => query.bind(Option::<time::Date>::None),
             (PgValue::Null, "JSON" | "JSONB") => query.bind(Option::<Value>::None),
             (PgValue::Null, _) => query.bind(Option::<String>::None),
             (PgValue::Text(value), _) => query.bind(value.clone()),
@@ -588,14 +609,16 @@ fn decode_column(
             .or_else(|_| row.try_get::<String, _>(index).map(ColumnValue::Text)),
         "JSON" | "JSONB" => row.try_get::<Value, _>(index).map(ColumnValue::Json),
         "TIMESTAMPTZ" => row
-            .try_get::<chrono::DateTime<chrono::Utc>, _>(index)
+            .try_get::<time::OffsetDateTime, _>(index)
+            .and_then(from_sql_instant)
             .map(|value| ColumnValue::Text(format_timestamptz(value))),
         "TIMESTAMP" => row
-            .try_get::<chrono::NaiveDateTime, _>(index)
+            .try_get::<time::PrimitiveDateTime, _>(index)
+            .and_then(|value| from_sql_instant(value.assume_utc()))
             .map(|value| ColumnValue::Text(value.format("%Y-%m-%dT%H:%M:%S%.f").to_string())),
         "DATE" => row
-            .try_get::<chrono::NaiveDate, _>(index)
-            .map(|value| ColumnValue::Text(value.format("%Y-%m-%d").to_string())),
+            .try_get::<time::Date, _>(index)
+            .map(|value| ColumnValue::Text(value.to_string())),
         "TEXT[]" | "VARCHAR[]" | "BPCHAR[]" | "NAME[]" => row
             .try_get::<Vec<String>, _>(index)
             .map(ColumnValue::TextArray),

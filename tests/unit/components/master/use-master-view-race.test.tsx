@@ -234,6 +234,15 @@ describe('useMasterView race guards', () => {
     ]);
   });
 
+  it('keeps the personal Master available if task workspaces fail', async () => {
+    apiMocks.fetchWorkspaces.mockRejectedValueOnce(new Error('Workspace unavailable'));
+    apiMocks.fetchRuns.mockResolvedValue([]);
+    const { result } = renderHook(() => useMasterView());
+    await waitFor(() => expect(result.current.masterPersona?.id).toBe('master-1'));
+    expect(result.current.masterMode).toBe('system');
+    expect(result.current.workspaces).toEqual([]);
+  });
+
   it('ignores stale run list responses after workspace switch', async () => {
     const mainRuns = createDeferred<MasterRun[]>();
 

@@ -40,16 +40,16 @@ describe('Sidebar mobile navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
 
     const closeButton = screen.getByRole('button', { name: 'Close navigation' });
-    const profileButton = screen
-      .getAllByRole('button', { name: 'Operator Profile' })
+    const configButton = screen
+      .getAllByRole('button', { name: 'Gateway Config' })
       .at(-1) as HTMLElement;
 
-    profileButton.focus();
+    configButton.focus();
     fireEvent.keyDown(window, { key: 'Tab' });
     expect(closeButton).toHaveFocus();
 
     fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
-    expect(profileButton).toHaveFocus();
+    expect(configButton).toHaveFocus();
   });
 
   it('navigates, closes the drawer, and moves focus to main content', () => {

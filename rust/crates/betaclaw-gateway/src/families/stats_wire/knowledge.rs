@@ -187,7 +187,9 @@ async fn canonical_graph(
     let mut nodes = crate::hindsight::rows(
         db,
         scope,
-        r#"SELECT id::text,canonical_name AS label,category,owner,0 AS "aliasCount"
+        r#"SELECT id::text,canonical_name AS label,category,owner,
+          CASE WHEN jsonb_typeof(properties->'aliases')='array'
+               THEN jsonb_array_length(properties->'aliases') ELSE 0 END AS "aliasCount"
           FROM world_model_entities WHERE user_id=$1 AND persona_id=$2 AND workspace_id=$3
           AND created_at<=$5::timestamptz
           ORDER BY updated_at DESC,id LIMIT $4"#,

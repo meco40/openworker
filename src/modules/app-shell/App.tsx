@@ -9,7 +9,8 @@ import {
   Message,
   MessageAttachment,
 } from '@/shared/domain/types';
-import Sidebar from '@/components/Sidebar';
+import { NavigateView } from './navigation';
+import Sidebar, { shellLanguage } from '@/components/Sidebar';
 import { buildInitialShellState } from '@/modules/app-shell/useAppShellState';
 import {
   loadCoupledChannelsFromStorage,
@@ -52,6 +53,18 @@ const App: React.FC<AppProps> = ({ initialView }) => {
   const [chatStreamDebug, setChatStreamDebug] =
     useState<ChatStreamDebugState>(DEFAULT_CHAT_STREAM_DEBUG);
   const { activePersonaId, setDataEnabled, setActivePersonaDetailsEnabled } = usePersona();
+  const navigate = useCallback((view: View, studio?: 'avatar') => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('avatar');
+    url.searchParams.delete('studio');
+    if (view === View.MASTER && studio) url.searchParams.set('studio', studio);
+    if (view === View.CREATOR || view === View.MASTER) {
+      url.searchParams.set('view', view);
+    } else url.searchParams.delete('view');
+    if (url.href !== window.location.href)
+      window.history.replaceState(window.history.state, '', url);
+    setCurrentView(view);
+  }, []);
   const shouldEnableChatData = currentView === View.CHAT;
   const shouldEnableAgentRuntime = currentView === View.CHAT || currentView === View.CHANNELS;
   const shouldEnableChannelStateSync = currentView === View.CHAT || currentView === View.CHANNELS;
@@ -106,15 +119,16 @@ const App: React.FC<AppProps> = ({ initialView }) => {
     setMessages,
     handleAgentResponse,
   });
-  const { handleNewConversation, handleDeleteConversation } = useConversationActions({
-    activeConversationId,
-    activePersonaId,
-    conversations,
-    addEventLog,
-    setConversations,
-    setActiveConversationId,
-    setMessages,
-  });
+  const { handleNewConversation, handleDeleteConversation, handleRenameConversation } =
+    useConversationActions({
+      activeConversationId,
+      activePersonaId,
+      conversations,
+      addEventLog,
+      setConversations,
+      setActiveConversationId,
+      setMessages,
+    });
 
   useEffect(() => {
     saveCoupledChannelsToStorage(getClientStorage(), coupledChannels);
@@ -301,18 +315,19 @@ const App: React.FC<AppProps> = ({ initialView }) => {
     onUpdateCoupling: handleUpdateCoupling,
   });
 
+  const lang = shellLanguage(currentView);
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#0a0a0a] text-zinc-300">
+    <div lang={lang} className="flex h-dvh w-full overflow-hidden bg-[#0a0a0a] text-zinc-300">
       <a
         href="#main"
         data-testid="skip-link"
         className="absolute -top-16 left-2 z-50 rounded bg-white px-4 py-2 text-sm font-semibold text-black transition-[top] focus:top-2"
       >
-        Skip to main content
+        {lang === 'de' ? 'Zum Hauptinhalt' : 'Skip to main content'}
       </a>
       <Sidebar
         activeView={currentView}
-        onViewChange={setCurrentView}
+        onViewChange={navigate}
         gatewayConnectionState={gatewayConnectionState}
       />
       <main
@@ -321,32 +336,36 @@ const App: React.FC<AppProps> = ({ initialView }) => {
         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-none"
       >
         <AppShellHeader
+          lang={lang}
           metricsState={controlPlaneMetricsState}
           gatewayConnectionState={gatewayConnectionState}
         />
-        <AppShellViewContent
-          currentView={currentView}
-          gatewayState={gatewayState}
-          controlPlaneMetricsState={controlPlaneMetricsState}
-          scheduledTasks={scheduledTasks}
-          skills={skills}
-          setSkills={setSkills}
-          messages={messages}
-          conversations={conversations}
-          activeConversationId={activeConversationId}
-          activePersonaId={activePersonaId}
-          isAgentTyping={isServerResponding || isRuntimeAgentTyping}
-          chatStreamDebug={chatStreamDebug}
-          onSendMessage={sendChatMessage}
-          onSelectConversation={setActiveConversationId}
-          onNewConversation={handleNewConversation}
-          onDeleteConversation={handleDeleteConversation}
-          onDeleteMessage={handleDeleteMessage}
-          coupledChannels={coupledChannels}
-          onUpdateCoupling={handleUpdateCoupling}
-          onSimulateIncoming={(content, platform) => routeMessage(content, platform, 'user')}
-          onRespondApproval={respondChatApproval}
-        />
+        <NavigateView.Provider value={navigate}>
+          <AppShellViewContent
+            currentView={currentView}
+            gatewayState={gatewayState}
+            controlPlaneMetricsState={controlPlaneMetricsState}
+            scheduledTasks={scheduledTasks}
+            skills={skills}
+            setSkills={setSkills}
+            messages={messages}
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            activePersonaId={activePersonaId}
+            isAgentTyping={isServerResponding || isRuntimeAgentTyping}
+            chatStreamDebug={chatStreamDebug}
+            onSendMessage={sendChatMessage}
+            onSelectConversation={setActiveConversationId}
+            onNewConversation={handleNewConversation}
+            onRenameConversation={handleRenameConversation}
+            onDeleteConversation={handleDeleteConversation}
+            onDeleteMessage={handleDeleteMessage}
+            coupledChannels={coupledChannels}
+            onUpdateCoupling={handleUpdateCoupling}
+            onSimulateIncoming={(content, platform) => routeMessage(content, platform, 'user')}
+            onRespondApproval={respondChatApproval}
+          />
+        </NavigateView.Provider>
       </main>
     </div>
   );

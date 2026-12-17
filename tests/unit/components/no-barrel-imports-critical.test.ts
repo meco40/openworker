@@ -14,7 +14,6 @@ describe('critical client files avoid barrel imports', () => {
     const knowledgeHook = read('src/components/knowledge/hooks/useKnowledgeGraph.ts');
     const logsView = read('src/components/LogsView.tsx');
     const memoryView = read('src/components/MemoryView.tsx');
-    const profileView = read('src/components/ProfileView.tsx');
 
     expect(configEditor).not.toContain("from '@/components/config/hooks'");
     expect(configEditor).not.toContain("from '@/components/config/components'");
@@ -30,8 +29,5 @@ describe('critical client files avoid barrel imports', () => {
 
     expect(memoryView).not.toContain("from '@/components/memory/hooks'");
     expect(memoryView).not.toContain("from '@/components/memory/components'");
-
-    expect(profileView).not.toContain("from '@/components/profile/hooks'");
-    expect(profileView).not.toContain("from '@/components/profile/components'");
   });
 });

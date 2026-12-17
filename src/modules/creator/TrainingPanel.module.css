@@ -1,0 +1,341 @@
+.training {
+  container-type: inline-size;
+}
+
+.readiness {
+  margin-top: 12px;
+  padding-block: 10px 12px;
+  border-block: 1px solid var(--line);
+}
+
+.readiness > small:first-child {
+  margin-top: 0;
+}
+
+.measure {
+  margin-top: 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.measure > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.measure span {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.measure b {
+  margin-left: auto;
+}
+
+.measure svg {
+  width: 14px;
+  height: 14px;
+}
+
+.measure[data-complete='true'] b,
+.measure svg,
+.comparison th svg,
+.readiness output[data-ready='true'] {
+  color: var(--mint);
+}
+
+.measure progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 5px;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--mint);
+}
+
+.measure progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.measure progress::-webkit-progress-value {
+  background: var(--mint);
+  border-radius: 6px;
+}
+
+.measure progress::-moz-progress-bar {
+  background: var(--mint);
+  border-radius: 6px;
+}
+
+.readiness output {
+  display: block;
+  margin-top: 11px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.training [data-issue='true'] > small {
+  color: #fed199;
+}
+
+.training .options {
+  margin: 14px 0 0;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+}
+
+.options legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.training .options select,
+.training .clipSelect,
+.reference select {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #414551;
+  background: #191c24;
+  padding: 6px 8px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.training .options select,
+.training .clipSelect {
+  width: 100%;
+  min-height: 36px;
+}
+
+.options summary {
+  color: var(--mint);
+  cursor: pointer;
+  padding-block: 9px;
+}
+
+.options summary span {
+  display: inline-block;
+  color: var(--dim);
+  margin-left: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.options details label {
+  display: block;
+  margin: 6px 0 5px;
+  color: #e8eaf3;
+  font-weight: 600;
+}
+
+.options details select + label {
+  margin-top: 12px;
+}
+
+.options details[open] {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.training .share {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+
+.training .warning,
+.comparison tr[data-regression='true'] td:last-child {
+  color: #fed199;
+}
+
+.motion summary {
+  margin-top: 6px;
+  padding-block: 6px;
+  font-size: 12px;
+  color: var(--mint);
+  cursor: pointer;
+}
+
+.motion table {
+  width: 100%;
+  margin-block: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.motion th,
+.motion td {
+  text-align: right;
+  font-weight: 400;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.motion th:first-child {
+  text-align: left;
+}
+
+.motion thead th {
+  color: var(--dim);
+}
+
+.training .boundaries {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.boundaries label {
+  flex: 1;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.boundaries input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  margin-top: 5px;
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+  color: #f4f4fa;
+  border: 1px solid #414551;
+  border-radius: 6px;
+  background: #101014;
+}
+
+.boundaries input[aria-invalid='true'] {
+  border-color: #fed199;
+}
+
+.excluded summary {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.training summary:focus-visible,
+.speech textarea:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.training button.edit {
+  width: 100%;
+  margin-top: 10px;
+  background: var(--line);
+  font-size: 12px;
+}
+
+.edit svg {
+  width: 16px;
+  height: 16px;
+}
+
+.comparison th:first-child {
+  white-space: nowrap;
+}
+
+.comparison :is(th, td):last-child {
+  white-space: nowrap;
+}
+
+.reasons p strong {
+  color: #edeef5;
+}
+
+.reasons {
+  border-bottom: 1px solid var(--line);
+}
+
+.reasons[open] {
+  padding-bottom: 12px;
+}
+
+.reasons .clipSelect {
+  margin-top: 8px;
+}
+
+.reasons[open] summary {
+  padding-bottom: 1px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 260px) {
+  .training table.comparison,
+  .training .comparison thead th {
+    font-size: 10px;
+  }
+}
+
+@container (max-width: 250px) {
+  .options summary span {
+    display: block;
+    margin: 3px 0 0 12px;
+  }
+}
+
+.reference {
+  min-width: 0;
+}
+
+.speech .presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  grid-column: 1/-1;
+}
+
+.presets label {
+  margin-right: auto;
+}
+
+.speech .presets select {
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.speech .presets select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.speech .hint {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+}
+
+.hint span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.speech button.retry {
+  grid-column: 1/-1;
+  justify-self: start;
+  background: var(--line);
+}

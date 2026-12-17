@@ -69,7 +69,7 @@ const SkillsRegistry: React.FC<SkillsRegistryProps> = ({ skills, setSkills }) =>
   return (
     <div className="animate-in fade-in mx-auto max-w-6xl space-y-10 pb-20 duration-500">
       {/* Header */}
-      <header className="group relative flex items-center justify-between overflow-hidden rounded-[2.5rem] border border-zinc-800 bg-zinc-900/40 p-10 shadow-2xl">
+      <header className="group relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[2.5rem] border border-zinc-800 bg-zinc-900/40 p-5 shadow-2xl sm:p-8 xl:p-10">
         <div className="absolute top-0 right-0 -mt-40 -mr-40 h-80 w-80 rounded-full bg-indigo-600/10 blur-[100px]" />
         <div className="relative z-10">
           <h2 className="text-3xl font-black tracking-tight text-white uppercase">
@@ -79,7 +79,7 @@ const SkillsRegistry: React.FC<SkillsRegistryProps> = ({ skills, setSkills }) =>
             Extend agent capabilities. Installed skills become active tools in the KI context.
           </p>
         </div>
-        <div className="relative z-10 flex gap-3">
+        <div className="relative z-10 flex flex-wrap gap-3">
           <button
             onClick={handleSyncRefresh}
             disabled={clawHub.loading || skillActions.actionError !== ''}

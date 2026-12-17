@@ -68,26 +68,26 @@ describe('RunStatusBadge', () => {
     expect(html).toContain('class');
   });
 
-  it('renders "Executing" label for EXECUTING status', () => {
+  it('renders "In Bearbeitung" label for EXECUTING status', () => {
     const html = renderToStaticMarkup(createElement(RunStatusBadge, { status: 'EXECUTING' }));
-    expect(html).toContain('Executing');
+    expect(html).toContain('In Bearbeitung');
   });
 
-  it('renders "Awaiting Approval" label for AWAITING_APPROVAL status', () => {
+  it('renders "Wartet auf Freigabe" label for AWAITING_APPROVAL status', () => {
     const html = renderToStaticMarkup(
       createElement(RunStatusBadge, { status: 'AWAITING_APPROVAL' }),
     );
-    expect(html).toContain('Awaiting Approval');
+    expect(html).toContain('Wartet auf Freigabe');
   });
 
-  it('renders "Completed" label for COMPLETED status', () => {
+  it('renders "Abgeschlossen" label for COMPLETED status', () => {
     const html = renderToStaticMarkup(createElement(RunStatusBadge, { status: 'COMPLETED' }));
-    expect(html).toContain('Completed');
+    expect(html).toContain('Abgeschlossen');
   });
 
-  it('renders "Failed" label for FAILED status', () => {
+  it('renders "Fehlgeschlagen" label for FAILED status', () => {
     const html = renderToStaticMarkup(createElement(RunStatusBadge, { status: 'FAILED' }));
-    expect(html).toContain('Failed');
+    expect(html).toContain('Fehlgeschlagen');
   });
 
   it('includes pulse animation for active statuses', () => {
@@ -117,7 +117,7 @@ describe('RunList', () => {
         onSelectRun: () => {},
       }),
     );
-    expect(html).toContain('No runs yet');
+    expect(html).toContain('Noch keine Aufträge');
   });
 
   it('renders run titles', () => {
@@ -145,7 +145,7 @@ describe('RunList', () => {
         onSelectRun: () => {},
       }),
     );
-    expect(html).toContain('1 / 2');
+    expect(html).toContain('Seite 1 von 2');
   });
 
   it('does not show pagination when runs fit on one page', () => {
@@ -157,7 +157,7 @@ describe('RunList', () => {
         onSelectRun: () => {},
       }),
     );
-    expect(html).not.toContain('Prev');
+    expect(html).not.toContain('Zurück');
   });
 });
 
@@ -212,7 +212,7 @@ describe('MetricsPanel', () => {
 
   it('renders empty state when metrics is null', () => {
     const html = renderToStaticMarkup(createElement(MetricsPanel, { metrics: null }));
-    expect(html).toContain('Run Master once to populate metrics');
+    expect(html).toContain('Nach dem ersten Auftrag erscheinen hier die Kennzahlen.');
   });
 
   it('renders formatted percentages', () => {
@@ -223,9 +223,9 @@ describe('MetricsPanel', () => {
       generated_at: new Date().toISOString(),
     };
     const html = renderToStaticMarkup(createElement(MetricsPanel, { metrics }));
-    expect(html).toContain('85%');
-    expect(html).toContain('92%');
-    expect(html).toContain('78%');
+    expect(html).toContain('85 %');
+    expect(html).toContain('92 %');
+    expect(html).toContain('78 %');
   });
 
   it('renders metric labels', () => {
@@ -236,8 +236,8 @@ describe('MetricsPanel', () => {
       generated_at: new Date().toISOString(),
     };
     const html = renderToStaticMarkup(createElement(MetricsPanel, { metrics }));
-    expect(html).toContain('Completion');
-    expect(html).toContain('Verify Pass');
-    expect(html).toContain('Delegation');
+    expect(html).toContain('Abgeschlossene Aufträge');
+    expect(html).toContain('Bestandene Prüfungen');
+    expect(html).toContain('Erfolgreiche Aufgabenübertragung');
   });
 });

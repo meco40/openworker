@@ -68,7 +68,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
             </svg>
           </div>
           <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-            Create Master Run
+            Neuer Auftrag
           </h3>
         </div>
       </div>
@@ -87,11 +87,13 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
                       <span className="text-base">{persona?.emoji ?? '🧭'}</span>
                       <div>
                         <p className="font-semibold text-white">{persona?.name ?? 'Master'}</p>
-                        <p className="text-xs text-zinc-500">System persona managed via Settings</p>
+                        <p className="text-xs text-zinc-500">
+                          Die Systempersona verwaltest du in den Einstellungen.
+                        </p>
                       </div>
                     </div>
                     <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold tracking-widest text-amber-300 uppercase">
-                      Fixed
+                      Festgelegt
                     </span>
                   </div>
                 </div>
@@ -110,7 +112,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
                   onChange={(event) => onPersonaChange(event.target.value)}
                   className="w-full rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 transition-colors focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
                 >
-                  <option value="">Select Persona</option>
+                  <option value="">Persona auswählen</option>
                   {personas.map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.emoji ?? '🤖'} {entry.name}
@@ -126,7 +128,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
               htmlFor={workspaceControlId}
               className="block text-[11px] font-semibold tracking-wide text-zinc-500 uppercase"
             >
-              Workspace
+              Arbeitsbereich
             </label>
             {workspaces.length > 0 ? (
               <select
@@ -147,7 +149,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
                 value={workspaceId}
                 onChange={(e) => onWorkspaceChange(e.target.value)}
                 className="w-full rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100 transition-colors focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
-                placeholder="Default Workspace"
+                placeholder="Standardarbeitsbereich"
               />
             )}
           </div>
@@ -158,7 +160,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
             htmlFor={titleInputId}
             className="block text-[11px] font-semibold tracking-wide text-zinc-500 uppercase"
           >
-            Title
+            Titel
           </label>
           <input
             id={titleInputId}
@@ -173,7 +175,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
             htmlFor={contractTextareaId}
             className="block text-[11px] font-semibold tracking-wide text-zinc-500 uppercase"
           >
-            Contract
+            Auftragsbeschreibung
           </label>
           <textarea
             id={contractTextareaId}
@@ -181,7 +183,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
             onChange={(e) => onContractChange(e.target.value)}
             rows={4}
             className="w-full resize-none rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm leading-relaxed text-zinc-100 transition-colors focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
-            placeholder="Describe what Master should complete end-to-end."
+            placeholder="Beschreibe, was Master für dich erledigen soll."
           />
         </div>
 
@@ -214,10 +216,10 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
                     d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
                   />
                 </svg>
-                Working…
+                Wird bearbeitet…
               </span>
             ) : (
-              'Create Master Run'
+              'Auftrag erstellen'
             )}
           </button>
           <button
@@ -226,7 +228,7 @@ export const CreateRunForm: React.FC<CreateRunFormProps> = ({
             disabled={loading}
             className="rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-black tracking-widest text-zinc-300 uppercase transition-all hover:bg-zinc-800 hover:text-white active:scale-95 disabled:opacity-50"
           >
-            Refresh
+            Aktualisieren
           </button>
         </div>
       </div>

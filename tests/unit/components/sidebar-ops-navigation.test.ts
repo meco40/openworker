@@ -18,8 +18,8 @@ describe('Sidebar ops navigation', () => {
       ([, label]) => label,
     );
 
-    expect(navLabels).toContain('Instances');
-    expect(navLabels).toContain('Sessions');
+    expect(navLabels).not.toContain('Instances');
+    expect(navLabels).not.toContain('Sessions');
     expect(navLabels).toContain('Usage Stats');
     expect(navLabels).toContain('Cron');
     expect(navLabels).toContain('Nodes');

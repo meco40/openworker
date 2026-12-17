@@ -36,6 +36,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .await?;
     assert_eq!(result.rows[0],json!({"id":id,"at":"2026-10-29T00:00:00.000Z","payload":{"ok":true},"n":3,"label":"scope","ids":[id],"confidence":0.25}).as_object().unwrap().clone());
+    let temporal = session
+        .query(PgStatement::with_params(
+            "SELECT $1::timestamptz AS instant, $2::timestamp AS wall, $3::date AS day, $4::timestamp AS missing, $5::date AS absent",
+            vec![
+                PgValue::Text("1969-12-31T23:59:59.987654-01:00".into()),
+                PgValue::Text("1969-12-31T23:59:59.123456".into()),
+                PgValue::Text("2024-02-29".into()),
+                PgValue::Null,
+                PgValue::Null,
+            ],
+        ))
+        .await?;
+    let row = &temporal.rows[0];
+    assert_eq!(row["instant"], "1970-01-01T00:59:59.987Z");
+    assert_eq!(row["wall"], "1969-12-31T23:59:59.123456");
+    assert_eq!(row["day"], "2024-02-29");
+    assert!(row["missing"].is_null() && row["absent"].is_null());
     let cast = session
         .query(PgStatement::with_params(
             "SELECT $1::int4 + 1 AS value",

@@ -491,6 +491,9 @@ pub struct GatewayFunctionCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayResponse {
+    /// Local routing metadata. Never expose raw provider errors to the chat.
+    #[serde(skip)]
+    pub fallback_reason: Option<&'static str>,
     pub ok: bool,
     pub text: String,
     pub model: String,
@@ -513,6 +516,7 @@ impl GatewayResponse {
     ) -> Self {
         Self {
             ok: true,
+            fallback_reason: None,
             text: text.into(),
             model: model.into(),
             provider: provider.into(),
@@ -530,6 +534,7 @@ impl GatewayResponse {
     ) -> Self {
         Self {
             ok: false,
+            fallback_reason: None,
             text: String::new(),
             model: model.into(),
             provider: provider.into(),

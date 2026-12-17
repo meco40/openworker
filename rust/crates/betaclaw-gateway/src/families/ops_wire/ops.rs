@@ -1,8 +1,4 @@
-//! Ops routes: instances, nodes and sessions.
-//!
-//! Port of `app/api/ops/instances/route.ts` (GET), `app/api/ops/nodes/route.ts`
-//! (GET, POST) and `app/api/ops/sessions/route.ts` (GET). `app/api/ops/_shared/query.ts`
-//! is the `clamped_int` helper of the parent module.
+//! Node administration and operator-scoped inbox search.
 //!
 //! Nodes aggregates the channel bindings (S8), the automation scheduler (S10), the
 //! exec approvals (S11) and the personas. Health and doctor come from the
@@ -27,17 +23,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use super::ports::PortError;
-use super::{
-    clamped_int, error_json, iso_from_ms, js_parse_int, now_iso, query_param, require_user,
-    Services,
-};
+use super::{clamped_int, error_json, js_parse_int, now_iso, query_param, require_user, Services};
 use crate::state::SharedState;
 
 pub(super) fn router() -> Router<SharedState> {
     Router::new()
-        .route("/api/ops/instances", get(instances))
         .route("/api/ops/nodes", get(nodes_get).post(nodes_post))
-        .route("/api/ops/sessions", get(sessions))
+        .route("/api/channels/inbox/search", get(search_inbox))
 }
 
 /// The socket peer of a request, read from `ConnectInfo` as `auth_gate` reads it. A
@@ -84,45 +76,6 @@ fn caller_is_admin(state: &SharedState, headers: &HeaderMap, peer: &SocketPeer) 
 /// `docs/RUST_MIGRATION.md`.
 fn action_requires_admin(action: &str) -> bool {
     action != "bindings.setPersona"
-}
-
-/// `GET /api/ops/instances`
-async fn instances(State(state): State<SharedState>, headers: HeaderMap, uri: Uri) -> Response {
-    let user_id = match require_user(&headers) {
-        Ok(user_id) => user_id,
-        Err(response) => return response,
-    };
-    let limit = clamped_int(&uri, "limit", 25, 1, 100) as usize;
-    let registry = &state.registry;
-    let clients = registry.get_by_user_id(&user_id);
-    let connections: Vec<Value> = clients
-        .iter()
-        .take(limit)
-        .map(|client| {
-            json!({
-                "connId": &*client.conn_id,
-                "connectedAt": iso_from_ms(client.connected_at() as i64),
-                "subscriptionCount": client.subscriptions().len(),
-                "requestCount": client.request_count(),
-                "seq": client.sequence(),
-            })
-        })
-        .collect();
-    Json(json!({
-        "ok": true,
-        "instances": {
-            "global": {
-                "connectionCount": registry.connection_count(),
-                "userCount": registry.user_count(),
-            },
-            "currentUser": {
-                "connectionCount": clients.len(),
-                "connections": connections,
-            },
-            "generatedAt": now_iso(),
-        },
-    }))
-    .into_response()
 }
 
 /// A failure of the nodes route, with the status it answers.
@@ -644,7 +597,7 @@ async fn apply_mutation(
     }
 }
 
-/// `parseBooleanFlag` of the sessions route.
+/// `parseBooleanFlag` of inbox search.
 fn boolean_flag(uri: &Uri, key: &str, default: bool) -> bool {
     match query_param(uri, key) {
         None => default,
@@ -698,8 +651,8 @@ fn includes_search_hit(session: &Conversation, query: &str) -> bool {
     .any(|value| value.to_lowercase().contains(&needle))
 }
 
-/// `GET /api/ops/sessions`
-async fn sessions(
+/// `GET /api/channels/inbox/search`
+async fn search_inbox(
     State(state): State<SharedState>,
     peer: SocketPeer,
     headers: HeaderMap,
@@ -714,6 +667,7 @@ async fn sessions(
         .unwrap_or_default()
         .trim()
         .to_string();
+    let channel = query_param(&uri, "channel");
     let minutes = active_minutes(&uri);
     let include_global_requested = boolean_flag(&uri, "includeGlobal", false);
     let include_unknown = boolean_flag(&uri, "includeUnknown", true);
@@ -725,7 +679,7 @@ async fn sessions(
 
     let candidates = {
         let messages = state.messages.lock().await;
-        let own = match messages.list_conversations(limit, Some(user_id.as_str())) {
+        let own = match messages.list_conversations(200, Some(user_id.as_str())) {
             Ok(sessions) => sessions,
             Err(error) => {
                 return error_json(StatusCode::INTERNAL_SERVER_ERROR, error.to_string());
@@ -734,7 +688,7 @@ async fn sessions(
         if !include_global_applied {
             own
         } else {
-            let global = match messages.list_conversations(limit, None) {
+            let global = match messages.list_conversations(200, None) {
                 Ok(sessions) => sessions,
                 Err(error) => {
                     return error_json(StatusCode::INTERNAL_SERVER_ERROR, error.to_string());
@@ -753,6 +707,11 @@ async fn sessions(
     let cutoff = minutes.map(|m| chrono::Utc::now().timestamp_millis() - m * 60_000);
     let mut sessions: Vec<Conversation> = candidates
         .into_iter()
+        .filter(|session| {
+            channel
+                .as_deref()
+                .is_none_or(|value| session.channel_type.eq_ignore_ascii_case(value))
+        })
         .filter(|session| includes_search_hit(session, &query))
         .filter(|session| include_unknown || !is_unknown_session(session))
         .filter(
@@ -769,9 +728,13 @@ async fn sessions(
     });
     sessions.truncate(limit as usize);
 
-    let session_values: Vec<Value> = sessions
+    let results: Vec<Value> = sessions
         .iter()
-        .filter_map(|session| serde_json::to_value(session).ok())
+        .map(|session| {
+            let mut item = json!(session);
+            item["readOnly"] = json!(session.user_id != user_id);
+            item
+        })
         .collect();
     Json(json!({
         "ok": true,
@@ -783,7 +746,7 @@ async fn sessions(
             "includeGlobalApplied": include_global_applied,
             "includeUnknown": include_unknown,
         },
-        "sessions": session_values,
+        "conversations": results,
         "generatedAt": now_iso(),
     }))
     .into_response()
@@ -816,31 +779,6 @@ mod tests {
             .collect();
         let (status, body) = send(&state, &services, Method::GET, uri, &headers, None).await;
         (status.as_u16(), body)
-    }
-
-    #[tokio::test]
-    async fn instances_without_user_is_unauthorized() {
-        let scratch = scratch();
-        let (status, body) = get_json(&scratch, "/api/ops/instances", None).await;
-        assert_eq!(status, 401);
-        assert_eq!(
-            body,
-            serde_json::json!({ "ok": false, "error": "Unauthorized" })
-        );
-    }
-
-    #[tokio::test]
-    async fn instances_reports_the_registry_counts() {
-        let scratch = scratch();
-        let (status, body) = get_json(&scratch, "/api/ops/instances?limit=0", Some("user-a")).await;
-        assert_eq!(status, 200);
-        assert_eq!(body["ok"], true);
-        assert_eq!(body["instances"]["global"]["connectionCount"], 0);
-        assert_eq!(
-            body["instances"]["currentUser"]["connections"],
-            serde_json::json!([])
-        );
-        assert!(body["instances"]["generatedAt"].is_string());
     }
 
     #[tokio::test]
@@ -1058,19 +996,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sessions_without_user_is_unauthorized() {
+    async fn inbox_search_without_user_is_unauthorized() {
         let scratch = scratch();
-        let (status, body) = get_json(&scratch, "/api/ops/sessions", None).await;
+        let (status, body) = get_json(&scratch, "/api/channels/inbox/search", None).await;
         assert_eq!(status, 401);
         assert_eq!(body["error"], "Unauthorized");
     }
 
     #[tokio::test]
-    async fn sessions_echoes_the_clamped_query() {
+    async fn inbox_search_echoes_the_clamped_query() {
         let scratch = scratch();
         let (status, body) = get_json(
             &scratch,
-            "/api/ops/sessions?q=%20abc%20&limit=500&activeMinutes=0&includeUnknown=no",
+            "/api/channels/inbox/search?q=%20abc%20&limit=500&activeMinutes=0&includeUnknown=no",
             Some("user-a"),
         )
         .await;
@@ -1081,15 +1019,15 @@ mod tests {
         assert_eq!(body["query"]["includeUnknown"], false);
         assert_eq!(body["query"]["includeGlobalRequested"], false);
         assert_eq!(body["query"]["includeGlobalApplied"], false);
-        assert_eq!(body["sessions"], serde_json::json!([]));
+        assert_eq!(body["conversations"], serde_json::json!([]));
     }
 
     #[tokio::test]
-    async fn sessions_refuse_the_global_listing_without_operator() {
+    async fn inbox_search_refuse_the_global_listing_without_operator() {
         let scratch = scratch();
         let (status, body) = get_json(
             &scratch,
-            "/api/ops/sessions?includeGlobal=true",
+            "/api/channels/inbox/search?includeGlobal=true",
             Some("user-a"),
         )
         .await;
@@ -1099,7 +1037,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sessions_apply_the_global_listing_for_the_operator() {
+    async fn inbox_search_apply_the_global_listing_for_the_operator() {
         let scratch = scratch();
         let state = state_with_mc_token(&scratch, "admin-token");
         let services = fake_services(&scratch);
@@ -1107,7 +1045,7 @@ mod tests {
             &state,
             &services,
             Method::GET,
-            "/api/ops/sessions?includeGlobal=true",
+            "/api/channels/inbox/search?includeGlobal=true",
             &OPERATOR,
             None,
         )

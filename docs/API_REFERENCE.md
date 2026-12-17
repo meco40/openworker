@@ -10,9 +10,9 @@ Bei `POST /api/memory` legt `fcName` die Aktion fest. Der authentifizierte Benut
 
 ## Metadata
 
-- Purpose: Verbindliche Referenz aller aktuell implementierten HTTP-API-Routen unter `app/api` mit exportierten Methoden.
+- Purpose: Übersicht ausgewählter HTTP-API-Routen.
 - Scope: Route-/Methoden-Katalog und Domain-Gruppierung zum aktuellen Systemzustand.
-- Source of Truth: This document is derived from `app/api/**/route.ts` and overrides archived API documents on conflicts.
+- Source of Truth: [Rust-Routentabelle](../scripts/verify/route-table.json) und Handler unter `rust/crates/betaclaw-gateway/src`.
 - Last Reviewed: 2026-03-06
 - Related Runbooks: docs/runbooks/chat-cli-smoke-approval.md, docs/runbooks/gateway-config-production-rollout.md
 
@@ -20,11 +20,11 @@ Bei `POST /api/memory` legt `fcName` die Aktion fest. Der authentifizierte Benut
 
 ## Overview
 
-Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
+Der Katalog stammt aus der früheren Next.js-API und wird bereichsweise aktualisiert. Für die vollständige Liste gilt die Rust-Routentabelle.
 
 - Basis: `/api`
-- Quelle: exportierte Methoden in `app/api/**/route.ts`
-- Anzahl Routen: 110
+- Prüfung mit `pnpm run verify:route-coverage`
+- Rust-Routentabelle mit 130 Pfaden und 205 Kombinationen aus Methode und Pfad.
 
 ## Domain Summary
 
@@ -33,7 +33,7 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 | agents        |      5 |
 | auth          |      1 |
 | automations   |      6 |
-| channels      |     13 |
+| channels      |     14 |
 | clawhub       |      6 |
 | config        |      1 |
 | control-plane |      1 |
@@ -44,11 +44,11 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 | health        |      2 |
 | knowledge     |      1 |
 | logs          |      2 |
-| master        |     17 |
+| master        |     27 |
 | memory        |      1 |
 | model-hub     |     10 |
 | betaclaw      |      4 |
-| ops           |      3 |
+| ops           |      1 |
 | personas      |      4 |
 | security      |      2 |
 | skills        |      5 |
@@ -92,6 +92,7 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 | ------------------------ | ------------------------------------------- |
 | GET, POST, PATCH, DELETE | /api/channels/conversations                 |
 | GET                      | /api/channels/inbox                         |
+| GET                      | /api/channels/inbox/search                  |
 | GET, POST, DELETE        | /api/channels/messages                      |
 | GET                      | /api/channels/messages/attachments          |
 | POST, DELETE             | /api/channels/pair                          |
@@ -110,6 +111,12 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 - `v2` response: `items[]` and `page { limit, returned, hasMore, nextCursor, totalMatched }`
 - `v1` response: deprecated shape (`items`, `total`, `nextCursor`)
 - Vollstaendiger Contract: `docs/contracts/INBOX_V2_CONTRACT.md`
+
+#### /api/channels/inbox/search
+
+Die erweiterte Suche prüft die letzten 200 Unterhaltungen pro Abfragebereich. `q` durchsucht Titel, Kanal, Gesprächs-ID, externe Chat-ID und Persona-ID. `channel` grenzt den Kanal ein, `activeMinutes` die Aktivität auf 1 bis 10.080 Minuten. `includeUnknown=false` blendet Chats ohne Persona aus. `limit` begrenzt die Treffer auf 1 bis 200. Bei `includeGlobal=true` erhält nur der Operator eine globale Übersicht. `query.includeGlobalApplied` bestätigt den tatsächlichen Umfang. Fremde Einträge sind mit `readOnly` markiert.
+
+Die Inbox erstellt benannte WebChats über `POST /api/channels/conversations`. Zum Umbenennen sendet sie `conversationId` und einen nicht leeren `title` per `PATCH` an dieselbe Route. Die Änderung ist auf eigene Chats beschränkt und löst `inbox.updated` aus.
 
 ### /api/clawhub
 
@@ -188,10 +195,15 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 | ------------------------ | ----------------------------------- |
 | GET                      | /api/master/approvals               |
 | POST                     | /api/master/approvals/[id]/decision |
+| GET, POST, PATCH         | /api/master/conversations           |
 | GET                      | /api/master/events                  |
 | POST                     | /api/master/gmail                   |
+| GET, POST, PATCH, DELETE | /api/master/memories                |
+| POST                     | /api/master/memories/schedule       |
+| GET, PUT                 | /api/master/model-roles             |
 | GET                      | /api/master/metrics                 |
 | GET, POST, PATCH, DELETE | /api/master/notes                   |
+| POST                     | /api/master/private                 |
 | GET, POST, PATCH, DELETE | /api/master/reminders               |
 | GET, PATCH, DELETE       | /api/master/reminders/[id]          |
 | POST                     | /api/master/reminders/[id]/fire     |
@@ -201,10 +213,22 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 | GET, POST                | /api/master/runs/[id]/delegations   |
 | POST                     | /api/master/runs/[id]/feedback      |
 | GET, PUT                 | /api/master/settings                |
+| GET                      | /api/master/speech                  |
+| POST                     | /api/master/speech/synthesize       |
+| POST                     | /api/master/speech/transcribe       |
 | GET                      | /api/master/subagents               |
 | GET, PATCH               | /api/master/subagents/[id]          |
+| GET, POST                | /api/master/training                |
 | GET                      | /api/master/voice-session           |
 
+- `/api/master/conversations` lists personal WebChats or project conversations filtered by `workspaceId` and active pipeline entries (GET), creates a conversation from `title` and an optional immutable `workspaceId` (POST) and saves `conversationId` and `modelOverride` (PATCH). An empty override restores the default, a model name permits fallback and `fixed:<entryId>` selects one active model and account. Messages use `chat.stream` or `/api/channels/messages`. Setting `streamSequence: true` adds a per-request `seq` starting at 1 to every stream frame.
+- `GET /api/master/conversations?approvalsOnly=true` returns `{ok, approvals}` for the authenticated user's personal Master chats or the specified `workspaceId`. Each live request includes `conversationId`, `title`, `token`, `command`, `toolId`, `toolFunctionName` and `expiresAt` (Unix milliseconds). Submit decisions via `chat.approval.respond`. A token expires after 30 minutes, on consumption or on gateway restart. The task approval API is separate.
+- `/api/master/memories` stores personal entries. PATCH requires `action` (confirm or correct), `id` and `revision`. Correction requires new `content` and clears confirmation. DELETE requires `id` and `revision`.
+- `/api/master/model-roles` reads or updates planning, code and subagent preferences for the current user, Master persona and profile.
+- `/api/master/private` sends a bounded text exchange to a single selected model account without WebChat storage, tool calls, memory retrieval or prompt logging. Provider retention policies apply.
+- `/api/master/memories/schedule` schedules a copy of a confirmed memory with explicit consent and revision checking.
+- `/api/master/speech` reports available input and output providers. Transcription and synthesis use separate server credentials. See the [Master guide](MASTER_PAGE_GUIDE.md).
+- `/api/master/training` reads the current state by `personaId`. POST requires `personaId`, `revision` and `action` (add, rate, delete, start, step, cancel, approve or rollback).
 - `/api/master/settings` is available only while `MASTER_SYSTEM_PERSONA_ENABLED` is enabled; otherwise it returns `404` and the Master UI falls back to legacy persona-scoped operation.
 - `/api/master/events` is available only while `MASTER_OPERATOR_EVENTS_ENABLED` is enabled; otherwise it returns `404`.
 - `/api/master/settings` now returns and persists `toolPolicy { security, ask, allowlist }`.
@@ -241,11 +265,9 @@ Diese Referenz beschreibt den **aktuellen** API-Stand der Codebasis.
 
 ### /api/ops
 
-| Methods   | Route              |
-| --------- | ------------------ |
-| GET       | /api/ops/instances |
-| GET, POST | /api/ops/nodes     |
-| GET       | /api/ops/sessions  |
+| Methods   | Route          |
+| --------- | -------------- |
+| GET, POST | /api/ops/nodes |
 
 ### /api/personas
 

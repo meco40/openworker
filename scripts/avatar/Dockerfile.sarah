@@ -1,0 +1,9 @@
+ARG BASE=python:3.11-slim
+FROM ${BASE}
+ARG RUNTIME=onnxruntime
+RUN python -m pip install --no-cache-dir --target /voice --no-deps supertonic==1.3.1 && \
+    python -m pip install --no-cache-dir --target /voice numpy==2.4.6 scipy==1.17.1 ${RUNTIME}==1.23.2
+ENV PYTHONPATH=/voice OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    LD_LIBRARY_PATH=/opt/conda/lib/python3.11/site-packages/nvidia/cudnn/lib:${LD_LIBRARY_PATH} \
+    CUDA_CACHE_PATH=/tmp/cuda
+ENTRYPOINT ["python", "-Bu", "/sarah.py"]

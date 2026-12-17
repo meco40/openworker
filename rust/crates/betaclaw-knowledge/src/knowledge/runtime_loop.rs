@@ -203,6 +203,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn timer_retries_after_a_failed_ingestion_without_a_manual_tick() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let mut config = options(attempts.clone(), Arc::new(AtomicUsize::new(0)), true);
+        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        config.interval = Duration::from_millis(10);
+        config.run_ingestion = Arc::new(move || {
+            let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+            let sent = sent.clone();
+            Box::pin(async move {
+                if attempt == 0 {
+                    return Err("empty extraction response".into());
+                }
+                let _ = sent.send(attempt);
+                Ok(())
+            })
+        });
+        let worker = KnowledgeRuntimeLoop::new(config);
+        worker.start();
+        let retried = tokio::time::timeout(Duration::from_secs(3), received.recv()).await;
+        worker.stop();
+        assert_eq!(retried.unwrap(), Some(1));
+    }
+
+    #[tokio::test]
     async fn a_disabled_loop_never_starts_its_timer() {
         let loop_ = KnowledgeRuntimeLoop::new(options(
             Arc::new(AtomicUsize::new(0)),

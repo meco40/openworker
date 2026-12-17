@@ -23,12 +23,18 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::row_mappers::to_conversation;
+use super::row_mappers::to_conversation as map_conversation;
 use super::trace::{log_inbox_db_query, QueryTimer};
 use super::types::{
     normalize_user_id, now_iso, scoped_user_id, Conversation, CreateConversationInput,
     MessageRepositoryError,
 };
+
+fn to_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
+    let mut conversation = map_conversation(row)?;
+    conversation.workspace_id = row.get("master_workspace_id")?;
+    Ok(conversation)
+}
 
 /// `ConversationQueries` from `conversations.ts:9`.
 pub struct ConversationQueries<'a> {
@@ -234,17 +240,155 @@ impl<'a> ConversationQueries<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
+    pub fn list_master_chats(
+        &self,
+        persona_id: &str,
+        user_id: &str,
+        limit: i64,
+    ) -> Result<Vec<Conversation>, MessageRepositoryError> {
+        self.list_scoped_master_chats(persona_id, user_id, None, limit)
+    }
+
+    pub fn list_scoped_master_chats(
+        &self,
+        persona_id: &str,
+        user_id: &str,
+        workspace_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<Conversation>, MessageRepositoryError> {
+        let mut statement = self.db.prepare(
+            "SELECT c.* FROM conversations c
+             WHERE c.user_id = ?1 AND c.persona_id = ?2
+               AND c.channel_type = 'WebChat'
+               AND c.master_workspace_id IS ?3
+               AND (
+                   (?3 IS NULL AND c.external_chat_id GLOB
+                       'master-????????-????-????-????-????????????')
+                   OR
+                   (?3 IS NOT NULL AND c.external_chat_id GLOB
+                       'master-project-????????-????-????-????-????????????'
+                    AND EXISTS (
+                        SELECT 1 FROM persona_projects p
+                        WHERE p.id = c.master_workspace_id
+                          AND p.user_id = c.user_id
+                          AND p.persona_id = c.persona_id
+                    ))
+               )
+             ORDER BY c.updated_at DESC, c.id DESC LIMIT ?4",
+        )?;
+        let rows = statement.query_map(
+            params![
+                normalize_user_id(Some(user_id)),
+                persona_id,
+                workspace_id,
+                limit
+            ],
+            to_conversation,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn create_master_project_chat(
+        &self,
+        user_id: &str,
+        persona_id: &str,
+        workspace_id: &str,
+        title: &str,
+    ) -> Result<Option<Conversation>, MessageRepositoryError> {
+        if [user_id, persona_id, workspace_id, title]
+            .iter()
+            .any(|value| value.trim().is_empty())
+        {
+            return Ok(None);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let external = format!("master-project-{}", uuid::Uuid::new_v4());
+        let tx = self.db.unchecked_transaction()?;
+        let inserted = tx.execute(
+            "INSERT INTO conversations (
+                id, channel_type, external_chat_id, user_id, persona_id,
+                master_workspace_id, title, created_at, updated_at
+             )
+             SELECT ?1, 'WebChat', ?2, p.user_id, p.persona_id, p.id, ?3, ?4, ?4
+             FROM persona_projects p
+             WHERE p.user_id = ?5 AND p.persona_id = ?6 AND p.id = ?7",
+            params![
+                id,
+                external,
+                title,
+                now_iso(),
+                user_id,
+                persona_id,
+                workspace_id
+            ],
+        )?;
+        if inserted != 1 {
+            return Ok(None);
+        }
+        tx.execute(
+            "INSERT INTO conversation_project_state
+             (conversation_id,user_id,active_project_id,guard_approved_without_project,updated_at)
+             VALUES (?1,?2,?3,0,?4)",
+            params![id, user_id, workspace_id, now_iso()],
+        )?;
+        let chat = tx.query_row(
+            "SELECT * FROM conversations WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id],
+            to_conversation,
+        )?;
+        tx.commit()?;
+        Ok(Some(chat))
+    }
+
+    pub fn update_master_model(
+        &self,
+        id: &str,
+        user_id: &str,
+        persona_id: &str,
+        workspace_id: Option<&str>,
+        model_override: Option<&str>,
+    ) -> Result<bool, MessageRepositoryError> {
+        let changed = self.db.execute(
+            "UPDATE conversations
+             SET model_override = ?1, updated_at = ?2
+             WHERE id = ?3 AND user_id = ?4 AND persona_id = ?5
+               AND channel_type = 'WebChat'
+               AND master_workspace_id IS ?6
+               AND (
+                   (?6 IS NULL AND external_chat_id GLOB
+                       'master-????????-????-????-????-????????????')
+                   OR
+                   (?6 IS NOT NULL AND external_chat_id GLOB
+                       'master-project-????????-????-????-????-????????????'
+                    AND EXISTS (
+                        SELECT 1 FROM persona_projects p
+                        WHERE p.id = ?6 AND p.user_id = ?4 AND p.persona_id = ?5
+                    ))
+               )",
+            params![
+                model_override,
+                now_iso(),
+                id,
+                user_id,
+                persona_id,
+                workspace_id
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// `updateConversationTitle` from `conversations.ts:154-159`.
     pub fn update_conversation_title(
         &self,
         id: &str,
         title: &str,
-    ) -> Result<(), MessageRepositoryError> {
-        self.db.execute(
-            "UPDATE conversations SET title = ?1, updated_at = ?2 WHERE id = ?3",
-            params![title, now_iso(), id],
+        user_id: &str,
+    ) -> Result<bool, MessageRepositoryError> {
+        let changed = self.db.execute(
+            "UPDATE conversations SET title = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4",
+            params![title, now_iso(), id, user_id],
         )?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     /// `getDefaultWebChatConversation` from `conversations.ts:161-169`.

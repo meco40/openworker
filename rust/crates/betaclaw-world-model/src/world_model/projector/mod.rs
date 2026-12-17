@@ -5,5 +5,6 @@
 
 pub mod idempotency;
 pub mod normalize_extraction;
+pub mod person_identity;
 pub mod project_window;
 pub mod types;

@@ -158,6 +158,7 @@ pub async fn dispatch_openai_compatible_chat(
             None => parse_openai_compatible_sse_response(&response.body, None),
         };
         return Ok(GatewayResponse {
+            fallback_reason: None,
             ok: true,
             text: strip_thinking_blocks(&parsed.text),
             model: parsed.model.unwrap_or_else(|| request.model.clone()),

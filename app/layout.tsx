@@ -15,6 +15,19 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      {process.env.BETACLAW_DEV_CHILD === 'web-ui' && process.env.NODE_ENV === 'development' && (
+        <head>
+          {/* A previous localhost worker can forward a navigation as a plain fetch.
+              Move the document before hydration even when the HTTP redirect was lost. */}
+          <script>{`
+            if (['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(location.hostname)) {
+              const target = new URL(location.href);
+              target.hostname = 'betaclaw.localhost';
+              location.replace(target.href);
+            }
+          `}</script>
+        </head>
+      )}
       <body>
         <AppClientProviders>{children}</AppClientProviders>
       </body>

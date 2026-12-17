@@ -1,0 +1,100 @@
+.timeline {
+  --accent: var(--studio-mint, #85e7c4);
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-inline: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline[data-kind='Lernausschluss'] {
+  --accent: #f3cf9d;
+}
+
+.scale {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.scale span:last-child {
+  text-align: right;
+}
+
+.track,
+.bars {
+  position: relative;
+  background: linear-gradient(90deg, #48525d 1px, transparent 1px) 0 0 / 10% 100% #101419;
+}
+
+.selection,
+.playhead {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+}
+
+.selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-inline: 1px solid var(--accent);
+}
+
+.playhead {
+  width: 2px;
+  background: white;
+}
+
+.timeline .track input[type='range'] {
+  position: relative;
+  display: block;
+  width: calc(100% + 16px);
+  height: 28px;
+  margin: 0 -8px;
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+}
+
+.track input::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--accent);
+  width: 16px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.track input::-moz-range-thumb {
+  background: var(--accent);
+  width: 16px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+}
+
+.bars {
+  max-height: 112px;
+  overflow: hidden auto;
+}
+
+.timeline .bars button[type='button'] {
+  position: absolute;
+  min-height: 26px;
+  min-width: 4px;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: white;
+  background: color-mix(in srgb, var(--accent) 25%, #101419);
+  outline-offset: -3px;
+}
+
+.bars button span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.timeline .bars button[type='button']:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: #101419;
+}

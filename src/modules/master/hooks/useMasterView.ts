@@ -127,7 +127,7 @@ export interface UseMasterViewResult {
   setSelectedRunId: (id: string | null) => void;
   setRunsPage: (page: number) => void;
   dismissStatus: () => void;
-  createRun: () => Promise<void>;
+  createRun: () => Promise<boolean>;
   startRun: (runId: string) => Promise<void>;
   exportRun: (runId: string) => Promise<void>;
   cancelRun: (runId: string) => Promise<void>;
@@ -502,11 +502,11 @@ export function useMasterView(): UseMasterViewResult {
   const createRun = useCallback(async () => {
     if (!selectedPersonaId || !workspaceId) {
       showStatus({ tone: 'error', text: 'Master persona settings are still loading.' });
-      return;
+      return false;
     }
     if (!runContract.trim()) {
       showStatus({ tone: 'error', text: 'Contract is required.' });
-      return;
+      return false;
     }
     setLoadingAction('creating');
     try {
@@ -523,8 +523,10 @@ export function useMasterView(): UseMasterViewResult {
       setSelectedRunId(run.id);
       setSelectedRunDetail(null);
       await loadRunDetail(run.id, selectedPersonaId, workspaceId, scopeTokenRef.current);
+      return true;
     } catch (error) {
       showStatus({ tone: 'error', text: toErrorMessage(error) });
+      return false;
     } finally {
       setLoadingAction(null);
     }
@@ -706,31 +708,28 @@ export function useMasterView(): UseMasterViewResult {
   // ── Effects ────────────────────────────────────────────────────────────────
 
   useEffect(() => {
+    // The personal conversation does not depend on the task workspace list.
+    void fetchWorkspaces()
+      .then(setWorkspaces)
+      .catch((error) => {
+        showStatus({ tone: 'error', text: toErrorMessage(error) });
+      });
     const loadInitialState = async () => {
       try {
-        const [nextSettings, nextWorkspaces] = await Promise.all([
-          fetchMasterSettings(),
-          fetchWorkspaces(),
-        ]);
-        applySystemSettingsSnapshot(nextSettings);
-        setWorkspaces(nextWorkspaces);
+        applySystemSettingsSnapshot(await fetchMasterSettings());
       } catch (error) {
         if (!isMasterSystemPersonaDisabledError(error)) {
           showStatus({ tone: 'error', text: toErrorMessage(error) });
           return;
         }
         try {
-          const [legacyPersonas, nextWorkspaces] = await Promise.all([
-            fetchMasterPersonas(),
-            fetchWorkspaces(),
-          ]);
+          const legacyPersonas = await fetchMasterPersonas();
           const initialPersona = legacyPersonas[0] ?? null;
           setMasterMode('legacy');
           setMasterSettings(null);
           setAvailablePersonas(legacyPersonas);
           setMasterPersona(initialPersona);
           setSelectedPersonaId(initialPersona?.id ?? '');
-          setWorkspaces(nextWorkspaces);
         } catch (legacyError) {
           showStatus({ tone: 'error', text: toErrorMessage(legacyError) });
         }

@@ -2,6 +2,7 @@ import React from 'react';
 import type { ApprovalDecision, MasterApprovalRequest } from '@/modules/master/types';
 
 interface ApprovalQueuePanelProps {
+  taskOnly?: boolean;
   approvals: MasterApprovalRequest[];
   loading: boolean;
   onDecide: (approvalRequestId: string, decision: ApprovalDecision) => void;
@@ -10,12 +11,22 @@ interface ApprovalQueuePanelProps {
 const DECISIONS: ApprovalDecision[] = ['approve_once', 'approve_always', 'deny'];
 
 function decisionLabel(decision: ApprovalDecision): string {
-  if (decision === 'approve_once') return 'Approve Once';
-  if (decision === 'approve_always') return 'Approve Always';
-  return 'Deny';
+  if (decision === 'approve_once') return 'Einmal erlauben';
+  if (decision === 'approve_always') return 'Immer erlauben';
+  return 'Ablehnen';
 }
 
+const RISK_LABELS = new Map<string, string>([
+  ['none', 'Kein Risiko'],
+  ['low', 'Geringes Risiko'],
+  ['medium', 'Mittleres Risiko'],
+  ['high', 'Hohes Risiko'],
+  ['critical', 'Kritisches Risiko'],
+  ['unknown', 'Unbekanntes Risiko'],
+]);
+
 export function ApprovalQueuePanel({
+  taskOnly,
   approvals,
   loading,
   onDecide,
@@ -28,14 +39,14 @@ export function ApprovalQueuePanel({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-              Approval Queue
+              {taskOnly ? 'Aufgaben' : 'Offene Freigaben'}
             </h3>
             <p className="mt-1 text-sm text-zinc-500">
-              Pending tool actions that require an operator decision.
+              Entscheide, welche Werkzeugaktionen Master ausführen darf.
             </p>
           </div>
           <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-semibold text-amber-300">
-            {pendingApprovals.length} pending
+            {pendingApprovals.length} offen
           </span>
         </div>
       </div>
@@ -43,29 +54,37 @@ export function ApprovalQueuePanel({
       <div className="space-y-3 p-4">
         {pendingApprovals.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/40 px-4 py-6 text-center text-sm text-zinc-500">
-            No pending approvals.
+            {taskOnly ? 'Keine offenen Aufgabenfreigaben.' : 'Keine offenen Freigaben.'}
           </div>
         ) : (
           pendingApprovals.map((approval) => (
             <article
               key={approval.id}
-              className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4"
+              className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 [overflow-wrap:anywhere]"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-white">{approval.summary}</p>
                   <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                    {approval.actionType} · {approval.toolName} · {approval.riskLevel}
+                    <span className="sr-only">Aktion: </span>
+                    {approval.actionType} · <span className="sr-only">Werkzeug: </span>
+                    {approval.toolName} ·{' '}
+                    {RISK_LABELS.get(approval.riskLevel.toLowerCase()) ??
+                      `Risikostufe: ${approval.riskLevel}`}
                   </p>
                 </div>
                 <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[10px] text-zinc-400">
+                  <span className="sr-only">Auftrag: </span>
                   {approval.runId}
                 </span>
               </div>
               <p className="mt-3 rounded-lg bg-zinc-900/70 px-3 py-2 text-xs leading-relaxed text-zinc-300">
                 {approval.prompt}
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <fieldset
+                aria-label={`Freigabe für ${approval.summary}`}
+                className="mt-3 flex flex-wrap gap-2"
+              >
                 {DECISIONS.map((decision) => (
                   <button
                     key={decision}
@@ -77,7 +96,7 @@ export function ApprovalQueuePanel({
                     {decisionLabel(decision)}
                   </button>
                 ))}
-              </div>
+              </fieldset>
             </article>
           ))
         )}

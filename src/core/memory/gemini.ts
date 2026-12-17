@@ -1,14 +1,22 @@
-import { Type, FunctionDeclaration } from '@google/genai';
+interface FunctionDeclaration {
+  name: string;
+  description: string;
+  parameters: {
+    type: 'OBJECT';
+    properties: Record<string, { type: 'STRING' | 'NUMBER'; description: string; enum?: string[] }>;
+    required: string[];
+  };
+}
 
 export const memoryStoreSpec: FunctionDeclaration = {
   name: 'core_memory_store',
   description:
     "INTERNAL CORE: Persist critical information, user preferences, or 'lessons learned' to the system's long-term memory graph.",
   parameters: {
-    type: Type.OBJECT,
+    type: 'OBJECT',
     properties: {
       type: {
-        type: Type.STRING,
+        type: 'STRING',
         enum: [
           'fact',
           'preference',
@@ -19,8 +27,8 @@ export const memoryStoreSpec: FunctionDeclaration = {
         ],
         description: 'The category of memory.',
       },
-      content: { type: Type.STRING, description: 'The information to be remembered.' },
-      importance: { type: Type.NUMBER, description: 'Priority level (1-5).' },
+      content: { type: 'STRING', description: 'The information to be remembered.' },
+      importance: { type: 'NUMBER', description: 'Priority level (1-5).' },
     },
     required: ['type', 'content'],
   },
@@ -31,9 +39,9 @@ export const memoryRecallSpec: FunctionDeclaration = {
   description:
     "INTERNAL CORE: Retrieve historical data or context from the system's long-term memory graph based on a semantic query.",
   parameters: {
-    type: Type.OBJECT,
+    type: 'OBJECT',
     properties: {
-      query: { type: Type.STRING, description: 'The topic or fact to search for in memory.' },
+      query: { type: 'STRING', description: 'The topic or fact to search for in memory.' },
     },
     required: ['query'],
   },
@@ -44,13 +52,13 @@ export const taskScheduleSpec: FunctionDeclaration = {
   description:
     'Schedule a reminder or a proactive message for a specific future time. Use this for appointments, deadlines, or when the user asks to be reminded.',
   parameters: {
-    type: Type.OBJECT,
+    type: 'OBJECT',
     properties: {
       time_iso: {
-        type: Type.STRING,
+        type: 'STRING',
         description: 'The exact ISO 8601 timestamp for the reminder (e.g., 2025-05-20T10:00:00Z).',
       },
-      message: { type: Type.STRING, description: 'The content of the reminder to be sent.' },
+      message: { type: 'STRING', description: 'The content of the reminder to be sent.' },
     },
     required: ['time_iso', 'message'],
   },

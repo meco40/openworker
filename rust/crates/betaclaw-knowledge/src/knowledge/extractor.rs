@@ -37,6 +37,8 @@
 //!   `new Date()`.
 //! * `sourceSeq` values are truncated to `i64` (see `entity_extractor.rs`).
 
+mod evidence;
+
 use std::future::Future;
 use std::sync::LazyLock;
 
@@ -80,6 +82,7 @@ pub struct KnowledgeExtractionInput {
     pub persona_id: String,
     pub messages: Vec<StoredMessage>,
     pub persona_context: Option<ExtractionPersonaContext>,
+    pub recent_facts: Vec<(String, String)>,
 }
 
 /// `KnowledgeExtractionResult` (`extractor.ts:37-44`).
@@ -87,6 +90,13 @@ pub struct KnowledgeExtractionInput {
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeExtractionResult {
     pub facts: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fact_subjects: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fact_evidence: std::collections::BTreeMap<
+        String,
+        crate::world_model::projector::normalize_extraction::FactEvidence,
+    >,
     pub teaser: String,
     pub episode: String,
     pub meeting_ledger: KnowledgeMeetingLedger,
@@ -369,6 +379,8 @@ fn build_fallback(input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult
 
     KnowledgeExtractionResult {
         facts: safe_facts.clone(),
+        fact_evidence: Default::default(),
+        fact_subjects: Default::default(),
         teaser: fit_word_range(&teaser_base, 80, 150, "kontext"),
         episode: fit_word_range(&episode_base, 400, 800, "detail"),
         events: Vec::new(),
@@ -464,6 +476,7 @@ fn parse_raw_events(raw: Option<&Value>) -> Vec<ExtractedEvent> {
 
 /// The parsed model output before the event and entity normalisation.
 struct ParsedPayload {
+    fact_subjects: std::collections::BTreeMap<String, String>,
     facts: Vec<String>,
     teaser: String,
     episode: String,
@@ -492,10 +505,35 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
     let parsed = parse_json_object(raw)?;
     let record = parsed.as_object()?;
 
-    let facts: Vec<String> = sanitize_knowledge_facts(&to_string_array(record.get("facts")))
+    // Keep the subject attached through filtering, splitting and deduplication.
+    // Older model responses contain plain strings.
+    let mut facts = Vec::new();
+    let mut fact_subjects = std::collections::BTreeMap::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in record
+        .get("facts")
+        .and_then(Value::as_array)
         .into_iter()
-        .take(20)
-        .collect();
+        .flatten()
+    {
+        let Some(text) = item.get("text").unwrap_or(item).as_str() else {
+            continue;
+        };
+        let subject = item
+            .get("subject")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        for fact in sanitize_knowledge_facts(&[text]) {
+            if facts.len() >= 20 || !seen.insert(fact.to_lowercase()) {
+                continue;
+            }
+            if let Some(name) = subject {
+                fact_subjects.insert(fact.clone(), name.to_owned());
+            }
+            facts.push(fact);
+        }
+    }
     let teaser = fit_word_range(
         &js_string_or_empty(record.get("teaser")),
         80,
@@ -522,13 +560,8 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
         .trim()
         .to_string();
 
-    let facts = if facts.is_empty() {
-        build_fallback(input).facts
-    } else {
-        facts
-    };
-
     Some(ParsedPayload {
+        fact_subjects,
         facts,
         teaser,
         episode,
@@ -568,19 +601,31 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
 #[derive(Debug, Clone)]
 pub struct KnowledgeExtractor<M> {
     model: Option<M>,
+    require_evidence: bool,
 }
 
 impl KnowledgeExtractor<NoExtractionModel> {
     /// An extractor without a model: every call returns the fallback.
     pub fn fallback_only() -> Self {
-        Self { model: None }
+        Self {
+            model: None,
+            require_evidence: false,
+        }
     }
 }
 
 impl<M: ExtractionModel> KnowledgeExtractor<M> {
     /// An extractor that asks `model` for the extraction.
     pub fn with_model(model: M) -> Self {
-        Self { model: Some(model) }
+        Self {
+            model: Some(model),
+            require_evidence: false,
+        }
+    }
+
+    pub fn require_evidence(mut self, enabled: bool) -> Self {
+        self.require_evidence = enabled;
+        self
     }
 
     /// `extract(input)`. Without a model the fallback result is returned.
@@ -607,7 +652,7 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
         let prompt =
             build_knowledge_extraction_prompt(&prompt_input, input.persona_context.as_ref());
         let response = model.run_extraction_model(&prompt).await?;
-        let Some(parsed) = parse_model_payload(&response, input) else {
+        let Some(mut parsed) = parse_model_payload(&response, input) else {
             // No answer text in the message: it is derived from the user's chat.
             return Err(ExtractionModelError(format!(
                 "extraction model output is not the expected JSON ({} characters)",
@@ -615,6 +660,9 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
             )));
         };
 
+        if !self.require_evidence && parsed.facts.is_empty() {
+            parsed.facts = build_fallback(input).facts;
+        }
         let minimal_messages: Vec<MinimalMessage> = input
             .messages
             .iter()
@@ -632,14 +680,23 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
         let entities =
             EntityExtractor.normalize_entities(&Value::Array(parsed.raw_entities), &input.messages);
 
-        Ok(KnowledgeExtractionResult {
+        let mut result = KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
             facts: parsed.facts,
+            fact_subjects: parsed.fact_subjects,
             teaser: fit_word_range(&parsed.teaser, 80, 150, "kontext"),
             episode: fit_word_range(&parsed.episode, 400, 800, "detail"),
             meeting_ledger: parsed.meeting_ledger,
             events,
             entities,
-        })
+        };
+        if self.require_evidence {
+            result
+                .facts
+                .retain(|f| result.fact_subjects.contains_key(f));
+            evidence::verify(model, input, &mut result).await?;
+        }
+        Ok(result)
     }
 }
 
@@ -670,6 +727,7 @@ mod tests {
             persona_id: "p-1".into(),
             messages,
             persona_context: None,
+            recent_facts: Vec::new(),
         }
     }
 
@@ -757,6 +815,111 @@ mod tests {
         assert_eq!(result.meeting_ledger.confidence, 0.35);
         assert!(result.teaser.contains("den Termin"));
         assert!(result.episode.split_whitespace().count() >= 400);
+    }
+
+    #[tokio::test]
+    async fn verification_rejects_an_addressee_and_invented_or_question_evidence() {
+        let response = json!({
+            "facts":[
+                {"text":"Pia war mit Sommer in Bonn.", "subject":"Pia"},
+                {"text":"Bruder wohnt in Kiel.", "subject":"Bruder"},
+                {"text":"Pia lebt in Genf.", "subject":"Pia"},
+                {"text":"Sommer lebt in Wien.", "subject":"Sommer"},
+                {"text":"Pia war mit Leon in Bonn.", "subject":"Pia"}
+            ],
+            "entities":[{"name":"Pia","category":"person","owner":"persona"},
+                        {"name":"Bruder","category":"person","owner":"persona"},
+                        {"name":"Sommer","category":"person","owner":"user"},
+                        {"name":"Leon","category":"person","owner":"shared"}],
+            "accepted":[
+                {"index":0,"subject":"Pia","seq":2,"quote":"Herr Sommer, ich war mit meinem Bruder in Bonn."},
+                {"index":1,"subject":"Bruder","seq":2,"quote":"Mein Bruder wohnt in Kiel."},
+                {"index":2,"subject":"Pia","seq":2,"quote":"Ich lebe in Genf."},
+                {"index":3,"subject":"Sommer","seq":1,"quote":"Lebe ich in Wien?"},
+                {"index":4,"subject":"Pia","seq":2,"quote":"ich war mit meinem Bruder in Bonn."}
+            ]
+        });
+        let result = KnowledgeExtractor::with_model(FixedModel(Ok(response.to_string())))
+            .require_evidence(true)
+            .extract(&input(vec![
+                message(1, "user", "Lebe ich in Wien?"),
+                message(
+                    2,
+                    "agent",
+                    "Herr Sommer, ich war mit meinem Bruder in Bonn. Mein Bruder wohnt in Kiel.",
+                ),
+            ]))
+            .await
+            .unwrap();
+        assert_eq!(result.facts, ["Bruder wohnt in Kiel."]);
+        assert_eq!(result.fact_subjects.len(), 1);
+        assert_eq!(result.fact_evidence[&result.facts[0]].seq, 2);
+    }
+
+    #[tokio::test]
+    async fn comparison_rejects_repeated_facts_but_keeps_another_person_and_a_new_detail() {
+        let response = json!({
+            "facts":[
+                {"text":"Pia wohnt in Bremen!", "subject":"Pia"},
+                {"text":"Pia hat 3 Katzen.", "subject":"Pia"},
+                {"text":"Leon wohnt in Bremen.", "subject":"Leon"}
+            ],
+            "entities":[{"name":"Pia","category":"person","owner":"persona"},
+                        {"name":"Leon","category":"person","owner":"shared"}],
+            "accepted":[
+                {"index":0,"subject":"Pia","seq":2,"quote":"Pia wohnt in Bremen."},
+                {"index":1,"subject":"Pia","seq":2,"quote":"Pia hat 3 Katzen."},
+                {"index":2,"subject":"Leon","seq":2,"quote":"Leon wohnt in Bremen."}
+            ]
+        });
+        let mut batch = input(vec![message(
+            2,
+            "agent",
+            "Pia wohnt in Bremen. Pia hat 3 Katzen. Leon wohnt in Bremen.",
+        )]);
+        batch
+            .recent_facts
+            .push(("Pia".into(), "Pia wohnt in Bremen.".into()));
+        let result = KnowledgeExtractor::with_model(FixedModel(Ok(response.to_string())))
+            .require_evidence(true)
+            .extract(&batch)
+            .await
+            .unwrap();
+        assert_eq!(result.facts, ["Pia hat 3 Katzen.", "Leon wohnt in Bremen."]);
+        assert_eq!(result.fact_evidence.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn canonical_empty_facts_do_not_become_raw_chat_lines() {
+        let result = KnowledgeExtractor::with_model(FixedModel(Ok(r#"{"facts":[]}"#.into())))
+            .require_evidence(true)
+            .extract(&input(vec![message(
+                1,
+                "user",
+                "Haben wir jetzt einen Termin vereinbart?",
+            )]))
+            .await
+            .unwrap();
+        assert!(result.facts.is_empty());
+    }
+
+    #[test]
+    fn fact_subjects_follow_cleaned_text_not_the_raw_array_index() {
+        let parsed = parse_model_payload(
+            r#"{"facts":[
+            {"text":" ", "subject":"Alice"},
+            {"text":"  Ich wohne in Bonn. ", "subject":"Pia"},
+            {"text":"Meine Mutter lebt in Kiel.", "subject":"Mutter"},
+            {"text":"Der Termin ist am Freitag.", "subject":null},
+            "Der Bus kommt um acht."
+        ]}"#,
+            &input(vec![]),
+        )
+        .unwrap();
+        assert_eq!(parsed.facts.len(), 4);
+        assert_eq!(parsed.fact_subjects.len(), 2);
+        assert_eq!(parsed.fact_subjects[&parsed.facts[0]], "Pia");
+        assert_eq!(parsed.fact_subjects[&parsed.facts[1]], "Mutter");
     }
 
     #[test]

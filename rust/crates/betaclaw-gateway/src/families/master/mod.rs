@@ -24,17 +24,23 @@
 
 pub mod action_bridge;
 pub mod automation;
+mod conversations;
 pub mod events;
 mod gmail;
+mod memories;
 pub mod model;
 mod notes;
+mod private;
 mod reminders;
+mod roles;
 mod runs;
 mod settings;
 pub mod skills;
+mod speech;
 mod subagents;
 mod support;
 pub mod tool_runner;
+mod training;
 mod voice;
 
 #[cfg(test)]
@@ -163,8 +169,54 @@ pub fn build(
 pub fn router() -> Router<SharedState> {
     Router::new()
         .route(
+            "/api/master/model-roles",
+            get(roles::get).put(roles::put).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/private",
+            post(private::post).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/memories/schedule",
+            post(reminders::schedule_memory).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/memories",
+            get(memories::list)
+                .post(memories::create)
+                .patch(memories::update)
+                .delete(memories::delete)
+                .fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/training",
+            get(training::get)
+                .post(training::post)
+                .layer(axum::extract::DefaultBodyLimit::max(131072))
+                .fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/speech",
+            get(speech::capabilities).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/speech/transcribe",
+            post(speech::transcribe).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/speech/synthesize",
+            post(speech::synthesize).fallback(proxy_to_upstream),
+        )
+        .route(
             "/api/master/approvals",
             get(list_approvals).fallback(proxy_to_upstream),
+        )
+        .route(
+            "/api/master/conversations",
+            get(conversations::list)
+                .post(conversations::create)
+                .patch(conversations::choose_model)
+                .fallback(proxy_to_upstream),
         )
         .route(
             "/api/master/events",

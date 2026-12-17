@@ -32,7 +32,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
 
   return (
     <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-black tracking-wide text-zinc-200 uppercase">
             System Diagnostics

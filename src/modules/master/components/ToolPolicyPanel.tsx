@@ -34,49 +34,50 @@ export function ToolPolicyPanel({
     <section className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/40 shadow-xl">
       <div className="border-b border-zinc-800/80 bg-zinc-950/40 px-6 py-4">
         <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-          Tool Policy
+          Werkzeugberechtigungen
         </h3>
         <p className="mt-1 text-sm text-zinc-500">
-          Define the operator policy that sits below the persona safety ceiling.
+          Lege fest, welche Werkzeuge Master verwenden darf. Die Sicherheitsgrenzen der Persona
+          gelten weiterhin.
         </p>
       </div>
 
       <div className="space-y-4 p-6">
         <div className="grid gap-4 md:grid-cols-2">
           <label className="block text-xs font-semibold tracking-wide text-zinc-500 uppercase">
-            Security mode
+            Sicherheitsmodus
             <select
               value={security}
               onChange={(event) => setSecurity(event.target.value as typeof security)}
               className="mt-2 w-full rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100"
             >
-              <option value="deny">Deny</option>
-              <option value="allowlist">Allowlist</option>
-              <option value="full">Full</option>
+              <option value="deny">Alle Werkzeuge sperren</option>
+              <option value="allowlist">Nur freigegebene Werkzeuge zulassen</option>
+              <option value="full">Alle Werkzeuge zulassen</option>
             </select>
           </label>
 
           <label className="block text-xs font-semibold tracking-wide text-zinc-500 uppercase">
-            Ask behavior
+            Freigabe anfordern
             <select
               value={ask}
               onChange={(event) => setAsk(event.target.value as typeof ask)}
               className="mt-2 w-full rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100"
             >
-              <option value="off">Off</option>
-              <option value="on_miss">On Miss</option>
-              <option value="always">Always</option>
+              <option value="off">Nie</option>
+              <option value="on_miss">Wenn keine passende Freigabe vorliegt</option>
+              <option value="always">Immer</option>
             </select>
           </label>
         </div>
 
         <label className="block text-xs font-semibold tracking-wide text-zinc-500 uppercase">
-          Persistent allowlist
+          Dauerhafte Freigaben
           <textarea
             value={allowlist}
             onChange={(event) => setAllowlist(event.target.value)}
             rows={6}
-            placeholder="shell.exec:D:/web/clawtest:*"
+            placeholder="Eine Regel pro Zeile, z. B. shell.exec:D:/web/clawtest:*"
             className="mt-2 w-full resize-y rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm text-zinc-100"
           />
         </label>
@@ -94,7 +95,7 @@ export function ToolPolicyPanel({
             }
             className="rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-black tracking-widest text-white uppercase shadow-lg shadow-indigo-600/25 transition-all hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? 'Saving…' : 'Save Tool Policy'}
+            {loading ? 'Wird gespeichert…' : 'Werkzeugberechtigungen speichern'}
           </button>
         </div>
       </div>

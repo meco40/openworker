@@ -1,5 +1,6 @@
 import React from 'react';
 import type { MasterReminder } from '@/modules/master/types';
+import { activityLabel } from './RunStatusBadge';
 
 interface AutomationPanelProps {
   reminders: MasterReminder[];
@@ -12,14 +13,14 @@ export function AutomationPanel({ reminders }: AutomationPanelProps): React.Reac
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-              Automation
+              Automationen
             </h3>
             <p className="mt-1 text-sm text-zinc-500">
-              Reminder lifecycle and cron-backed automation state.
+              Hier siehst du deine Erinnerungen und den Status zeitgesteuerter Automationen.
             </p>
           </div>
           <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[10px] text-zinc-400">
-            {reminders.length} reminders
+            {reminders.length} {reminders.length === 1 ? 'Erinnerung' : 'Erinnerungen'}
           </span>
         </div>
       </div>
@@ -27,13 +28,13 @@ export function AutomationPanel({ reminders }: AutomationPanelProps): React.Reac
       <div className="space-y-3 p-4">
         {reminders.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/40 px-4 py-6 text-center text-sm text-zinc-500">
-            No reminders scheduled.
+            Keine Erinnerungen geplant.
           </div>
         ) : (
           reminders.map((reminder) => (
             <article
               key={reminder.id}
-              className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4"
+              className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 [overflow-wrap:anywhere]"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -41,12 +42,13 @@ export function AutomationPanel({ reminders }: AutomationPanelProps): React.Reac
                   <p className="mt-1 text-xs text-zinc-500">{reminder.message}</p>
                 </div>
                 <span className="rounded-full border border-zinc-800 px-2 py-1 font-mono text-[10px] text-zinc-400">
-                  {reminder.status}
+                  <span className="sr-only">Status: </span>
+                  {activityLabel(reminder.status)}
                 </span>
               </div>
               <div className="mt-3 text-[11px] text-zinc-400">
-                <p>Remind at: {new Date(reminder.remindAt).toLocaleString()}</p>
-                {reminder.cronExpression && <p>Cron: {reminder.cronExpression}</p>}
+                <p>Erinnerungszeitpunkt: {new Date(reminder.remindAt).toLocaleString('de-DE')}</p>
+                {reminder.cronExpression && <p>Cron-Ausdruck: {reminder.cronExpression}</p>}
               </div>
             </article>
           ))

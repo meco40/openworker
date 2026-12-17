@@ -50,6 +50,8 @@ services:
     extends:
       file: docker-compose.hindsight.yml
       service: hindsight
+    env_file: !reset []
+    depends_on: !reset {}
     ports: !override []
     environment:
       HINDSIGHT_API_LLM_BASE_URL: http://gateway:3000/api/internal/model-hub/graphiti/v1
@@ -106,6 +108,13 @@ services:
       <<: *runtime-env
       PORT: '3000'
       GRAPHITI_MODEL_HUB_TOKEN: ${GRAPHITI_MODEL_HUB_TOKEN:?Set GRAPHITI_MODEL_HUB_TOKEN}
+      MASTER_STT_URL: ${MASTER_STT_URL:-}
+      MASTER_STT_MODEL: ${MASTER_STT_MODEL:-}
+      MASTER_STT_API_KEY: ${MASTER_STT_API_KEY:-}
+      MASTER_TTS_URL: ${MASTER_TTS_URL:-}
+      MASTER_TTS_MODEL: ${MASTER_TTS_MODEL:-}
+      MASTER_TTS_VOICE: ${MASTER_TTS_VOICE:-}
+      MASTER_TTS_API_KEY: ${MASTER_TTS_API_KEY:-}
       # UI_STATIC_DIR serves the static export. The proxy origin is only used by
       # `pnpm run dev` (Next dev server), so it stays empty here.
       GATEWAY_UPSTREAM_ORIGIN: ${GATEWAY_UPSTREAM_ORIGIN:-}

@@ -189,14 +189,14 @@ const ChatMainPane: React.FC<ChatMainPaneProps> = ({
 
   return (
     <>
-      <header className="z-20 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-3 py-2 backdrop-blur-2xl sm:h-16 sm:flex-nowrap sm:px-6 sm:py-0">
+      <header className="@container z-20 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-3 py-2 backdrop-blur-2xl xl:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
           <button
             type="button"
             onClick={onBackToConversations}
             aria-label="Zurück zu den Conversations"
             title="Zurück zu den Conversations"
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 sm:hidden"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 lg:hidden"
           >
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
@@ -231,8 +231,8 @@ const ChatMainPane: React.FC<ChatMainPaneProps> = ({
           )}
         </div>
 
-        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-          <div className="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900/70 px-1.5 py-1 sm:flex-none">
+        <div className="flex w-full min-w-0 items-center gap-2 @2xl:w-auto">
+          <div className="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900/70 px-1.5 py-1 @2xl:flex-none">
             <input
               type="text"
               aria-label="In Konversation suchen"
@@ -251,9 +251,9 @@ const ChatMainPane: React.FC<ChatMainPaneProps> = ({
                 }
                 handleFindNext();
               }}
-              className="w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 py-0.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-500 focus:border-zinc-500 sm:w-48"
+              className="w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 py-0.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-500 focus:border-zinc-500 @2xl:w-40"
             />
-            <span className="hidden min-w-[56px] text-center text-[10px] font-semibold text-zinc-400 sm:block">
+            <span className="hidden min-w-[56px] text-center text-[10px] font-semibold text-zinc-400 @sm:block">
               {totalSearchMatches <= 0
                 ? '0 / 0'
                 : `${activeSearchMatchIndex + 1} / ${totalSearchMatches}`}
@@ -279,7 +279,7 @@ const ChatMainPane: React.FC<ChatMainPaneProps> = ({
           </div>
 
           <div
-            className={`hidden rounded-lg border px-2 py-1 text-[10px] font-semibold lg:block ${streamDebugClass}`}
+            className={`hidden rounded-lg border px-2 py-1 text-[10px] font-semibold @xl:block ${streamDebugClass}`}
           >
             {streamDebugLabel}
           </div>
@@ -297,7 +297,7 @@ const ChatMainPane: React.FC<ChatMainPaneProps> = ({
               }`}
             >
               <span>{activePersona?.emoji || '🤖'}</span>
-              <span>{activePersona?.name || 'Default'}</span>
+              <span className="max-w-24 truncate">{activePersona?.name || 'Default'}</span>
               <svg
                 className="h-3 w-3"
                 fill="none"

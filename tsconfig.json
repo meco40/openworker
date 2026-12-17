@@ -36,6 +36,7 @@
   ],
   "exclude": [
     "dist",
+    "out",
     "node_modules",
     "coverage",
     "demo",

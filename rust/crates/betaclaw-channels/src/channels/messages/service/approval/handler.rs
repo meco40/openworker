@@ -143,7 +143,11 @@ pub async fn respond_tool_approval(
         }
     }
 
-    deps.tool_manager.delete_pending_approval(token);
+    // The conversation and queue can submit concurrently. Only the caller
+    // that actually consumed the token may execute or persist a policy.
+    if !deps.tool_manager.delete_pending_approval(token) {
+        return Ok(NOT_FOUND);
+    }
 
     let Some(conversation) = (deps.get_conversation)(&pending.conversation_id, &pending.user_id)
     else {

@@ -45,7 +45,7 @@ export function PipelineModelCard({
 
   return (
     <div
-      className={`group relative flex items-center rounded-2xl border bg-zinc-900 p-6 transition-all duration-300 ${
+      className={`group relative flex flex-wrap items-center gap-y-4 rounded-2xl border bg-zinc-900 p-6 transition-all duration-300 ${
         model.status === 'active'
           ? 'border-zinc-800'
           : model.status === 'rate-limited'
@@ -53,12 +53,12 @@ export function PipelineModelCard({
             : 'border-rose-500/30 opacity-50 grayscale'
       }`}
     >
-      <div className="mr-6 flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-xl shadow-inner">
+      <div className="mr-4 flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-xl shadow-inner">
         {provider?.icon ?? '?'}
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center space-x-2">
-          <h4 className="truncate text-base font-bold tracking-tight text-white">
+      <div className="min-w-0 flex-1 basis-44">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="text-base font-bold tracking-tight wrap-anywhere text-white">
             {model.modelName}
           </h4>
           {showPrimaryBadge && index === 0 && (
@@ -126,7 +126,7 @@ export function PipelineModelCard({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
         <button
           onClick={() => onMove(model.id, 'up')}
           disabled={isFirst}

@@ -30,32 +30,56 @@ export function useConversationActions({
 }: UseConversationActionsArgs) {
   const confirm = useConfirmDialog();
 
-  const handleNewConversation = useCallback(async () => {
-    try {
-      const response = await fetch('/api/channels/conversations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channelType: ChannelType.WEBCHAT,
-          title: buildConversationTitle(),
-          personaId: activePersonaId || undefined,
-        }),
-      });
-      const data = await response.json();
-      if (data.ok && data.conversation) {
-        // The gateway's `inbox.updated` event can add the conversation before this response.
-        setConversations((previous) => [
-          data.conversation,
-          ...removeConversationById(previous, data.conversation.id),
-        ]);
-        setActiveConversationId(data.conversation.id);
-        setMessages([]);
-        addEventLog('SYS', 'Neue Conversation erstellt.');
+  const handleNewConversation = useCallback(
+    async (title?: string) => {
+      try {
+        const response = await fetch('/api/channels/conversations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channelType: ChannelType.WEBCHAT,
+            title: title?.trim() || buildConversationTitle(),
+            personaId: activePersonaId || undefined,
+          }),
+        });
+        const data = await response.json();
+        if (data.ok && data.conversation) {
+          // The gateway's `inbox.updated` event can add the conversation before this response.
+          setConversations((previous) => [
+            data.conversation,
+            ...removeConversationById(previous, data.conversation.id),
+          ]);
+          setActiveConversationId(data.conversation.id);
+          setMessages([]);
+          addEventLog('SYS', 'Neue Conversation erstellt.');
+          return true;
+        }
+      } catch (error) {
+        console.error('Failed to create conversation:', error);
       }
-    } catch (error) {
-      console.error('Failed to create conversation:', error);
-    }
-  }, [addEventLog, activePersonaId, setActiveConversationId, setConversations, setMessages]);
+      return false;
+    },
+    [addEventLog, activePersonaId, setActiveConversationId, setConversations, setMessages],
+  );
+
+  const handleRenameConversation = useCallback(
+    async (conversationId: string, value: string) => {
+      const title = value.trim();
+      if (!title) throw new Error('Bitte einen Titel eingeben.');
+      const response = await fetch('/api/channels/conversations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId, title }),
+      });
+      if (!response.ok || !(await response.json()).ok) {
+        throw new Error('Titel konnte nicht gespeichert werden.');
+      }
+      setConversations((previous) =>
+        previous.map((item) => (item.id === conversationId ? { ...item, title } : item)),
+      );
+    },
+    [setConversations],
+  );
 
   const handleDeleteConversation = useCallback(
     async (conversationId: string) => {
@@ -131,5 +155,6 @@ export function useConversationActions({
   return {
     handleNewConversation,
     handleDeleteConversation,
+    handleRenameConversation,
   };
 }

@@ -277,13 +277,15 @@ impl IngestionPass {
         });
 
         let model = KnowledgeModelHubExtractor {
+            canonical: world_model_config.mode.is_canonical(),
             transport: ReqwestTransport::with_client(state.upstream.clone()),
             env: EnvOverrides::new(),
         };
         Ok(KnowledgeIngestionService::new(
             KnowledgeIngestionDeps {
                 cursor: self.cursor(),
-                extractor: KnowledgeExtractor::with_model(model),
+                extractor: KnowledgeExtractor::with_model(model)
+                    .require_evidence(world_model_config.mode.is_canonical()),
                 knowledge_repository,
                 world_model,
                 memory_service,
@@ -580,6 +582,7 @@ impl MemorySnapshot for KnowledgeMemoryAdapter {
 }
 
 struct KnowledgeModelHubExtractor {
+    canonical: bool,
     transport: ReqwestTransport,
     env: EnvOverrides,
 }
@@ -613,28 +616,47 @@ impl ExtractionModel for KnowledgeModelHubExtractor {
             codex: &NoCodexRefresh,
         };
         let service = get_model_hub_service(&repository, dependencies);
-        let mut request = GatewayRequest::new("", vec![GatewayMessage::user(prompt)]);
-        request.audit_context = Some(GatewayAuditContext {
-            kind: GatewayAuditKind::KnowledgeExtraction,
-            conversation_id: None,
-            turn_seq: None,
-            memory_context: None,
-            task_id: None,
-            step_id: None,
-            node_id: None,
-        });
-        let response = service
-            .dispatch_with_fallback("p1", &encryption_key, &request, None)
-            .await
-            .map_err(|error| ExtractionModelError(error.to_string()))?;
-        if !response.ok {
-            return Err(ExtractionModelError(format!(
-                "Knowledge extraction model call failed: {}",
-                response.error.as_deref().unwrap_or("unknown")
-            )));
-        }
-        Ok(response.text)
+        dispatch_extraction(&service, &encryption_key, prompt, self.canonical).await
     }
+}
+
+pub(crate) async fn dispatch_extraction(
+    service: &betaclaw_core::model_hub::service::ModelHubService<'_>,
+    encryption_key: &str,
+    prompt: &str,
+    canonical: bool,
+) -> Result<String, ExtractionModelError> {
+    let mut request = GatewayRequest::new("", vec![GatewayMessage::user(prompt)]);
+    // Both canonical extraction stages must use the JSON profile, including
+    // its reasoning setting. The chat profile may spend the budget on reasoning.
+    let profile = if canonical {
+        request.response_mime_type = Some("application/json".into());
+        request.temperature = Some(0.0);
+        request.max_tokens = Some(8192);
+        "p1-graphiti"
+    } else {
+        "p1"
+    };
+    request.audit_context = Some(GatewayAuditContext {
+        kind: GatewayAuditKind::KnowledgeExtraction,
+        conversation_id: None,
+        turn_seq: None,
+        memory_context: None,
+        task_id: None,
+        step_id: None,
+        node_id: None,
+    });
+    let response = service
+        .dispatch_with_fallback(profile, encryption_key, &request, None)
+        .await
+        .map_err(|error| ExtractionModelError(error.to_string()))?;
+    if !response.ok {
+        return Err(ExtractionModelError(format!(
+            "Knowledge extraction model call failed: {}",
+            response.error.as_deref().unwrap_or("unknown")
+        )));
+    }
+    Ok(response.text)
 }
 
 enum GatewayWorldModelPort {
@@ -658,6 +680,17 @@ impl WorldModelPort for GatewayWorldModelPort {
         match self {
             Self::Postgres(port) => port.is_mem0_factual_write_blocked(),
             Self::Disabled(config) => is_mem0_factual_write_blocked(config),
+        }
+    }
+
+    async fn recent_facts(
+        &self,
+        scope: &WorldModelScope,
+        conversation_id: &str,
+    ) -> Result<Vec<(String, String)>, WorldModelPortError> {
+        match self {
+            Self::Postgres(port) => port.recent_facts(scope, conversation_id).await,
+            Self::Disabled(_) => Ok(Vec::new()),
         }
     }
 
@@ -738,6 +771,75 @@ impl WorldModelPort for GatewayWorldModelPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn canonical_extraction_uses_the_json_profile_even_for_the_same_chat_model() {
+        use betaclaw_core::model_hub::service::types::ConnectProviderAccountInput;
+        use betaclaw_core::model_hub::types::{
+            CreatePipelineModelInput, PipelineReasoningEffort, ProviderAuthMethod,
+        };
+        use serde_json::json;
+
+        struct CheckRequest;
+        impl HttpTransport for CheckRequest {
+            fn send<'a>(
+                &'a self,
+                request: HttpRequest,
+            ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+                let body: serde_json::Value = serde_json::from_str(&request.body.unwrap()).unwrap();
+                assert_eq!(body["reasoning_effort"], "none");
+                assert_eq!(body["response_format"]["type"], "json_object");
+                assert_eq!(body["max_tokens"], 8192);
+                Box::pin(async {
+                    Ok(HttpResponse::json(
+                        axum::http::StatusCode::OK,
+                        &json!({"choices":[{"message":{"content":"{}"}}]}),
+                    ))
+                })
+            }
+        }
+
+        let repo = SqliteModelHubRepository::in_memory().unwrap();
+        let service = get_model_hub_service(
+            &repo,
+            ServiceDependencies::for_test(&CheckRequest, &NOOP_ATTACHMENT_STORE),
+        );
+        let key = "test-only-encryption-key-32bytes";
+        let account = service
+            .connect_account(ConnectProviderAccountInput {
+                provider_id: "refuseless".into(),
+                label: "fixture".into(),
+                auth_method: ProviderAuthMethod::ApiKey,
+                secret: "test-key".into(),
+                refresh_token: None,
+                encryption_key: key.into(),
+            })
+            .unwrap();
+        for (profile, effort) in [
+            ("p1", PipelineReasoningEffort::Medium),
+            ("p1-graphiti", PipelineReasoningEffort::Off),
+        ] {
+            service
+                .replace_pipeline(
+                    profile,
+                    &[CreatePipelineModelInput {
+                        profile_id: profile.into(),
+                        account_id: account.id.clone(),
+                        provider_id: "refuseless".into(),
+                        model_name: "deepseek-v4.1-flash-abliterated".into(),
+                        reasoning_effort: Some(effort),
+                        priority: 1,
+                    }],
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            dispatch_extraction(&service, key, "Return JSON", true)
+                .await
+                .unwrap(),
+            "{}"
+        );
+    }
 
     #[tokio::test]
     async fn extraction_passes_a_120_second_deadline_to_the_http_transport() {

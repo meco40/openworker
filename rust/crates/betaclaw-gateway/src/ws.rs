@@ -258,7 +258,6 @@ async fn run_connection(socket: WebSocket, state: SharedState, user_id: String) 
 
         let within_budget =
             request_window.record(now_ms(), state.config.gateway_max_requests_per_minute);
-        client.set_request_count(request_window.count());
         if !within_budget {
             let _ = client.enqueue_text(rate_limited(&request.id).to_string());
             continue;

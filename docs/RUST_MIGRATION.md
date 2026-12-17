@@ -229,15 +229,108 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+### Creator und Master-Vorschau
+
+Der Gateway prüft für den lokalen Vorschau-Redirect und für die Vorschau-Anfragen
+denselben externen Port aus `BETACLAW_DEV_GATEWAY_PORT`. Zwei zusätzliche Rust-Tests
+decken die Portabweichung ab. Die Entwicklungsroute behält ihre Zugriffsprüfungen.
+Eigene Porträts liest Master aus dem lokalen, nach Persona getrennten Browserspeicher.
+Der statische Creator braucht dafür keine Vorschau-Route. Die CI prüft auch die
+beiden Tests im Gateway-Beispiel `train_face`. Siehe [Creator](MASTER_PAGE_GUIDE.md#creator).
+
+### S7 – Wiederholungen und eingeschränkte Aussagen
+
+Die kanonische Auswertung berücksichtigt frühere aktive Aussagen desselben
+Chats. Drei weitere Tests prüfen den Vergleich über Fenster hinweg,
+Fragen und Verneinungen sowie Schätzungen und Zahlen. Im isolierten
+DeepSeek-Test blieben vier Aussagen beim Folgefenster erhalten, nur die
+neue Berufsangabe kam hinzu.
+
+### S7 – Belege pro Fakt und wiederholte Auswertung
+
+Scheduler und Chat verwenden im kanonischen Modus denselben zusätzlichen
+Prüfaufruf. Die gespeicherten Belege enthalten die tatsächliche Sequenz,
+Sprecherrolle und das Zitat. Drei neue Tests prüfen falsche Beteiligte und
+Quellen, leere Faktenlisten und den erneuten Schreibversuch für eine bereits
+gespeicherte Auswertung. Ein isolierter Test mit DeepSeek und PostgreSQL
+bestätigte bei vier Fakten die Zuordnung zum Originalzitat.
+
+### S7 – Anreden im Wissensgraphen
+
+Die Projektion prüft Namen und Aliase vor dem Schreiben innerhalb der
+Transaktion. Drei Tests decken wechselnde Rollen, Anreden als Alias und
+die Abgrenzung verschiedener Personen ab. Die Graph-API liefert die Zahl
+der gespeicherten Aliase. Der isolierte PostgreSQL-Test mit DeepSeek
+prüfte die Wiederverwendung einer Person in einem bestehenden Graphen.
+
+### S7 – Zuordnung von Fakten im Wissensgraphen
+
+Die Extraktion liefert pro Fakt ein Subjekt. Die Projektion löst es anhand
+der extrahierten Namen und Aliase auf und behandelt unklare Aussagen als
+Gesprächskontext. Auch der Retry liest die Zuordnung aus der gespeicherten
+Extraktion. Zwei neue Tests prüfen Textbereinigung und Namensauflösung.
+Ein isolierter Test mit dem konfigurierten Modell und PostgreSQL ordnete
+fünf synthetische Fakten fünf verschiedenen Personen zu.
+
+### S7 – JSON-Profil für die kanonische Chat-Auswertung
+
+Scheduler und Chat-Recall verwenden für die erste Extraktion im kanonischen
+Modus gemeinsam `p1-graphiti`. Bisher konnte das Chatprofil das konfigurierte
+Reasoning der Extraktion überschreiben. Außerhalb des kanonischen Modus
+bleibt die bisherige Auswahl erhalten. Zwei Regressionstests prüfen die
+HTTP-Anfrage bei identischem Chat- und Extraktionsmodell sowie den erneuten
+automatischen Timer-Aufruf nach einem Fehler. Ein realer Rückstand von 22
+Nachrichten wurde nach dem automatischen Scheduler-Start vollständig
+verarbeitet. Beide Datenbanken meldeten denselben Verarbeitungsstand.
+
 2026-12-15 – Migration 022 ergänzt die Bewertung der Belege, sechs Gedächtnisarten, Synchronisierungsstatus und reversible Archivierung. Das Gateway prüft Revisionen und gewichtet den Kontext. Der Graph bündelt gleichartige Beziehungen. Die isolierten [Hindsight-Tests](HINDSIGHT.md) prüfen auch den Lebenszyklus und die Benutzergrenzen über HTTP.
 
 2026-12-15 – Migration 021 registriert neue Belege für [Hindsight](HINDSIGHT.md).
 Gateway und Scheduler nutzen die Hindsight-API 1.3.2 für den kanonischen Abruf und die Synchronisierung.
 Die Graph-Route liest das PostgreSQL-Weltmodell. Bestandsimport und SQLite-Abgleich bleiben getrennte Betriebsschritte.
 
+### Gesprächsverwaltung in der Inbox
+
+Die separaten Ansichten Instances, Sessions und Operator Profile entfallen. Die Inbox übernimmt Suche und Verwaltung über `GET /api/channels/inbox/search` und die vorhandenen Conversation-Routen. Die beiden bisherigen Ops-GET-Routen für Verbindungen und Sitzungen entfallen. Der Titel lässt sich jetzt benutzergebunden ändern. Bestehende Profilwerte bleiben in der Konfiguration, ungültige Startansichten fallen auf das Dashboard zurück. WebSocket-Verbindungen, Sitzungen von Agenten und der Bereich Nodes bleiben bestehen.
+
+### Gleichzeitiger SQLite-Kaltstart
+
+Gateway und Scheduler sperren die gemeinsamen SQLite-Verzeichnisse vor der
+ersten Schemaprüfung in derselben Reihenfolge. Die Sperre gilt bis zum Ende
+der Store-Initialisierung, auch für Datenbanken ohne `_migrations`. Die leere
+Datei `.betaclaw-migrations.lock` bleibt pro Verzeichnis liegen. Beim Schließen
+des Handles oder bei Prozessende gibt das Betriebssystem die Sperre frei.
+Die Datei darf im laufenden Betrieb nicht gelöscht werden. Die PostgreSQL-
+Migrationen und die SQLite-Schemata bleiben unverändert.
+
 ### Agent Room entfernt
 
 Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.swarm`, die Swarm-Metriken und der Hintergrunddienst entfallen. Der Gateway bietet 30 WebSocket-Methoden und sechs Kanäle an. Agent-v2-Sitzungen und Master bleiben eigenständig. Das bestehende SQLite-Schema und die Filter für frühere Raumgespräche bleiben erhalten, damit diese Daten weiterhin von Inbox, Memory und Zusammenfassungen getrennt sind. Frühere Einträge zu Swarms beschreiben den historischen Stand.
+
+### Master 2.0
+
+- Gesprächsfreigaben kommen über `GET /api/master/conversations?approvalsOnly=true` aus dem aktiven Rust-ToolManager. Nutzer, WebChat, Master-Persona und Gesprächsbereich begrenzen die Liste. Nur die erste gültige Entscheidung über `chat.approval.respond` kann das Token verbrauchen. 42 gezielte Rust-Tests und ein Browserlauf mit isoliertem Gateway für Ablehnen, einmaliges und dauerhaftes Erlauben bestanden.
+
+- `GET`, `POST` und `PATCH /api/master/conversations` verwalten persönliche WebChats, projektgebundene Chats und die Modellpräferenz. Eine versionierte Migration bindet neue Projektgespräche dauerhaft an ihren Workspace. Bestehende persönliche Chats bleiben unverändert. Der Nachrichtenpfad bleibt bei `/api/channels/messages`. Siehe [Umsetzungsplan](MASTER_2_0.md).
+- Die globale Eindeutigkeit der Persona-Ordner bleibt erhalten. Bei belegtem `master` erhält die nächste System-Persona einen eigenen Ordner mit UUID. Der Isolationstest prüft die gespeicherten Dateien nach erneutem Öffnen der Datenbank.
+- Der Gateway prüft feste Pipeline-Einträge, verwaltet persönliche Erinnerungen, vermittelt Diktat und Sprachausgabe und trainiert Bewegungsprofile auf der CPU. Die World-Model-Bridge verwendet bei aktivierter Konfiguration den gemeinsamen PostgreSQL-Zugang.
+- Rust verwaltet die Rollenmodelle je Nutzer, Persona und Profil. Der private Pfad verzichtet auf WebChat und Prompt-Protokollierung. Ein erfolgreicher Test gegen einen lokalen Anbieter prüft beide Speicher. Bestätigte Erinnerungen lassen sich mit Revisionsprüfung an den Scheduler übergeben.
+- Prüfstand am 15.12.2026. 347 Tests in Channels und 575 im Model Hub bestanden nach Ergänzung der Wechselgründe. Die isolierte PostgreSQL-Prüfung bestand alle 11 RLS-Checks. 18 Trainingstests und 2 Tests des Rust-Beispiels `train_face` bestanden. `scripts/e2e/master-recovery.ps1` prüft Wiederholungen vor, während und nach einem echten PostgreSQL-Ausfall in einem isolierten Docker-Netz. Der Produktionstest prüft zusätzlich den Tastaturfokus und den Entwurf beim Ansichtswechsel per Touch sowie Backup und Restore. Die Auth-Parität der Statistikroute für Engineering-Snapshots weicht ohne Token ab (401 statt 503).
+- Die Routentabelle umfasst 206 Kombinationen aus Methode und Pfad. Die Abdeckung prüft die Deklaration. Der Integrationstest `master_conversation` prüft das Zusammenspiel von Master, WebChat und Model Hub mit einem Testanbieter.
+
+### Zeitbibliotheken und PostgreSQL
+
+- Die Workspace-Aliase `chrono` und `chrono-tz` verweisen auf `sad-chrono` und
+  `sad-chrono-tz`. Die ursprünglichen Pakete sind laut RustSec ungepflegt
+  ([0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html),
+  [0555](https://rustsec.org/advisories/RUSTSEC-2026-0555.html)).
+- SQLx bindet und liest `DATE`, `TIMESTAMP` und `TIMESTAMPTZ` über das Feature
+  `time`. Das SQLx-Feature `chrono` würde das ursprüngliche Paket erneut laden.
+  Der Treiber behält den bisherigen Textparser bei und gibt Zeitpunkte in UTC
+  mit Millisekunden und `Z` aus. Lokale Zeitstempel bleiben ohne Offset.
+- Der CI-Test `verify_postgres_driver` prüft zusätzlich Offset-Umrechnung,
+  Mikrosekunden vor 1970, Schalttag und typisierte NULL-Werte. Die Cron-Tests
+  prüfen weiterhin beide Zeitumstellungen in Berlin.
 
 ### PostgreSQL-Abnahme der Assertion-Migration 020
 

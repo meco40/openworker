@@ -47,8 +47,8 @@ Die App ist wie ein zentrales Control Center fuer:
 
 ### 4. Multi-Channel Inbox (Chat)
 
-- Konversationen anzeigen, erstellen, wechseln, loeschen.
-- Nach Kanal filtern und nach Konversation suchen.
+- Konversationen anzeigen, mit Titel erstellen, umbenennen, wechseln und loeschen.
+- Nach Kanal, Aktivitaet und Persona-Zuordnung filtern. Die erweiterte Suche umfasst IDs, Titel, ein Trefferlimit und eine globale Ansicht fuer Administratoren.
 - Nachrichten senden und Streaming-Antworten sehen.
 - Dateianhang senden (inkl. Drag & Drop).
 - Laufende Generierung abbrechen.
@@ -97,18 +97,7 @@ Die App ist wie ein zentrales Control Center fuer:
 - Metriken sehen (active, queued, running, dead letter, lease age).
 - Flow Builder pro Regel oeffnen.
 
-### 10. Ops: Instances
-
-- Live-Verbindungen sehen (global + pro User).
-- Verbindungstelemetrie mit Refresh.
-
-### 11. Ops: Sessions
-
-- Sessions suchen und filtern.
-- Session erstellen, umbenennen und loeschen.
-- Optionen wie Limit, Aktivitaetsfenster, Include-Flags.
-
-### 12. Ops: Nodes
+### 10. Ops: Nodes
 
 - Health/Doctor/Automation-Diagnosen.
 - Exec-Approvals verwalten (approve, revoke, clear).
@@ -117,12 +106,12 @@ Die App ist wie ein zentrales Control Center fuer:
 - Telegram Pending Pairing ablehnen.
 - Channel Bindings tabellarisch anzeigen.
 
-### 13. Ops: Agents
+### 11. Ops: Agents
 
 - Persona-Snapshots und Agent-Status anzeigen.
 - Refresh fuer aktuelle Laufzeitdaten.
 
-### 14. System Logs
+### 12. System Logs
 
 - Live-Logs mit Filtern (Level, Source, Kategorie, Suche).
 - Auto-Scroll, Verlaufstiefe und Buffer einstellen.
@@ -130,21 +119,21 @@ Die App ist wie ein zentrales Control Center fuer:
 - Logs exportieren und leeren.
 - Diagnosepanel (Health + Doctor) anzeigen und aktualisieren.
 
-### 15. Usage Stats
+### 13. Usage Stats
 
 - Uebersicht zu Requests, Tokens und Modellen.
 - Zeitraumfilter (heute, Woche, Monat, custom).
 - Tab "Logs" mit Prompt-Logs.
 - Tab "Sessions" mit Session-Statistiken und Kanalverteilung.
 
-### 16. Security Panel
+### 14. Security Panel
 
 - Security-Checks (z. B. firewall/encryption/audit/isolation) anzeigen.
 - Status zusammenfassen (OK, Warning, Critical).
 - Policy Explain laden und anzeigen.
 - Whitelist-Ansicht fuer Command-Regeln (Allow/Blocked umschalten).
 
-### 17. Gateway Config
+### 15. Gateway Config
 
 - Konfiguration laden und bearbeiten.
 - Tabs:
@@ -152,20 +141,14 @@ Die App ist wie ein zentrales Control Center fuer:
 - Validierung, Diff-Vorschau, Konflikt-Hinweise.
 - Aenderungen uebernehmen oder zuruecksetzen.
 
-### 18. Operator Profile
-
-- Profil bearbeiten (Display Name, Kontakt).
-- Lokale Limits setzen (z. B. Workspace-Slots, Daily Token Budget).
-- Nutzungsanzeige im Profil.
-
-### 19. Conversation Debugger
+### 16. Conversation Debugger
 
 - Konversationen laden und filtern.
 - Turns je Konversation ansehen.
 - Detailansicht pro Turn.
 - Replay ab bestimmtem Turn starten.
 
-### 20. Task Monitor
+### 17. Task Monitor
 
 - Prozessliste anzeigen (Status, CPU, RAM, Uptime).
 - Einzelne Prozesse stoppen (SIGKILL in UI).

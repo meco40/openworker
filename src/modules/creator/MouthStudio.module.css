@@ -1,0 +1,58 @@
+.editor {
+  border: 0;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 12px;
+}
+.editor small {
+  color: var(--dim);
+  line-height: 1.55;
+  font-size: 12px;
+}
+.editor label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+}
+.editor label output {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+.editor label input {
+  grid-column: 1/-1;
+  width: 100%;
+  margin: 0;
+}
+.editor button,
+.editor select {
+  border: 1px solid #3b414e;
+  background: #242934;
+  color: inherit;
+  padding: 5px;
+  border-radius: 6px;
+  min-width: 0;
+  font: inherit;
+}
+.editor button[aria-pressed='true'] {
+  border-color: #538679;
+  background: var(--active);
+  color: var(--mint);
+}
+.editor .apply {
+  background: var(--mint);
+  color: #14261d;
+  font-weight: 650;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.editor .pair button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

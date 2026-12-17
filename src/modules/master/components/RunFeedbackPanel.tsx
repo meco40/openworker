@@ -10,9 +10,9 @@ interface RunFeedbackPanelProps {
 type PolicyOption = 'safe' | 'balanced' | 'fast';
 
 const POLICY_LABELS: Record<PolicyOption, string> = {
-  safe: 'Safe — conservative, no side-effects',
-  balanced: 'Balanced — default behaviour',
-  fast: 'Fast — aggressive, minimise latency',
+  safe: 'Vorsichtig (ohne Nebenwirkungen)',
+  balanced: 'Ausgewogen (Standard)',
+  fast: 'Schnell (möglichst kurze Wartezeit)',
 };
 
 /** Holds the feedback draft of one run; callers key it by 
@@ -40,10 +40,10 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
       if (result.ok) {
         setSubmitted(true);
       } else {
-        setSubmitError(result.error || 'Feedback konnte nicht gespeichert werden.');
+        setSubmitError(result.error || 'Die Bewertung konnte nicht gespeichert werden.');
       }
     } catch {
-      setSubmitError('Feedback konnte nicht gespeichert werden.');
+      setSubmitError('Die Bewertung konnte nicht gespeichert werden.');
     } finally {
       submitInFlightRef.current = false;
     }
@@ -52,7 +52,7 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
   if (submitted) {
     return (
       <section className="overflow-hidden rounded-2xl border border-emerald-800/40 bg-emerald-900/10 shadow-xl">
-        <div className="flex items-center gap-3 px-6 py-5">
+        <output className="flex items-center gap-3 px-6 py-5">
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15">
             <svg
               className="h-4 w-4 text-emerald-400"
@@ -70,10 +70,12 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
             </svg>
           </div>
           <div>
-            <p className="text-sm font-semibold text-emerald-300">Feedback submitted</p>
-            <p className="text-xs text-emerald-500/70">Thank you for helping improve Master.</p>
+            <p className="text-sm font-semibold text-emerald-300">Bewertung gespeichert</p>
+            <p className="text-xs text-emerald-500/70">
+              Danke, dass du Master hilfst, besser zu werden.
+            </p>
           </div>
-        </div>
+        </output>
       </section>
     );
   }
@@ -102,7 +104,7 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
             </svg>
           </div>
           <h3 className="text-[10px] font-bold tracking-widest text-zinc-400 uppercase">
-            Rate This Run
+            Auftrag bewerten
           </h3>
         </div>
       </div>
@@ -111,14 +113,15 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
         {/* Star rating */}
         <div className="space-y-2">
           <div className="text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-            Rating
+            Bewertung
           </div>
-          <fieldset className="flex min-w-0 gap-2" aria-label="Star rating">
+          <fieldset className="flex min-w-0 gap-2" aria-label="Bewertung in Sternen">
             {[1, 2, 3, 4, 5].map((star) => (
               <button
                 key={star}
                 type="button"
-                aria-label={`${star} star${star !== 1 ? 's' : ''}`}
+                aria-label={`${star} ${star === 1 ? 'Stern' : 'Sterne'}`}
+                aria-pressed={rating === star}
                 onClick={() => setRating(star)}
                 onMouseEnter={() => setHoverRating(star)}
                 onMouseLeave={() => setHoverRating(0)}
@@ -133,14 +136,16 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
             ))}
           </fieldset>
           {rating === 0 && (
-            <p className="text-[10px] text-zinc-600">Select a star rating to submit feedback.</p>
+            <p className="text-[10px] text-zinc-600">
+              Wähle einen bis fünf Sterne, um deine Bewertung abzugeben.
+            </p>
           )}
         </div>
 
         {/* Policy */}
         <label className="block space-y-1.5">
           <span className="block text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-            Preferred Policy
+            Bevorzugte Arbeitsweise
           </span>
           <select
             value={policy}
@@ -158,14 +163,14 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
         {/* Comment */}
         <label className="block space-y-1.5">
           <span className="block text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-            Comment (optional)
+            Kommentar (optional)
           </span>
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={3}
             className="w-full resize-none rounded-xl border border-zinc-700/80 bg-zinc-950/80 px-3 py-2.5 text-sm leading-relaxed text-zinc-100 transition-colors focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 focus:outline-none"
-            placeholder="What went well? What could improve?"
+            placeholder="Was lief gut? Was könnte Master besser machen?"
           />
         </label>
 
@@ -197,14 +202,17 @@ export const RunFeedbackPanel: React.FC<RunFeedbackPanelProps> = ({ runId, loadi
                   d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
                 />
               </svg>
-              Submitting…
+              Wird gespeichert…
             </span>
           ) : (
-            'Submit Feedback'
+            'Bewertung abgeben'
           )}
         </button>
         {submitError && (
-          <p className="rounded-xl border border-rose-700/40 bg-rose-900/25 px-3 py-2 text-xs text-rose-300">
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-700/40 bg-rose-900/25 px-3 py-2 text-xs text-rose-300"
+          >
             {submitError}
           </p>
         )}

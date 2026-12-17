@@ -108,7 +108,7 @@ async fn project_window_in(
 ) -> Result<ProjectWindowOutput, PgError> {
     let ProjectWindowInput {
         scope,
-        projection,
+        mut projection,
         observation,
         extraction,
         completed_task_evidence,
@@ -122,6 +122,16 @@ async fn project_window_in(
         ..ProjectWindowOutput::default()
     };
 
+    // The observation and projection commit together. A concurrent chat/scheduler
+    // pass can return different wording for the same window. Never append it.
+    if !observation_result.created
+        && stored_observation
+            .input
+            .payload
+            .contains_key("rawExtraction")
+    {
+        return Ok(output);
+    }
     if observation_result.created && graphiti_enabled {
         let text = observation_text(&observation.payload);
         enqueue_outbox_event::<PgError>(
@@ -149,6 +159,7 @@ async fn project_window_in(
         .await?;
     }
 
+    super::person_identity::reconcile_people(executor, &scope, &mut projection.entities).await?;
     for entity in &projection.entities {
         let key = stable_dedup_key(
             &IdempotencyParts {
@@ -200,7 +211,10 @@ async fn project_window_in(
         let (Some(source_id), Some(target_id)) = (source.id, target.id) else {
             continue;
         };
-        if source.ambiguous || target.ambiguous {
+        if source.ambiguous
+            || target.ambiguous
+            || (source_id == target_id && relation.source_entity != relation.target_entity)
+        {
             continue;
         }
         crate::world_model::repositories::entity_repository::insert_relation_in::<PgError>(
@@ -228,7 +242,13 @@ async fn project_window_in(
             executor,
             &scope,
             &assertion.subject,
-            Some("person"),
+            Some(
+                if assertion.subject == super::normalize_extraction::CONVERSATION_SUBJECT {
+                    "concept"
+                } else {
+                    "person"
+                },
+            ),
             assertion.source_message_seq,
         )
         .await?;
@@ -960,14 +980,32 @@ mod tests {
 
     #[test]
     fn empty_projection_commits_observation_inside_rls_scope() {
+        check_observation(false);
+    }
+
+    #[test]
+    fn a_repeated_window_does_not_append_a_second_extraction() {
+        check_observation(true);
+    }
+
+    fn check_observation(replay: bool) {
         let observation_row = json!({
             "id":"o1", "user_id":"u1", "persona_id":"p1", "workspace_id":"w1",
             "source_type":"chat_message", "source_id":"s1", "occurred_at":"2026-10-11T10:00:00.000Z",
             "received_at":"2026-10-11T10:00:01.000Z", "payload":{}, "source_authority":"system"
         }).as_object().unwrap().clone();
-        let executor =
-            RecordingExecutor::new(vec![Ok(PgQueryResult::from_rows(vec![observation_row]))]);
-        let projection = WorldModelProjection {
+        let mut responses = vec![];
+        let mut observation_row = observation_row;
+        if replay {
+            observation_row.insert(
+                "payload".into(),
+                json!({"rawExtraction":{"facts":["first"]}}),
+            );
+            responses.push(Ok(PgQueryResult::empty()));
+        }
+        responses.push(Ok(PgQueryResult::from_rows(vec![observation_row])));
+        let executor = RecordingExecutor::new(responses);
+        let mut projection = WorldModelProjection {
             assertions: vec![],
             events: vec![],
             entities: vec![],
@@ -979,6 +1017,18 @@ mod tests {
                 confident: 0,
             },
         };
+        if replay {
+            projection
+                .assertions
+                .push(crate::world_model::projector::types::ProjectedAssertion {
+                    subject: "Other".into(),
+                    predicate: "fact".into(),
+                    object_value: Some("second".into()),
+                    modality: crate::world_model::types::Modality::Reported,
+                    confidence: 1.0,
+                    source_message_seq: 1,
+                });
+        }
         let input = ProjectWindowInput {
             scope: WorldModelScope::new("u1", "p1", Some("w1".into())),
             projection,
@@ -1005,7 +1055,7 @@ mod tests {
         assert!(calls[2]
             .sql()
             .starts_with("INSERT INTO world_model_observations"));
-        assert_eq!(calls[3].sql(), SQL_COMMIT);
+        assert_eq!(calls[3 + usize::from(replay)].sql(), SQL_COMMIT);
         assert_eq!(calls.last().unwrap(), &Recorded::Release);
     }
 

@@ -15,6 +15,21 @@ function assert(condition, message) {
 }
 
 function main() {
+  const models = path.join(repoRoot, 'public', 'models');
+  const portrait = fs.readFileSync(path.join(models, 'master-portrait.glb'));
+  assert(portrait.toString('ascii', 0, 4) === 'glTF', 'Invalid portrait GLB');
+  const rig = JSON.parse(portrait.toString('utf8', 20, 20 + portrait.readUInt32LE(12)));
+  const face = rig.nodes.find((node) => node.name === 'Face');
+  const shapes = rig.meshes[face?.mesh]?.extras?.targetNames ?? [];
+  for (const shape of ['eyeBlinkLeft', 'eyeBlinkRight', 'jawOpen', 'viseme_PP', 'viseme_aa']) {
+    assert(shapes.includes(shape), 'Portrait missing ' + shape);
+  }
+  for (const part of ['eyes', 'lips']) {
+    const atlas = fs.readFileSync(path.join(models, 'master-' + part + '.webp'));
+    assert(atlas.toString('ascii', 8, 12) === 'WEBP', 'Invalid portrait atlas: ' + part);
+  }
+  process.stdout.write('[avatar:validate] master-portrait validation passed\n');
+
   assert(
     fs.existsSync(manifestPath),
     'Manifest missing: public/models/master-avatar-rigged.manifest.json',

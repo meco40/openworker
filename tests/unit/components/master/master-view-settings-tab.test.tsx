@@ -77,7 +77,7 @@ const mockView = {
   setSelectedRunId: vi.fn<MockProcedure>(),
   setRunsPage: vi.fn<MockProcedure>(),
   dismissStatus: vi.fn<MockProcedure>(),
-  createRun: vi.fn<() => Promise<void>>(async () => {}),
+  createRun: vi.fn<() => Promise<boolean>>(async () => true),
   startRun: vi.fn<() => Promise<void>>(async () => {}),
   exportRun: vi.fn<() => Promise<void>>(async () => {}),
   cancelRun: vi.fn<() => Promise<void>>(async () => {}),
@@ -93,36 +93,46 @@ vi.mock('@/modules/master/hooks/useMasterView', () => ({
   useMasterView: () => mockView,
 }));
 
-vi.mock('@/modules/master/components/MasterEntryPage', () => ({
-  default: ({ onEnterDashboard }: { onEnterDashboard: () => void }) => (
-    <button type="button" onClick={onEnterDashboard}>
-      Open Dashboard
+vi.mock('@/modules/master/components/MasterConversation', () => ({
+  MasterConversation: ({ active, onTask }: { active: boolean; onTask: (text: string) => void }) => (
+    <button hidden={!active} onClick={() => onTask('Eine Aufgabe')}>
+      Entwurf übernehmen
     </button>
   ),
 }));
 
-describe('MasterView settings tab', () => {
-  it('renders the fixed Master persona and opens the settings tab', () => {
+describe('MasterView', () => {
+  it('starts in the chat and keeps the fixed persona settings available', () => {
     render(<MasterView />);
-
-    fireEvent.click(screen.getByRole('button', { name: /open dashboard/i }));
-
-    expect(screen.getByText(/system persona managed via settings/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /settings/i }));
-    expect(screen.getByText(/manage the fixed master persona/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gespräch' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.queryByText(/open dashboard/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }));
     expect(screen.getByDisplayValue('Master soul')).toBeInTheDocument();
   });
 
-  it('hides the settings tab while Master runs in legacy persona mode', () => {
-    mockView.masterMode = 'legacy';
-
+  it('opens a reviewable task without starting a run', () => {
     render(<MasterView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Entwurf übernehmen' }));
+    expect(mockView.setRunContract).toHaveBeenCalledWith('Eine Aufgabe');
+    expect(mockView.createRun).not.toHaveBeenCalled();
+    expect(screen.getByText('Neue Aufgabe')).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /open dashboard/i }));
-
-    expect(screen.queryByRole('tab', { name: /settings/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/legacy mode/i)).toBeInTheDocument();
-
-    mockView.masterMode = 'system';
+  it('only offers tasks and operations without a system persona', () => {
+    mockView.masterMode = 'legacy';
+    try {
+      render(<MasterView />);
+      expect(screen.queryByRole('button', { name: 'Einstellungen' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Gespräch' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Aufgaben' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    } finally {
+      mockView.masterMode = 'system';
+    }
   });
 });

@@ -34,9 +34,18 @@ pub struct ExtractionEntity {
     pub source_seq: Vec<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FactEvidence {
+    pub seq: i64,
+    pub role: String,
+    pub quote: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct KnowledgeExtraction {
+    pub fact_evidence: std::collections::BTreeMap<String, FactEvidence>,
     pub facts: Vec<String>,
+    pub fact_subjects: std::collections::BTreeMap<String, String>,
     pub events: Vec<ExtractionEvent>,
     pub entities: Vec<ExtractionEntity>,
     pub action_items: Vec<String>,
@@ -51,6 +60,51 @@ pub struct NormalizeExtractionInput {
     pub workspace_id: String,
     pub user_id: String,
     pub persona_id: String,
+}
+
+pub(super) const CONVERSATION_SUBJECT: &str = "Gesprächskontext";
+
+fn valid_name(input: &NormalizeExtractionInput, name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && !name.eq_ignore_ascii_case(&input.persona_id)
+        && !name.eq_ignore_ascii_case(&input.user_id)
+        && uuid::Uuid::parse_str(name).is_err()
+}
+
+// Only resolve names attested by this extraction. Never treat a scope ID
+// as a person, even when replaying an old window without subject metadata.
+fn fact_subject<'a>(input: &'a NormalizeExtractionInput, fact: &str) -> &'a str {
+    let Some(name) = input.result.fact_subjects.get(fact) else {
+        return CONVERSATION_SUBJECT;
+    };
+    let name = name.trim().to_lowercase();
+    if !valid_name(input, &name) {
+        return CONVERSATION_SUBJECT;
+    }
+    // If both "Herr Name" and "Name" are present with reciprocal aliases,
+    // use the exact form. The scoped person lookup reconciles both later.
+    let mut exact = input
+        .result
+        .entities
+        .iter()
+        .filter(|e| e.name.to_lowercase() == name);
+    if let (Some(entity), None) = (exact.next(), exact.next()) {
+        return &entity.name;
+    }
+    let mut matches = input.result.entities.iter().filter(|entity| {
+        valid_name(input, &entity.name)
+            && (entity.name.to_lowercase() == name
+                || entity
+                    .aliases
+                    .iter()
+                    .flatten()
+                    .any(|alias| alias.to_lowercase() == name))
+    });
+    match (matches.next(), matches.next()) {
+        (Some(entity), None) => &entity.name,
+        _ => CONVERSATION_SUBJECT,
+    }
 }
 
 /// `normalizeExtraction(input)` — `normalizeExtraction.ts:25-95`.
@@ -72,12 +126,15 @@ pub fn normalize_extraction(input: &NormalizeExtractionInput) -> WorldModelProje
         .iter()
         .enumerate()
         .map(|(index, fact)| ProjectedAssertion {
-            subject: input.persona_id.clone(),
+            subject: fact_subject(input, fact).to_owned(),
             predicate: "fact".into(),
             object_value: Some(fact.clone()),
             modality: Modality::Reported,
             confidence,
-            source_message_seq: base_seq + index as i64,
+            source_message_seq: result
+                .fact_evidence
+                .get(fact)
+                .map_or(base_seq + index as i64, |source| source.seq),
         })
         .collect();
     let events = result
@@ -100,6 +157,7 @@ pub fn normalize_extraction(input: &NormalizeExtractionInput) -> WorldModelProje
     let entities = result
         .entities
         .iter()
+        .filter(|entity| valid_name(input, &entity.name))
         .map(|entity| ProjectedEntity {
             canonical_name: entity.name.clone(),
             category: entity.category.clone(),
@@ -175,13 +233,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resolves_unique_aliases_but_never_turns_ids_or_ambiguous_names_into_people() {
+        let person = |name: &str, alias: &str| ExtractionEntity {
+            name: name.into(),
+            category: "person".into(),
+            owner: "persona".into(),
+            aliases: Some(vec![alias.into()]),
+            relations: vec![],
+            source_seq: vec![1],
+        };
+        let input = NormalizeExtractionInput {
+            workspace_id: "w".into(),
+            user_id: "u".into(),
+            persona_id: "p".into(),
+            result: KnowledgeExtraction {
+                fact_evidence: Default::default(),
+                facts: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+                fact_subjects: [
+                    ("a".into(), "mutter".into()),
+                    ("b".into(), "Max".into()),
+                    ("c".into(), "p".into()),
+                    ("d".into(), "Unbekannt".into()),
+                ]
+                .into(),
+                entities: vec![
+                    person("Karin", "Mutter"),
+                    person("Max A", "Max"),
+                    person("Max B", "Max"),
+                    person("p", "Pia"),
+                ],
+                events: vec![],
+                action_items: vec![],
+                open_points: vec![],
+                confidence: 1.0,
+                episode: None,
+            },
+        };
+        let projection = normalize_extraction(&input);
+        assert_eq!(projection.entities.len(), 3);
+        assert_eq!(projection.assertions.len(), 4);
+        assert_eq!(projection.assertions[0].subject, "Karin");
+        assert!(projection.assertions[1..]
+            .iter()
+            .all(|a| a.subject == CONVERSATION_SUBJECT));
+    }
+
+    #[test]
     fn extraction_uses_conservative_facts_and_keeps_only_event_confidence() {
         let input = NormalizeExtractionInput {
             workspace_id: "w1".into(),
             user_id: "u1".into(),
             persona_id: "p1".into(),
             result: KnowledgeExtraction {
+                fact_evidence: Default::default(),
                 facts: vec!["A".into(), "B".into()],
+                fact_subjects: [("A".into(), "Kai".into())].into(),
                 events: vec![ExtractionEvent {
                     event_type: "meeting".into(),
                     subject: String::new(),
@@ -209,6 +315,8 @@ mod tests {
             },
         };
         let projected = normalize_extraction(&input);
+        assert_eq!(projected.assertions[0].subject, "Kai");
+        assert_eq!(projected.assertions[1].subject, CONVERSATION_SUBJECT);
         assert_eq!(projected.assertions[0].modality, Modality::Reported);
         assert_eq!(projected.assertions[0].confidence, 0.7);
         assert_eq!(projected.events[0].title, "meeting");

@@ -270,6 +270,8 @@ mod tests {
     fn extraction(events: Vec<ExtractedEvent>) -> KnowledgeExtractionResult {
         use crate::knowledge::extractor::KnowledgeMeetingLedger;
         KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
+            fact_subjects: Default::default(),
             facts: vec![],
             teaser: String::new(),
             episode: String::new(),

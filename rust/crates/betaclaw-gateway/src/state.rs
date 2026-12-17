@@ -13,7 +13,7 @@ use betaclaw_core::logging::repository::{LogRepository, LogRepositoryError};
 use betaclaw_core::master::feature_flags::process_env;
 use betaclaw_core::memory::lifecycle::MemoryLifecycleBus;
 use betaclaw_core::messages_store::{MessageRepositoryError, MessagesStore};
-use betaclaw_core::migration_runner::{DbPaths, MigrationError};
+use betaclaw_core::migration_runner::{DbPaths, MigrationError, StartupGuard};
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::personas::repository::{PersonaRepository, PersonaRepositoryError};
@@ -22,7 +22,7 @@ use betaclaw_core::skills::exec_approval::ExecApprovalStore;
 use betaclaw_core::skills::store::SkillRepository;
 use betaclaw_core::skills::types::{SkillEnv, SkillError, SkillExecConfig};
 use betaclaw_core::tasks::repository::TaskRepository;
-use betaclaw_core::world_model::config::WorldModelConfig;
+use betaclaw_core::world_model::config::{resolve_world_model_config, WorldModelConfig};
 use betaclaw_core::world_model::db::{PgError, PgExecutor};
 use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
 use tokio::sync::{Mutex, OnceCell};
@@ -69,8 +69,8 @@ pub struct AppState {
     /// connection pool bounded and predictable. It does not follow redirects, so a
     /// proxied request cannot be sent somewhere the gateway did not check.
     pub upstream: reqwest::Client,
-    /// Canonical World-Model pool, initialized on the first PostgreSQL memory request.
-    world_model_pg_executor: OnceCell<Arc<dyn PgExecutor>>,
+    /// Shared by canonical memory and Master actions, connected on first use.
+    world_model_pg_executor: Arc<WorldModelPgPool>,
     /// Migrated databases and the paths the families open.
     pub migrations: Arc<migrations_wire::Services>,
     pub master: Arc<master::Services>,
@@ -94,8 +94,12 @@ pub struct AppState {
 impl AppState {
     pub fn new(config: GatewayConfig) -> Result<Self, StateError> {
         let _migration_guard = migration_lock();
+        Self::build(config).map(|(state, _guard)| state)
+    }
+
+    fn build(config: GatewayConfig) -> Result<(Self, StartupGuard), StateError> {
         // Migrations first: every store below opens a file that is already migrated.
-        let migrations = migrations_wire::build(migration_paths(&config))?;
+        let (migrations, startup_guard) = migrations_wire::build(migration_paths(&config))?;
         let paths = &migrations.paths;
 
         let registry: SharedRegistry = Arc::new(ClientRegistry::new());
@@ -178,16 +182,22 @@ impl AppState {
             &paths.automation,
             prompt_runner.clone(),
         )?;
+        let world_model_pg_executor = Arc::new(WorldModelPgPool::default());
+        let master_env = process_env();
+        let world_model_config = resolve_world_model_config(&master_env);
         let master = master::build(
             &paths.master,
             &paths.personas,
             &paths.personas_root,
             &paths.model_hub,
-            process_env(),
+            master_env,
             master::RuntimeSeams {
                 automation,
                 skills: dispatcher,
-                action_bridge: Arc::new(master::action_bridge::ActionBridge::direct()),
+                action_bridge: Arc::new(master::action_bridge::ActionBridge::lazy(
+                    world_model_config,
+                    Arc::clone(&world_model_pg_executor),
+                )),
                 process_bus: Some(registry.clone()),
             },
         )?;
@@ -242,7 +252,7 @@ impl AppState {
 
         let cutover = CutoverPolicy::from_env()?;
 
-        Ok(Self {
+        let state = Self {
             ui: crate::static_ui::StaticUi::from_env(),
             config,
             registry,
@@ -256,7 +266,7 @@ impl AppState {
             inbox_rate_limiter: InboxRateLimiter::default(),
             memory_lifecycle_bus: MemoryLifecycleBus::default(),
             upstream,
-            world_model_pg_executor: OnceCell::new(),
+            world_model_pg_executor,
             migrations: Arc::new(migrations),
             master: Arc::new(master),
             skills: Arc::new(skills),
@@ -266,30 +276,52 @@ impl AppState {
             channels: OnceLock::new(),
             chat,
             cutover: Arc::new(cutover),
-        })
+        };
+        Ok((state, startup_guard))
     }
 
     pub async fn get_world_model_pg_executor(
         &self,
         config: &WorldModelConfig,
     ) -> Result<Arc<dyn PgExecutor>, PgError> {
-        let config = config.clone();
+        self.world_model_pg_executor.get(config).await
+    }
+}
+
+/// Failed initialization leaves the cell empty so a later request can reconnect.
+#[derive(Default)]
+pub(crate) struct WorldModelPgPool {
+    executor: OnceCell<Arc<dyn PgExecutor>>,
+}
+
+impl WorldModelPgPool {
+    pub(crate) async fn get(
+        &self,
+        config: &WorldModelConfig,
+    ) -> Result<Arc<dyn PgExecutor>, PgError> {
         let executor = self
-            .world_model_pg_executor
-            .get_or_try_init(|| async move {
-                let settings = PgPoolSettings::from_config(&config);
+            .executor
+            .get_or_try_init(|| async {
+                let settings = PgPoolSettings::from_config(config);
                 let executor = SqlxPgExecutor::connect(&settings).await?;
                 Ok::<Arc<dyn PgExecutor>, PgError>(Arc::new(executor))
             })
             .await?;
         Ok(Arc::clone(executor))
     }
+
+    #[cfg(test)]
+    pub(crate) fn initialized(&self) -> bool {
+        self.executor.initialized()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install(&self, executor: Arc<dyn PgExecutor>) {
+        assert!(self.executor.set(executor).is_ok());
+    }
 }
 
-/// Serialises the migration runs of this process. Each run reads a ledger and then
-/// inserts into it, so two runs at once (parallel tests, or two states) can insert the
-/// same row. A process-wide lock is the ceiling of this fix: two gateway processes on
-/// the same files still need the runner itself to take a database lock.
+/// Serialize local initializers before taking the cross-process directory locks.
 static MIGRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn migration_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -386,9 +418,10 @@ impl GatewayRuntime {
     /// binding a TCP listener. Used by both [`GatewayRuntime::bind`] and
     /// `betaclaw-scheduler`.
     pub fn init_state(config: GatewayConfig) -> Result<SharedState, GatewayBindError> {
-        let state = Arc::new(AppState::new(config).map_err(GatewayBindError::State)?);
-        let transport: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
         let _migration_guard = migration_lock();
+        let (state, _startup_guard) = AppState::build(config)?;
+        let state = Arc::new(state);
+        let transport: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
         // The chat runtime is the dispatch of the channel routes and of the chat WS
         // methods. It is built first: `channels_wire::build` takes its `inbound`.
         let chat = Arc::new(chat_runtime::build(

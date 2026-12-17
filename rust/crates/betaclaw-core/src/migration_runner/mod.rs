@@ -38,8 +38,10 @@
 //!   auth runtime.
 //! * The world model keeps its tables in Postgres and is not part of this runner.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Display;
+use std::fs::{self, File};
+use std::path::Path;
 
 use rusqlite::{params, Connection};
 
@@ -149,8 +151,66 @@ fn at<T, E: Display>(
 
 type Step = fn(&Connection) -> rusqlite::Result<()>;
 
+/// Keep these handles until the last startup repository has been initialized.
+/// Never unlink a lock file: another process may already be waiting on its inode.
+pub struct StartupGuard {
+    _locks: Vec<File>,
+}
+
+fn lock_directories(paths: &DbPaths) -> std::io::Result<StartupGuard> {
+    // Processes may share only some stores. Deduplicate aliases and acquire
+    // locks in a consistent order even for different database configurations.
+    let mut directories = BTreeSet::new();
+    for path in [
+        &paths.mission_control,
+        &paths.messages,
+        &paths.knowledge,
+        &paths.memory,
+        &paths.proactive,
+        &paths.personas,
+        &paths.automation,
+        &paths.stats,
+        &paths.skills,
+        &paths.clawhub,
+        &paths.master,
+        &paths.logs,
+        &paths.auth,
+        &paths.model_hub,
+        &paths.gateway_config,
+    ] {
+        if db::is_in_memory_path(path) {
+            continue;
+        }
+        let parent = Path::new(path)
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)?;
+        directories.insert(parent.canonicalize()?);
+    }
+    let mut locks = Vec::new();
+    for dir in directories {
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join(".betaclaw-migrations.lock"))?;
+        file.lock()?;
+        locks.push(file);
+    }
+    Ok(StartupGuard { _locks: locks })
+}
+
 /// Runs the migrations of every database in the order described in the module docs.
 pub fn run_all(paths: &DbPaths) -> Result<(), MigrationError> {
+    migrate_for_startup(paths).map(drop)
+}
+
+/// Serialize schema checks, DDL, the ledger and subsequent repository bootstrap
+/// across the gateway and scheduler, including stores without a migration ledger.
+pub fn migrate_for_startup(paths: &DbPaths) -> Result<StartupGuard, MigrationError> {
+    let guard = at("sqlite", "startup_lock", lock_directories(paths))?;
     run_mission_control(&paths.mission_control)?;
 
     ddl(
@@ -224,7 +284,7 @@ pub fn run_all(paths: &DbPaths) -> Result<(), MigrationError> {
         &paths.gateway_config,
         |connection| connection.execute_batch(GATEWAY_CONFIG_DB_TABLE_SQL),
     )?;
-    Ok(())
+    Ok(guard)
 }
 
 fn open_db(store: &'static str, path: &str) -> Result<Connection, MigrationError> {
@@ -496,6 +556,51 @@ mod tests {
         ];
         for (path, table) in checks {
             assert!(table_exists(path, table), "{table} missing in {path}");
+        }
+    }
+
+    #[test]
+    fn migration_runner_serializes_parallel_cold_starts() {
+        let dir = TempDir::new();
+        let paths = paths_in(&dir.0);
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    run_all(&paths).expect("concurrent startup");
+                });
+            }
+        });
+        assert_eq!(ledger(&paths.mission_control), typescript_ledger());
+        let messages = Connection::open(&paths.messages).unwrap();
+        assert!(has_column(&messages, "agent_room_swarms", "swarm_template").unwrap());
+    }
+
+    #[test]
+    fn migration_runner_holds_all_directories_until_bootstrap_finishes() {
+        let dir = TempDir::new();
+        let mut paths = paths_in(&dir.0);
+        let nested = dir.0.join("other");
+        paths.master = nested.join("master.db").to_string_lossy().into_owned();
+        paths.gateway_config = ":memory:".into();
+        let guard = migrate_for_startup(&paths).unwrap();
+        let probes = [&dir.0, &nested].map(|root| {
+            File::options()
+                .read(true)
+                .write(true)
+                .open(root.join(".betaclaw-migrations.lock"))
+                .unwrap()
+        });
+        for probe in &probes {
+            assert!(matches!(
+                probe.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+        }
+        drop(guard);
+        for probe in probes {
+            probe.try_lock().expect("lock released after bootstrap");
         }
     }
 

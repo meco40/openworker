@@ -374,6 +374,15 @@ where
     let (persona_name, persona_context) =
         build_persona_context(window, context.resolve_persona_name);
 
+    let scope = scope_of(window);
+    let recent_facts = if window.from_seq_exclusive > 0 {
+        context
+            .world_model
+            .recent_facts(&scope, &window.conversation_id)
+            .await?
+    } else {
+        Vec::new()
+    };
     let mut extraction = context
         .extractor
         .extract(&KnowledgeExtractionInput {
@@ -382,6 +391,7 @@ where
             persona_id: window.persona_id.clone(),
             messages: window.messages.clone(),
             persona_context: Some(persona_context),
+            recent_facts,
         })
         .await
         .map_err(ProcessWindowError::Extraction)?;
@@ -396,7 +406,6 @@ where
 
     let config = context.world_model.config();
     let world_model_on = config.enabled || config.e2e_enabled;
-    let scope = scope_of(window);
     let window_id = window_id_of(window);
     let mut state = CanonicalState::default();
 
@@ -657,6 +666,8 @@ mod tests {
     fn extraction() -> KnowledgeExtractionResult {
         use crate::knowledge::event_extractor::ExtractedEvent;
         KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
+            fact_subjects: Default::default(),
             facts: vec![],
             teaser: String::new(),
             episode: String::new(),

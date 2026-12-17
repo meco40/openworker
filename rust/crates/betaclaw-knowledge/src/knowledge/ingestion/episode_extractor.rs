@@ -130,6 +130,8 @@ mod tests {
 
     fn extraction(topic_key: &str) -> KnowledgeExtractionResult {
         KnowledgeExtractionResult {
+            fact_evidence: Default::default(),
+            fact_subjects: Default::default(),
             facts: vec![],
             teaser: "t".into(),
             episode: "e".into(),

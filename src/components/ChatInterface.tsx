@@ -19,7 +19,8 @@ interface ChatInterfaceProps {
   activeConversationId: string | null;
   activePersonaId?: string | null;
   onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
+  onNewConversation: (title?: string) => Promise<boolean>;
+  onRenameConversation: (id: string, title: string) => Promise<void>;
   onDeleteConversation: (id: string) => void;
   onDeleteMessage: (message: Message) => void;
   messages: Message[];
@@ -45,6 +46,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({
   activePersonaId,
   onSelectConversation,
   onNewConversation,
+  onRenameConversation,
   onDeleteConversation,
   onDeleteMessage,
   messages,
@@ -68,10 +70,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({
     [onSelectConversation],
   );
 
-  const handleNewConversation = useCallback(() => {
-    void onNewConversation();
-    setMobilePane('detail');
-  }, [onNewConversation]);
+  const handleNewConversation = useCallback(
+    async (title?: string) => {
+      if (!(await onNewConversation(title))) return false;
+      setMobilePane('detail');
+      return true;
+    },
+    [onNewConversation],
+  );
 
   const handleBackToConversations = useCallback(() => {
     setMobilePane('list');
@@ -124,13 +130,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({
       {isDragOver && <ChatDragOverlay />}
 
       <div
-        className={`flex min-h-0 shrink-0 max-md:w-full ${mobilePane === 'detail' ? 'max-md:hidden' : ''}`}
+        className={`flex min-h-0 shrink-0 max-lg:w-full ${mobilePane === 'detail' ? 'max-lg:hidden' : ''}`}
       >
         <ChatConversationList
           conversations={visibleConversations}
           activeConversationId={activeConversationId}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
+          onRenameConversation={onRenameConversation}
           onDeleteConversation={onDeleteConversation}
           channelFilter={channelFilter}
           onChannelFilterChange={setChannelFilter}
@@ -141,7 +148,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({
       </div>
 
       <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col ${mobilePane === 'list' ? 'max-md:hidden' : ''}`}
+        className={`flex min-h-0 min-w-0 flex-1 flex-col ${mobilePane === 'list' ? 'max-lg:hidden' : ''}`}
       >
         <ChatMainPane
           activeConversation={activeConversation}

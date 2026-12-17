@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::master::execution::runtime::json_parsing::extract_json_object_from_text;
 use crate::master::feature_flags::MasterEnv;
 use crate::master::runtime_persona::{
-    get_master_runtime_persona_config, MasterRuntimePersonaInput,
+    get_master_runtime_persona_config, MasterRuntimePersonaConfig, MasterRuntimePersonaInput,
 };
 use crate::personas::repository::PersonaRepository;
 
@@ -47,9 +47,50 @@ pub struct MasterModelMessage {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MasterModelRole {
+    Planning,
+    Code,
+    Subagent,
+}
+
+/// Internal routing identity. Never serialized into a provider request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MasterModelContext {
+    user_id: String,
+    persona_id: String,
+    profile_id: String,
+    role: MasterModelRole,
+}
+
+impl MasterModelContext {
+    pub fn from_runtime(runtime: &MasterRuntimePersonaConfig, role: MasterModelRole) -> Self {
+        Self {
+            user_id: runtime.user_id.clone(),
+            persona_id: runtime.persona_id.clone(),
+            profile_id: runtime.model_hub_profile_id.clone(),
+            role,
+        }
+    }
+
+    pub fn scope(&self, profile_id: &str) -> Option<(&str, &str, MasterModelRole)> {
+        if self.profile_id != profile_id
+            || [&self.user_id, &self.persona_id, &self.profile_id]
+                .iter()
+                .any(|value| value.trim().is_empty() || value.trim() != value.as_str())
+        {
+            return None;
+        }
+        Some((&self.user_id, &self.persona_id, self.role))
+    }
+}
+
 /// The request body of `dispatchWithFallback` — `executionPlan.ts:75-104`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MasterModelRequest {
+    pub model_context: Option<MasterModelContext>,
+    /// Model Hub preference, including `fixed:<entryId>` for strict routing.
+    pub preferred_model_id: Option<String>,
     pub messages: Vec<MasterModelMessage>,
     pub temperature: f64,
     pub max_tokens: i64,
@@ -71,11 +112,30 @@ pub struct MasterModelResponse {
 /// failure, `response.ok === false`); the caller treats every failure as a
 /// fallback trigger.
 pub trait MasterModelDispatch {
+    /// Deterministic tools only use an additional model on explicit opt-in.
+    fn research_enabled(&self, _runtime: &MasterRuntimePersonaConfig) -> bool {
+        false
+    }
+
     fn dispatch_with_fallback(
         &self,
         profile_id: &str,
         request: &MasterModelRequest,
     ) -> Result<MasterModelResponse, String>;
+}
+
+/// Dispatches a subagent request using the resolved runtime persona.
+pub fn dispatch_subagent(
+    model: &dyn MasterModelDispatch,
+    runtime: &MasterRuntimePersonaConfig,
+    mut request: MasterModelRequest,
+) -> Result<MasterModelResponse, String> {
+    request.model_context = Some(MasterModelContext::from_runtime(
+        runtime,
+        MasterModelRole::Subagent,
+    ));
+    request.preferred_model_id = runtime.preferred_model_id.clone();
+    model.dispatch_with_fallback(&runtime.model_hub_profile_id, &request)
 }
 
 /// `normalizeCapabilities` from `executionPlan.ts:6-26`.
@@ -207,11 +267,6 @@ fn model_plan(
             parts.push(instruction.clone());
         }
     }
-    if let Some(preferred) = &runtime_persona.preferred_model_id {
-        if !preferred.is_empty() {
-            parts.push(format!("Preferred model hint: {preferred}"));
-        }
-    }
     parts.push("You are a strict runtime planner for an autonomous execution engine.".to_string());
     parts.push("Return JSON only with keys:".to_string());
     parts.push(
@@ -225,6 +280,11 @@ fn model_plan(
     parts.push("Never return markdown fences.".to_string());
 
     let request = MasterModelRequest {
+        model_context: Some(MasterModelContext::from_runtime(
+            &runtime_persona,
+            MasterModelRole::Planning,
+        )),
+        preferred_model_id: runtime_persona.preferred_model_id.clone(),
         messages: vec![
             MasterModelMessage {
                 role: "system".to_string(),
@@ -411,7 +471,7 @@ mod tests {
     /// Records every planner dispatch and always fails, so the rule plan answers.
     #[derive(Default)]
     struct RecordingModel {
-        seen: std::cell::RefCell<Vec<(String, String)>>,
+        seen: std::cell::RefCell<Vec<(String, MasterModelRequest)>>,
     }
 
     impl MasterModelDispatch for RecordingModel {
@@ -422,7 +482,7 @@ mod tests {
         ) -> Result<MasterModelResponse, String> {
             self.seen
                 .borrow_mut()
-                .push((profile_id.to_string(), request.messages[0].content.clone()));
+                .push((profile_id.to_string(), request.clone()));
             Err("no model in this test".to_string())
         }
     }
@@ -442,9 +502,46 @@ mod tests {
         let seen = model.seen.borrow();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].0, persona.model_hub_profile_id);
+        assert_eq!(
+            seen[0].1.model_context.as_ref().unwrap().scope(&seen[0].0),
+            Some(("u1", persona.persona_id.as_str(), MasterModelRole::Planning))
+        );
+        assert_eq!(seen[0].1.preferred_model_id, persona.preferred_model_id);
+        assert_eq!(seen[0].1.audit_context["kind"], "worker_planner");
+        let system = &seen[0].1.messages[0].content;
+        assert!(!system.contains("Preferred model hint:"));
         if let Some(instruction) = &persona.system_instruction {
-            assert!(seen[0].1.starts_with(instruction.as_str()), "{}", seen[0].1);
+            assert!(system.starts_with(instruction.as_str()), "{system}");
         }
+    }
+
+    #[test]
+    fn subagent_uses_resolved_identity_and_replaces_caller_preference() {
+        let dir = TempDir::new();
+        let repo = dir.repo();
+        let mut runtime =
+            get_master_runtime_persona_config(&scope(), &repo, &MasterEnv::new()).unwrap();
+        runtime.preferred_model_id = Some("fixed:own".into());
+        let model = RecordingModel::default();
+        let request = MasterModelRequest {
+            model_context: None,
+            preferred_model_id: Some("fixed:foreign".into()),
+            messages: vec![],
+            temperature: 0.2,
+            max_tokens: 100,
+            audit_context: serde_json::json!({"kind":"worker_executor"}),
+        };
+        let _ = dispatch_subagent(&model, &runtime, request);
+        let seen = model.seen.borrow();
+        assert_eq!(seen.len(), 1);
+        let (profile, request) = &seen[0];
+        let context = request.model_context.as_ref().unwrap();
+        assert_eq!(
+            context.scope(profile),
+            Some(("u1", runtime.persona_id.as_str(), MasterModelRole::Subagent))
+        );
+        assert_eq!(context.scope("foreign"), None);
+        assert_eq!(request.preferred_model_id.as_deref(), Some("fixed:own"));
     }
 
     #[test]

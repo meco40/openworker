@@ -3,7 +3,15 @@ import { View } from '@/shared/domain/types';
 import { resolveDefaultViewFromConfig } from '@/shared/config/uiRuntimeConfig';
 import { resolveViewFromConfig } from '@/shared/config/uiSchema';
 
-const invalidViewValues = ['invalid-view', 'teams', 'agents', 'exposure'] as const;
+const invalidViewValues = [
+  'invalid-view',
+  'instances',
+  'sessions',
+  'profile',
+  'teams',
+  'agents',
+  'exposure',
+] as const;
 const fallbackResolvers = [
   ['resolveViewFromConfig', (value: string) => resolveViewFromConfig(value)],
   [
@@ -16,8 +24,6 @@ describe('default view config', () => {
   it('uses configured default view when valid', () => {
     expect(resolveViewFromConfig('chat')).toBe(View.CHAT);
     expect(resolveViewFromConfig('cron')).toBe(View.CRON);
-    expect(resolveViewFromConfig('instances')).toBe(View.INSTANCES);
-    expect(resolveViewFromConfig('sessions')).toBe(View.SESSIONS);
     expect(resolveDefaultViewFromConfig({ ui: { defaultView: 'personas' } })).toBe(View.PERSONAS);
     expect(resolveDefaultViewFromConfig({ ui: { defaultView: 'cron' } })).toBe(View.CRON);
     expect(resolveDefaultViewFromConfig({ ui: { defaultView: 'memory' } })).toBe(View.MEMORY);

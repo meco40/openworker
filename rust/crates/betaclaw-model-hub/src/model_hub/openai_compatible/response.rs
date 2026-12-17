@@ -139,6 +139,7 @@ pub fn parse_chat_response(
     }
 
     GatewayResponse {
+        fallback_reason: None,
         ok: true,
         text,
         model: json

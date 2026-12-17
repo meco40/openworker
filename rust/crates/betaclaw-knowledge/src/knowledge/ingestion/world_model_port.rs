@@ -148,6 +148,15 @@ pub trait WorldModelPort {
     /// written to Mem0.
     fn is_mem0_factual_write_blocked(&self) -> bool;
 
+    /// Only active, recallable facts for this conversation may be compared.
+    fn recent_facts(
+        &self,
+        _scope: &WorldModelScope,
+        _conversation_id: &str,
+    ) -> impl Future<Output = Result<Vec<(String, String)>, WorldModelPortError>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
+
     /// `normalizeExtraction({ result, workspaceId, userId, personaId })`.
     fn normalize_extraction(
         &self,

@@ -9,17 +9,19 @@ export default function HomePage() {
   const [initialView, setInitialView] = useState<View | null>(null);
 
   useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('view');
+    const preview = requested === View.CREATOR || requested === View.MASTER ? requested : null;
     let cancelled = false;
     fetch('/api/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled) {
-          setInitialView(resolveDefaultViewFromConfig(data?.config));
+          setInitialView(preview ?? resolveDefaultViewFromConfig(data?.config));
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setInitialView(View.DASHBOARD);
+          setInitialView(preview ?? View.DASHBOARD);
         }
       });
     return () => {

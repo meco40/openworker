@@ -11,7 +11,8 @@ BetaClaw Gateway ist eine **Next.js-basierte Multi-Channel-KI-Plattform** mit Un
 
 - **Omnichannel-Messaging** (Telegram, WhatsApp, Discord, iMessage, Slack, WebChat)
 - **Persistente Chat-Konversationen** mit Persona-Bindung und Streaming-Tool-Loop
-- **Master Agent** für Plan-Delegation, Tool-Approvals und autonome Workflows
+- **[Master](docs/MASTER_PAGE_GUIDE.md)** mit persönlichen, projektbezogenen und privaten Gesprächen, bestätigten Erinnerungen, Modellwahl pro Rolle, Sprache und austauschbarem 3D-Avatar. [Umsetzungsplan](docs/MASTER_2_0.md)
+- **[Creator](docs/MASTER_PAGE_GUIDE.md#creator)** für eigene Foto-Avatare, Korrekturen und Sprachtraining. Die Entwürfe bleiben im Browser je Master-Persona. Entwicklung und Build prüfen die lokalen Tracking-Modelle und laden fehlende Dateien einmalig herunter.
 - **Automation- und Ops-Steuerung** über Scheduler, Ops-API und Runtime-Health
 - **Skill-basiertes Tool-System** mit 34 Built-in Skills (11 Default + 23 opt-in/compat) + ClawHub-Erweiterungen
 - **Konzeptuelles Memory** mit Embedding-basierter Ähnlichkeitssuche
@@ -98,11 +99,31 @@ Migrationsdienst vor der Anwendung.
 
 ### Native Entwicklung
 
-Das Backend läuft in Rust. `pnpm run dev` startet drei Prozesse: den
-Rust-Gateway auf `127.0.0.1:3000`, die Next.js-Oberfläche intern auf Port 3001
-und den Scheduler. Der Gateway besitzt den öffentlichen Port, beantwortet alle
-113 API-Routen sowie NextAuth nativ, terminiert `/ws` und reicht im Entwicklungsmodus
-die UI an den Next.js-Server (Port 3001) weiter.
+Öffne die beim Start unter `[dev-stack] Open` angezeigte Adresse. `pnpm run dev` startet den
+Rust-Gateway bevorzugt auf `127.0.0.1:3000`, Next.js intern auf Port 3001 und den Scheduler.
+Die Portsuche berücksichtigt IPv4 und IPv6. Wenn eine andere App regelmäßig Port 3000 nutzt,
+kannst du in `.env.local` etwa `GATEWAY_PORT=3002` setzen. Auch dann werden belegte Ports übersprungen.
+Der Gateway besitzt den öffentlichen Port, beantwortet alle
+in `scripts/verify/route-table.json` erfassten API-Routen sowie NextAuth nativ, terminiert `/ws` und reicht im Entwicklungsmodus
+die UI an den Next.js-Server weiter.
+
+Bei den Standardeinstellungen weichen `npm run dev` und `pnpm run dev` bei belegtem
+Port 3000 auf 3002 aus, sofern 3001 und 3002 frei sind. Next.js bleibt dann auf 3001.
+Wenn du die lokale Next.js-Adresse direkt öffnest, leitet dich der Dev-Stack
+zum gewählten Rust-Gateway weiter. Dort laufen auch API und WebSocket.
+Die eigene Browseradresse trennt BetaClaw von Service Workern und Caches
+anderer Projekte auf `localhost` und `127.0.0.1`. Ein alter Service Worker kann
+bereits die erste Navigation aus seinem Cache beantworten. Verwende deshalb
+für Lesezeichen direkt `betaclaw.localhost`. Browserdaten wie lokale Einstellungen
+und Anmeldungen werden von der alten Adresse nicht übernommen.
+
+Der Dev-Gateway blockiert die Registrierung neuer Service Worker und liefert
+Antworten mit `Cache-Control: no-store`. Für die API gilt das auch im
+Produktivbetrieb. CSS und JavaScript verwenden im Next.js-Dev-Stack zusätzlich
+den Pfadpräfix `/_betaclaw`. Die lokalen Callback-Adressen `APP_URL` und
+`NEXTAUTH_URL` werden für den gewählten Port im gestarteten Prozess angepasst.
+`GATEWAY_PORT` (alternativ `PORT`) und `WEB_UI_PORT` legen die bevorzugten
+Ports fest. Die lokale Konfigurationsdatei bleibt unverändert.
 
 Mit `pnpm run dev:static` lässt sich das Gateway auch lokal wie im Produktions-Docker
 vollständig ohne Node-Server ausführen: es exportiert die Oberfläche nach `out/` und
@@ -570,7 +591,7 @@ Single endpoint path: `/ws` (clients must use `?protocol=v2`)
 
 Eigener Projektcode ist unter der [MIT-Lizenz](LICENSE) frei nutzbar, veränderbar und weiterverteilbar.
 
-Fremdcode und Assets behalten ihre eigenen Lizenzen; siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Der mitgelieferte Ready-Player-Me-Avatar ist auf nichtkommerzielle Nutzung beschränkt (CC BY-NC 4.0). Für kommerzielle Nutzung muss er durch ein passend lizenziertes Modell ersetzt werden.
+Fremdcode und Assets behalten ihre eigenen Lizenzen, siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Das neue Standardporträt und seine Mimiktexturen sind statisch unter `public/models` abrufbar. Vor einer Veröffentlichung die Rechte am Foto und an der Abbildung klären oder die Dateien ersetzen. Der zusätzlich mitgelieferte Ready-Player-Me-Avatar ist auf nichtkommerzielle Nutzung beschränkt (CC BY-NC 4.0). Für kommerzielle Nutzung muss er durch ein passend lizenziertes Modell ersetzt werden.
 
 ---
 
