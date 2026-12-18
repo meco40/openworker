@@ -159,7 +159,13 @@ async fn project_window_in(
         .await?;
     }
 
-    super::person_identity::reconcile_people(executor, &scope, &mut projection.entities).await?;
+    super::person_identity::reconcile_people(
+        executor,
+        &scope,
+        &mut projection.entities,
+        &projection.relations,
+    )
+    .await?;
     for entity in &projection.entities {
         let key = stable_dedup_key(
             &IdempotencyParts {

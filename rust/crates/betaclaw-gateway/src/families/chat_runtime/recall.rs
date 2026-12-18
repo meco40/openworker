@@ -105,6 +105,22 @@ impl Knowledge {
         }
     }
 
+    fn check_conversation(
+        &self,
+        conversation_id: &str,
+        user_id: &str,
+        persona_id: &str,
+    ) -> Result<(), RecallSourceError> {
+        let stored = self
+            .messages
+            .with_store(|store| store.get_conversation(conversation_id, Some(user_id)))
+            .map_err(|error| RecallSourceError(error.to_string()))?;
+        if stored.is_none_or(|c| c.persona_id.as_deref() != Some(persona_id)) {
+            return Err(RecallSourceError("Conversation persona mismatch".into()));
+        }
+        Ok(())
+    }
+
     fn repository(&self) -> RetrievalResult<Arc<SqliteKnowledgeRepository>> {
         let mut repository = self
             .repository
@@ -245,6 +261,7 @@ impl RecallKnowledge for Knowledge {
             return Ok(());
         }
 
+        self.check_conversation(conversation_id, user_id, persona_id)?;
         let cursor_repo = SqliteKnowledgeRepository::open(&self.database_path)
             .map_err(|error| RecallSourceError(error.to_string()))?;
         let knowledge_repo = SqliteKnowledgeRepository::open(&self.database_path)
@@ -336,6 +353,7 @@ impl RecallKnowledge for Knowledge {
         input: &KnowledgeRetrieveInput<'_>,
     ) -> impl Future<Output = Result<String, RecallSourceError>> + Send {
         let result = (|| {
+            self.check_conversation(input.conversation_id, input.user_id, input.persona_id)?;
             let repository = self
                 .repository()
                 .map_err(|error| RecallSourceError(error.to_string()))?;
@@ -960,6 +978,13 @@ mod tests {
             )
             .expect("model"),
         );
+        let chat = messages
+            .run(|s| {
+                let chat = s.get_or_create_conversation("WebChat", "web", None, Some("user-1"))?;
+                s.update_persona_id(&chat.id, Some("persona-1"), "user-1")?;
+                Ok(chat)
+            })
+            .unwrap();
         let knowledge = Knowledge::new(
             messages,
             personas,
@@ -975,7 +1000,7 @@ mod tests {
             .retrieve(&KnowledgeRetrieveInput {
                 user_id: "user-1",
                 persona_id: "persona-1",
-                conversation_id: "conversation-1",
+                conversation_id: &chat.id,
                 query: "hallo",
                 include_semantic: false,
             })
@@ -984,9 +1009,16 @@ mod tests {
         assert_eq!(result, Ok(String::new()));
         assert_eq!(
             knowledge
-                .ensure_ingested("conversation-1", "user-1", "persona-1")
+                .ensure_ingested(&chat.id, "user-1", "persona-1")
                 .await,
             Ok(())
         );
+        assert!(knowledge
+            .ensure_ingested(&chat.id, "user-1", "persona-2")
+            .await
+            .is_err());
+        assert!(knowledge
+            .check_conversation(&chat.id, "user-2", "persona-1")
+            .is_err());
     }
 }

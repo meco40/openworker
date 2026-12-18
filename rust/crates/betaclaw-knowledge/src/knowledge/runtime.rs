@@ -130,6 +130,12 @@ where
         return Ok(not_triggered);
     }
 
+    if messages
+        .get_conversation(conversation_id, Some(user_id))?
+        .is_none_or(|chat| chat.persona_id.as_deref() != Some(persona_id))
+    {
+        return Ok(not_triggered);
+    }
     let conversation_messages = messages.list_messages(
         conversation_id,
         CONVERSATION_MESSAGE_LIMIT,

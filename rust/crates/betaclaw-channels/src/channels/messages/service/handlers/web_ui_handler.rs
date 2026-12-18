@@ -92,7 +92,10 @@ pub async fn handle_web_ui_message(
             client_message_id: params.client_message_id,
             attachments: params.attachments,
             on_stream_delta: params.on_stream_delta,
-            opts: params.opts,
+            opts: Some(InboundOptions {
+                expected_conversation_id: Some(conversation.id),
+                ..params.opts.unwrap_or_default()
+            }),
         })
         .await
 }
@@ -149,6 +152,15 @@ mod tests {
         assert_eq!(requests[0].user_id, "user-1");
         assert_eq!(requests[0].client_message_id.as_deref(), Some("client-1"));
         assert!(requests[0].opts.as_ref().unwrap().require_tool_call);
+        assert_eq!(
+            requests[0]
+                .opts
+                .as_ref()
+                .unwrap()
+                .expected_conversation_id
+                .as_deref(),
+            Some("conv-1")
+        );
     }
 
     #[tokio::test]

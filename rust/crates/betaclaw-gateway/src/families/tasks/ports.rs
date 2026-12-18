@@ -285,6 +285,7 @@ impl BetaClawRuntime for IntegratedBetaClawRuntime {
                                 attachment_metadata: None,
                                 on_stream_delta: None,
                                 opts: InboundOptions {
+                                    expected_conversation_id: None,
                                     skip_project_guard: true,
                                     execution_directive: directive,
                                     max_tool_calls: mc_exec.then_some(120),

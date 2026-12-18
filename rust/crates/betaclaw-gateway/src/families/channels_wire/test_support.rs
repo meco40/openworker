@@ -147,6 +147,7 @@ pub fn telegram_ok(message_id: i64) -> Result<HttpResponse, HttpError> {
 /// One call of the chat dispatch, as the route handed it over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recorded {
+    pub expected_conversation_id: Option<String>,
     pub platform: ChannelType,
     pub external_chat_id: String,
     pub content: String,
@@ -169,6 +170,7 @@ impl ChannelInbound for FakeInbound {
     fn handle_inbound(&self, params: InboundParams) -> BoxFuture<'_, PortResult<InboundResult>> {
         Box::pin(async move {
             let record = Recorded {
+                expected_conversation_id: params.opts.expected_conversation_id.clone(),
                 platform: params.platform,
                 external_chat_id: params.external_chat_id.clone(),
                 content: params.content.clone(),

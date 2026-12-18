@@ -88,6 +88,14 @@ pub trait MessageRepositoryPort: Send + Sync {
 
     fn delete_conversation(&self, id: &str, user_id: &str) -> Result<bool, PortError>;
 
+    fn switch_channel_persona(
+        &self,
+        _conversation: &Conversation,
+        _persona_id: Option<&str>,
+    ) -> Result<(), PortError> {
+        Err(PortError::from("Persona change requires a new chat."))
+    }
+
     fn update_persona_id(
         &self,
         id: &str,

@@ -23,16 +23,6 @@ pub fn channel_binding_persona_id(
         .and_then(|binding| binding.persona_id))
 }
 
-/// `setChannelBindingPersona`.
-pub fn set_channel_binding_persona(
-    repo: &dyn MessageRepositoryPort,
-    user_id: &str,
-    platform: ChannelType,
-    persona_id: Option<&str>,
-) -> Result<(), PortError> {
-    repo.update_channel_binding_persona(user_id, platform, persona_id)
-}
-
 pub async fn handle_persona_command(
     conversation: &Conversation,
     payload: &str,
@@ -123,9 +113,11 @@ pub async fn handle_persona_command(
         .await;
     }
 
+    if platform == ChannelType::WebChat {
+        return reply(sender, conversation, "Bitte starte für den Personawechsel einen neuen Chat. Der bisherige Verlauf bleibt getrennt.", platform, external_chat_id).await;
+    }
     if matches!(lower, "off" | "clear" | "default") {
-        set_channel_binding_persona(repo, user_id, platform, None)?;
-        repo.update_persona_id(&conversation.id, None, user_id)?;
+        repo.switch_channel_persona(conversation, None)?;
         return reply(
             sender,
             conversation,
@@ -136,11 +128,16 @@ pub async fn handle_persona_command(
         .await;
     }
 
-    // `/persona <name>`: exact or prefix match on the name, first hit wins.
-    let Some(found) = all.iter().find(|persona| {
-        let name = persona.name.to_lowercase();
-        name == lower || name.starts_with(lower)
-    }) else {
+    let exact = all.iter().any(|p| p.name.to_lowercase() == lower);
+    let mut matches = all.iter().filter(|p| {
+        let name = p.name.to_lowercase();
+        if exact {
+            name == lower
+        } else {
+            name.starts_with(lower)
+        }
+    });
+    let Some(found) = matches.next() else {
         let available = all
             .iter()
             .map(|persona| format!("{} {}", persona.emoji, persona.name))
@@ -155,8 +152,17 @@ pub async fn handle_persona_command(
         return reply(sender, conversation, &text, platform, external_chat_id).await;
     };
 
-    set_channel_binding_persona(repo, user_id, platform, Some(found.id.as_str()))?;
-    repo.update_persona_id(&conversation.id, Some(found.id.as_str()), user_id)?;
+    if matches.next().is_some() {
+        return reply(
+            sender,
+            conversation,
+            "Mehrere Personas passen. Bitte wähle einen eindeutigen Namen.",
+            platform,
+            external_chat_id,
+        )
+        .await;
+    }
+    repo.switch_channel_persona(conversation, Some(found.id.as_str()))?;
     let text = format!(
         "🎭 Persona gewechselt: {} **{}**\nAlle neuen Nachrichten in {} nutzen jetzt diese Persona.",
         found.emoji,
@@ -226,7 +232,7 @@ mod tests {
         catalog: &Catalog,
         sender: &RecordingSender,
     ) -> Result<StoredMessage, PortError> {
-        let conv = conversation("c1", "user-1", None, "WebChat");
+        let conv = conversation("c1", "user-1", None, "Telegram");
         let personas: Option<&dyn PersonaPort> = if catalog.unavailable {
             None
         } else {
@@ -235,7 +241,7 @@ mod tests {
         handle_persona_command(
             &conv,
             payload,
-            ChannelType::WebChat,
+            ChannelType::Telegram,
             "chat",
             repo,
             personas,
@@ -263,7 +269,7 @@ mod tests {
         repo.bindings
             .lock()
             .unwrap()
-            .insert("WebChat".to_string(), "p-ada".to_string());
+            .insert("Telegram".to_string(), "p-ada".to_string());
         let sender = RecordingSender::default();
 
         run("list", &repo, &catalog(), &sender).await.unwrap();
@@ -283,7 +289,7 @@ mod tests {
 
         assert_eq!(
             sender.last().content,
-            "🎭 Persona gewechselt: 🤖 **Ada**\nAlle neuen Nachrichten in WebChat nutzen jetzt diese Persona."
+            "🎭 Persona gewechselt: 🤖 **Ada**\nAlle neuen Nachrichten in Telegram nutzen jetzt diese Persona."
         );
         assert_eq!(
             *repo.persona_updates.lock().unwrap(),
@@ -293,8 +299,25 @@ mod tests {
             repo.bindings
                 .lock()
                 .unwrap()
-                .get("WebChat")
+                .get("Telegram")
                 .map(String::as_str),
+            Some("p-ada")
+        );
+    }
+
+    #[tokio::test]
+    async fn ambiguous_prefix_never_changes_the_persona() {
+        let repo = FakeRepo::default();
+        let sender = RecordingSender::default();
+        let mut personas = catalog();
+        personas
+            .personas
+            .push(persona_profile("p-adam", "Adam", "adam", "🤖", ""));
+        run("Ad", &repo, &personas, &sender).await.unwrap();
+        assert!(repo.persona_updates.lock().unwrap().is_empty());
+        run("Ada", &repo, &personas, &sender).await.unwrap();
+        assert_eq!(
+            repo.persona_updates.lock().unwrap()[0].1.as_deref(),
             Some("p-ada")
         );
     }
@@ -319,7 +342,7 @@ mod tests {
         repo.bindings
             .lock()
             .unwrap()
-            .insert("WebChat".to_string(), "p-ada".to_string());
+            .insert("Telegram".to_string(), "p-ada".to_string());
         let sender = RecordingSender::default();
 
         run("off", &repo, &catalog(), &sender).await.unwrap();

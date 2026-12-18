@@ -60,6 +60,14 @@ Im kanonischen Modus läuft bereits die erste Auswertung der Chatnachrichten
 fordern ein JSON-Objekt mit Temperatur 0 und höchstens 8192 Ausgabetokens
 an. Erst die abgeleiteten Einträge gehen zur Indexierung an Hindsight.
 
+Bei einem Personawechsel über `/persona` beginnt für den externen Kanal ein
+neuer Chat. Der alte Chat behält seine Persona und alle bisherigen Nachrichten.
+Das gilt auch für `/persona off`. Im WebChat wird die Persona beim Start
+eines neuen Chats gewählt. Mehrdeutige Namenspräfixe lösen keinen Wechsel aus.
+Der Speicher lehnt eine andere Persona ab, sobald Nachrichten oder gespeicherter
+Kontext vorliegen. Vor dem Abruf von Wissen und vor der Verarbeitung des
+Verlaufs prüft das Gateway Benutzer und Persona am gespeicherten Chat.
+
 Jeder Fakt enthält im Modell-JSON einen Text und ein Feld `subject`.
 Die Zuordnung erfolgt über den eindeutigen Namen oder Alias in `entities`.
 Die Projektion gleicht Personen je Benutzer, Persona und Arbeitsbereich

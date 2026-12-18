@@ -92,6 +92,13 @@ impl TelegramInboundPort for TelegramBridge {
                 )
                 .map_err(|error| ChannelError::new(error.to_string()))?;
             if let Some(context) = dispatch.bot_context {
+                if conversation
+                    .persona_id
+                    .as_ref()
+                    .is_some_and(|id| id != &context.persona_id)
+                {
+                    return Err(ChannelError::new("Telegram bot persona mismatch"));
+                }
                 if conversation.persona_id.is_none() {
                     self.commands
                         .db
@@ -119,7 +126,10 @@ impl TelegramInboundPort for TelegramBridge {
                     client_message_id: None,
                     attachment_metadata: None,
                     on_stream_delta: None,
-                    opts: InboundOptions::default(),
+                    opts: InboundOptions {
+                        expected_conversation_id: Some(conversation.id),
+                        ..Default::default()
+                    },
                 })
                 .await
                 .map_err(|error| ChannelError::new(error.to_string()))?;

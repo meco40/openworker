@@ -195,6 +195,19 @@ impl MessageRepositoryPort for FakeRepo {
         Ok(true)
     }
 
+    fn switch_channel_persona(
+        &self,
+        conversation: &Conversation,
+        persona_id: Option<&str>,
+    ) -> Result<(), PortError> {
+        self.update_channel_binding_persona(
+            &conversation.user_id,
+            ChannelType::parse(&conversation.channel_type).unwrap(),
+            persona_id,
+        )?;
+        self.update_persona_id(&conversation.id, persona_id, &conversation.user_id)
+    }
+
     fn update_persona_id(
         &self,
         id: &str,

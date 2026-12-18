@@ -172,6 +172,14 @@ impl MessageRepositoryPort for MessagesRepo {
         self.run(|s| s.delete_conversation(id, user_id))
     }
 
+    fn switch_channel_persona(
+        &self,
+        conversation: &Conversation,
+        persona_id: Option<&str>,
+    ) -> PortResult<()> {
+        self.run(|s| s.switch_channel_persona(conversation, persona_id))
+    }
+
     fn update_persona_id(
         &self,
         id: &str,

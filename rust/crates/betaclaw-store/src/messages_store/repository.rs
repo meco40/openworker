@@ -413,6 +413,53 @@ impl MessagesStore {
             .update_persona_id(id, persona_id, user_id)
     }
 
+    pub fn switch_channel_persona(
+        &self,
+        conversation: &Conversation,
+        persona_id: Option<&str>,
+    ) -> Result<(), MessageRepositoryError> {
+        let tx = self.connection.unchecked_transaction()?;
+        let user = &conversation.user_id;
+        let channel = &conversation.channel_type;
+        if conversation.persona_id.as_deref() != persona_id {
+            let external = conversation
+                .external_chat_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or(MessageRepositoryError::Validation(
+                    "Persona change requires a new chat.",
+                ))?;
+            if channel == "WebChat"
+                || tx.execute(
+                    "UPDATE conversations SET external_chat_id=NULL
+                 WHERE id=?1 AND user_id=?2 AND channel_type=?3 AND external_chat_id=?4
+                   AND persona_id IS ?5 AND master_workspace_id IS NULL",
+                    rusqlite::params![
+                        conversation.id,
+                        user,
+                        channel,
+                        external,
+                        conversation.persona_id
+                    ],
+                )? != 1
+            {
+                return Err(MessageRepositoryError::Validation(
+                    "Persona change requires a new chat.",
+                ));
+            }
+            self.create_conversation(&CreateConversationInput {
+                channel_type: channel,
+                external_chat_id: Some(external),
+                user_id: Some(user),
+                persona_id,
+                title: None,
+            })?;
+        }
+        self.update_channel_binding_persona(user, channel, persona_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     // ─── Idempotency ───────────────────────────────────────────────────────
 
     /// `findMessageByClientId` — `sqliteMessageRepository.ts:220-222`.
@@ -1013,6 +1060,44 @@ mod tests {
         assert!(!store
             .update_master_model(&chat.id, "u1", "p1", None, None)
             .unwrap());
+    }
+
+    #[test]
+    fn persona_switch_detaches_history_and_rejects_stale_switches() {
+        let dir = TempDir::new("persona-switch");
+        let store = open(&dir);
+        let chat = || {
+            store
+                .get_or_create_conversation("Telegram", "42", None, Some("u"))
+                .unwrap()
+        };
+        let old = chat();
+        store.save_message(&message(&old.id, "private")).unwrap();
+        assert!(store.update_persona_id(&old.id, Some("p"), "u").is_err());
+        store.switch_channel_persona(&old, Some("p")).unwrap();
+        let next = chat();
+        assert_ne!(old.id, next.id);
+        assert_eq!(next.persona_id.as_deref(), Some("p"));
+        assert!(store
+            .list_messages(&next.id, 10, None, Some("u"))
+            .unwrap()
+            .is_empty());
+        assert!(store.switch_channel_persona(&old, Some("q")).is_err());
+        store.save_message(&message(&next.id, "private p")).unwrap();
+        assert!(store.update_persona_id(&next.id, None, "u").is_err());
+        store.switch_channel_persona(&next, Some("q")).unwrap();
+        assert_eq!(chat().persona_id.as_deref(), Some("q"));
+        assert_eq!(
+            store
+                .get_conversation(&next.id, Some("u"))
+                .unwrap()
+                .unwrap()
+                .persona_id
+                .as_deref(),
+            Some("p")
+        );
+        store.switch_channel_persona(&chat(), None).unwrap();
+        assert_eq!(chat().persona_id, None);
     }
 
     #[test]

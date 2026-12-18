@@ -1,8 +1,7 @@
 //! Port of `src/server/channels/messages/service/inbound/stages/createInboundContextStage.ts`.
 //!
 //! Order matters here, as in the source: the conversation is looked up before the
-//! duplicate check, so a duplicate still creates the conversation. The user message is
-//! persisted and published before the channel-binding persona is applied.
+//! duplicate check. Resolve the persona before persisting or publishing any message.
 
 use crate::channels::messages::service::core::tool_policy::are_tools_disabled_for_persona;
 use crate::channels::messages::service::core::types::lock;
@@ -34,6 +33,17 @@ pub fn create_inbound_context_stage(
         params.user_id.as_deref(),
     )?;
 
+    if params
+        .opts
+        .expected_conversation_id
+        .as_ref()
+        .is_some_and(|id| id != &conversation.id)
+    {
+        return Err(PortError::from("Conversation changed before dispatch"));
+    }
+    let conversation = deps
+        .chat
+        .apply_channel_binding_persona(&conversation, params.platform)?;
     if let Some(client_message_id) = &params.client_message_id {
         let mut processing = lock(&deps.state.processing_messages);
         if processing.contains(client_message_id) {
@@ -53,9 +63,7 @@ pub fn create_inbound_context_stage(
         .broadcast_chat_message(&conversation.user_id, &user_msg);
     deps.events.inbox_upserted(&conversation, &user_msg);
 
-    let effective_conversation = deps
-        .chat
-        .apply_channel_binding_persona(&conversation, params.platform)?;
+    let effective_conversation = conversation.clone();
     let active_persona = match effective_conversation.persona_id.as_deref() {
         Some(persona_id) => deps.personas.get_persona(persona_id)?,
         None => None,

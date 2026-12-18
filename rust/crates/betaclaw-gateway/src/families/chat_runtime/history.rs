@@ -96,6 +96,10 @@ impl ChatStore for History {
         limit: usize,
         persona_id: Option<&str>,
     ) -> PortResult<Vec<GatewayMessage>> {
+        let bound = self.repo.get_conversation(conversation_id, Some(user_id))?;
+        if bound.is_none_or(|c| c.persona_id.as_deref() != persona_id) {
+            return Err("Conversation persona mismatch".into());
+        }
         let context = self
             .repo
             .run(|s| s.get_conversation_context(conversation_id, Some(user_id)))?;
@@ -221,6 +225,9 @@ mod tests {
         assert_eq!(context.len(), 1);
         assert_eq!(context[0].role, GatewayRole::User);
         assert_eq!(context[0].content, "hallo");
+        assert!(history
+            .build_gateway_messages(&conversation.id, "user-1", 50, Some("other"))
+            .is_err());
     }
 
     #[test]

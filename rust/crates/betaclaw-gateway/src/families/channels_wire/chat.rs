@@ -208,7 +208,10 @@ async fn dispatch_web_message(
         client_message_id: text_field(body, "clientMessageId"),
         attachment_metadata: metadata_for(&attachments),
         on_stream_delta: None,
-        opts: InboundOptions::default(),
+        opts: InboundOptions {
+            expected_conversation_id: Some(conversation.id),
+            ..Default::default()
+        },
     };
     services
         .inbound
@@ -470,6 +473,10 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].platform, ChannelType::WebChat);
         assert_eq!(calls[0].external_chat_id, "web-1");
+        assert_eq!(
+            calls[0].expected_conversation_id.as_deref(),
+            Some(conversation.id.as_str())
+        );
         assert_eq!(calls[0].content, "hallo");
         assert_eq!(calls[0].user_id.as_deref(), Some(USER));
         assert_eq!(calls[0].client_message_id.as_deref(), Some("c1"));

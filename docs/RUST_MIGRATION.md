@@ -264,6 +264,41 @@ Quellen, leere Faktenlisten und den erneuten Schreibversuch für eine bereits
 gespeicherte Auswertung. Ein isolierter Test mit DeepSeek und PostgreSQL
 bestätigte bei vier Fakten die Zuordnung zum Originalzitat.
 
+### S7/S8 – Trennung der Chatverläufe beim Personawechsel
+
+Der Kanalwechsel der Persona löst die externe Chat-ID vom alten Verlauf und
+bindet sie in einer SQLite-Transaktion an einen neuen Chat. Die Kanalbindung
+wird in derselben Transaktion aktualisiert. Der Eingang ermittelt die Persona
+vor der ersten Nachricht. HTTP, WebSocket und Telegram übergeben die erwartete
+Konversations-ID, damit eine zwischenzeitliche Änderung die Nachricht nicht
+in einen anderen Verlauf umleitet. Bereits beschriebene Chats behalten ihre
+Persona. Ein WebChat-Wechsel benötigt einen neuen Chat.
+
+Die Tests decken unter anderem den Wechsel aus und in den Standardmodus,
+veraltete Wechselversuche, mehrdeutige Präfixe und den Zugriff mit einer
+anderen Persona ab. Die vier Bibliotheken Store, Channels, Knowledge und
+Gateway bestanden zusammen 1.600 Tests, fünf weitere waren deaktiviert.
+
+### S7 – Familienbeziehungen im Wissensgraphen
+
+Bei eindeutigem Personennamen im selben Benutzer-, Persona- und Workspace-Kontext
+kann eine aktive Geschwister- oder Eltern-Kind-Beziehung die bisherige Zuordnung
+bei `shared` erhalten. Wechselt die Extraktion zwischen `user` und `persona`,
+müssen Beziehungstyp und Zielname übereinstimmen.
+
+Die Projektion benennt eine bereits gespeicherte Familienrolle bei passendem
+Alias, gleichem Owner und eindeutiger gemeinsamer Bezugsperson in derselben
+Transaktion um. ID und frühere Aliase bleiben erhalten. Sie berücksichtigt
+Bruder, Schwester, Mutter/Mama, Vater/Papa, Sohn und Tochter. Zwei bestehende
+Knoten werden weiterhin einzeln geprüft. Für diese sechs Beziehungstypen
+ersetzt eine neue Beobachtung nur die Kante zum gleichen Ziel. Damit können
+beide Eltern und mehrere Kinder gleichzeitig aktiv bleiben.
+
+380 Bibliothekstests im World-Model-Crate bestanden. Die Regressionstests
+prüfen wechselnde Owner, uneindeutige Verwandte und die Umbenennung mit
+Aliaserhalt. Ein PostgreSQL-Test in einer zurückgerollten Transaktion
+bestätigte den Erhalt der zweiten Elternbeziehung.
+
 ### S7 – Anreden im Wissensgraphen
 
 Die Projektion prüft Namen und Aliase vor dem Schreiben innerhalb der

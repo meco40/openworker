@@ -62,6 +62,7 @@ pub struct InboundDeps {
 /// Options of one inbound call (`opts` of `handleInbound`).
 #[derive(Clone, Default)]
 pub struct InboundOptions {
+    pub expected_conversation_id: Option<String>,
     pub skip_project_guard: bool,
     pub execution_directive: Option<String>,
     pub max_tool_calls: Option<i64>,

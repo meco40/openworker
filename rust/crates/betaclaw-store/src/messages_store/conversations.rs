@@ -424,10 +424,17 @@ impl<'a> ConversationQueries<'a> {
         user_id: &str,
     ) -> Result<(), MessageRepositoryError> {
         let normalized_user_id = normalize_user_id(Some(user_id));
-        self.db.execute(
-            "UPDATE conversations SET persona_id = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4",
+        let changed = self.db.execute(
+            "UPDATE conversations SET persona_id = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4
+             AND (persona_id IS ?1 OR (NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id=?3)
+               AND NOT EXISTS (SELECT 1 FROM conversation_context WHERE conversation_id=?3)))",
             params![persona_id, now_iso(), id, normalized_user_id],
         )?;
+        if changed != 1 {
+            return Err(MessageRepositoryError::Validation(
+                "Persona change requires a new conversation.",
+            ));
+        }
         Ok(())
     }
 }
