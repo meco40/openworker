@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const DEFAULT_MAX_FAILURES: u32 = 10;
 const DEFAULT_WINDOW_MS: u64 = 15 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES: usize = 10_000;
-const MAX_IP_LENGTH: usize = 64;
 
 #[derive(Debug, Clone)]
 struct Entry {
@@ -117,21 +116,6 @@ impl LoginRateLimiter {
         self.entries
             .retain(|_, entry| now.saturating_sub(entry.window_start_ms) < window);
         self.order.retain(|key| self.entries.contains_key(key));
-    }
-}
-
-/// Best-effort client IP from the first hop of `X-Forwarded-For`.
-///
-/// The header is client-controlled unless a trusted proxy sets it, so it is only
-/// ever used as a secondary rate-limit key, matching the TypeScript comment.
-pub fn resolve_client_ip(forwarded_for: Option<&str>) -> Option<String> {
-    let raw = forwarded_for?;
-    let first = raw.split(',').next()?.trim();
-    let trimmed: String = first.chars().take(MAX_IP_LENGTH).collect();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
     }
 }
 
@@ -247,21 +231,5 @@ mod tests {
             1,
             "expired keys are dropped on the next write"
         );
-    }
-
-    #[test]
-    fn client_ip_takes_first_hop_and_truncates() {
-        assert_eq!(
-            resolve_client_ip(Some("203.0.113.7, 10.0.0.1")),
-            Some("203.0.113.7".into())
-        );
-        assert_eq!(
-            resolve_client_ip(Some("  203.0.113.7  ")),
-            Some("203.0.113.7".into())
-        );
-        assert_eq!(resolve_client_ip(Some(",,")), None);
-        assert_eq!(resolve_client_ip(None), None);
-        let long = "x".repeat(200);
-        assert_eq!(resolve_client_ip(Some(&long)).unwrap().len(), MAX_IP_LENGTH);
     }
 }

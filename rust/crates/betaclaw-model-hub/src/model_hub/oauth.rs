@@ -16,9 +16,8 @@
 //! uses. HKDF-Extract is *defined* as `PRK = HMAC-Hash(salt, IKM)` (RFC 5869
 //! §2.2), so `Hkdf::<Sha256>::extract(Some(key), message).0` is byte-for-byte
 //! `HMAC-SHA256(key, message)`. [`hmac_sha256`] is a thin, tested wrapper around
-//! that definition; no hand-rolled HMAC and no new crate. The signature check
-//! below is a plain string comparison, matching `oauth.ts:44`
-//! (`signaturePart !== expected`), which is not constant-time either.
+//! that definition; no hand-rolled HMAC and no new crate. Unlike `oauth.ts:44`
+//! (`signaturePart !== expected`), the signature check below is constant-time.
 //!
 //! # Verified vector
 //!
@@ -155,7 +154,10 @@ pub fn parse_oauth_state_at(
 
     let serialized_payload = String::from_utf8_lossy(&from_base64_url(payload_part)).into_owned();
     let expected = sign_state(&serialized_payload, signing_key);
-    if signature_part != expected {
+    if !betaclaw_base::auth::policy::constant_time_eq(
+        signature_part.as_bytes(),
+        expected.as_bytes(),
+    ) {
         return Err(OauthStateError::InvalidSignature);
     }
 

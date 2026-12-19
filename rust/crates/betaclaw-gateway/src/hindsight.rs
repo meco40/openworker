@@ -16,6 +16,12 @@ const UNAVAILABLE: &str = "Hindsight unavailable";
 const STORE: &str = "Hindsight source unavailable";
 const SCOPE: &str = "user_id=$1 AND persona_id=$2 AND workspace_id=$3";
 
+/// Logs why the Hindsight service failed; callers only see [`UNAVAILABLE`].
+fn unavailable(error: impl std::fmt::Display) -> &'static str {
+    tracing::warn!(%error, "hindsight request failed");
+    UNAVAILABLE
+}
+
 fn bank(scope: &NormalizedScope) -> String {
     let key = json!([scope.user_id, scope.persona_id, scope.workspace_id]).to_string();
     let hex: String = Sha256::digest(key)
@@ -43,9 +49,8 @@ pub(crate) async fn rows(
     scoped_query::<PgError>(db, scope, PgStatement::with_params(sql, args))
         .await
         .map(|r| r.rows)
-        .map_err(|_error| {
-            #[cfg(test)]
-            eprintln!("{}", _error);
+        .map_err(|error| {
+            tracing::warn!(%error, "hindsight source query failed");
             STORE
         })
 }
@@ -82,7 +87,7 @@ impl Hindsight {
         Self::new(&url, key)
     }
     fn new(url: &str, key: String) -> Result<Self> {
-        let url = Url::parse(url).map_err(|_| UNAVAILABLE)?;
+        let url = Url::parse(url).map_err(unavailable)?;
         if key.trim().is_empty()
             || url.host_str().is_none()
             || !(url.scheme() == "https"
@@ -99,13 +104,13 @@ impl Hindsight {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(90))
             .build()
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unavailable)?;
         Ok(Self { client, url, key })
     }
     fn endpoint(&self, scope: &NormalizedScope, path: &str) -> Result<Url> {
         self.url
             .join(&format!("/v1/default/banks/{}/{path}", bank(scope)))
-            .map_err(|_| UNAVAILABLE)
+            .map_err(unavailable)
     }
     pub(crate) async fn recall(
         &self,
@@ -168,9 +173,9 @@ impl Hindsight {
             .json(&body)
             .send()
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unavailable)?;
         if response.status() == StatusCode::NOT_FOUND {
-            let msg = response.json::<Value>().await.map_err(|_| UNAVAILABLE)?;
+            let msg = response.json::<Value>().await.map_err(unavailable)?;
             let indexed = format!(
                 "SELECT 1 FROM world_model_hindsight WHERE {SCOPE} AND fingerprint<>'' LIMIT 1"
             );
@@ -183,10 +188,10 @@ impl Hindsight {
         }
         let mut hits = response
             .error_for_status()
-            .map_err(|_| UNAVAILABLE)?
+            .map_err(unavailable)?
             .json::<Hits>()
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unavailable)?;
         hits.results.retain(|hit| hit.scores.reranker >= floor);
         if hits.results.is_empty() {
             return Ok(vec![]);
@@ -232,7 +237,7 @@ impl Hindsight {
                         .bearer_auth(&self.key)
                         .send()
                         .await
-                        .map_err(|_| UNAVAILABLE)?;
+                        .map_err(unavailable)?;
                     if !response.status().is_success() && response.status() != StatusCode::NOT_FOUND
                     {
                         return Err(UNAVAILABLE);
@@ -255,12 +260,12 @@ impl Hindsight {
             .json(&json!({"async":false,"items":items}))
             .send()
             .await
-            .map_err(|_| UNAVAILABLE)?
+            .map_err(unavailable)?
             .error_for_status()
-            .map_err(|_| UNAVAILABLE)?
+            .map_err(unavailable)?
             .json::<Value>()
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(unavailable)?;
         if ack["success"] != true
             || ack["items_count"] != items.len()
             || ack["async"] != false
@@ -279,12 +284,12 @@ impl Hindsight {
                 .timeout(Duration::from_secs(5))
                 .send()
                 .await
-                .map_err(|_| UNAVAILABLE)?
+                .map_err(unavailable)?
                 .error_for_status()
-                .map_err(|_| UNAVAILABLE)?
+                .map_err(unavailable)?
                 .json::<Value>()
                 .await
-                .map_err(|_| UNAVAILABLE)?;
+                .map_err(unavailable)?;
             if doc["id"] != id
                 || doc["bank_id"] != bank(scope)
                 || doc["document_metadata"]["revision"] != item["metadata"]["revision"]

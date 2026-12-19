@@ -10,13 +10,14 @@
 //! - `GET  /api/auth/error`
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use betaclaw_core::auth::{
     chunk_cookie_value, create_csrf_token, csrf_cookie_name, decode_session_from_cookies,
     encode_session_token, session_cookie_name, use_secure_cookies, verify_csrf_token,
@@ -95,14 +96,6 @@ fn resolve_base_url(state: &AppState, headers: &HeaderMap) -> String {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("127.0.0.1:3000");
     format!("{proto}://{host}")
-}
-
-fn resolve_client_ip(headers: &HeaderMap) -> Option<String> {
-    // Same rule as `resolveClientIp` in src/server/auth/loginRateLimiter.ts: the
-    // first hop, trimmed and truncated to 64 characters. Rejecting long values
-    // instead would silently drop the IP budget for them.
-    let forwarded = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
-    betaclaw_core::auth::limiter::resolve_client_ip(forwarded)
 }
 
 pub fn sanitize_callback_url(raw: Option<&str>, base_url: &str) -> String {
@@ -249,6 +242,7 @@ async fn get_csrf(
 
 async fn callback_credentials(
     State(state): State<SharedState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     body_bytes: Bytes,
 ) -> Response {
@@ -285,9 +279,10 @@ async fn callback_credentials(
         .trim()
         .to_ascii_lowercase();
     let password = params.password.as_deref().unwrap_or("");
-    let ip = resolve_client_ip(&headers);
     let email_key = format!("email:{}", email.chars().take(254).collect::<String>());
-    let ip_key = ip.map(|ip_str| format!("ip:{ip_str}"));
+    // The IP budget keys on the socket peer. `X-Forwarded-For` is client-controlled,
+    // and the gateway runs without a trusted proxy in front of it.
+    let ip_key = peer.map(|Extension(ConnectInfo(addr))| format!("ip:{}", addr.ip()));
 
     let is_blocked = {
         let mut limiter = state.login_limiter.lock().await;
@@ -300,8 +295,19 @@ async fn callback_credentials(
     let auth_user = if is_blocked || has_empty_credentials {
         None
     } else {
-        let mut store = state.auth_users.lock().await;
-        store.verify_credentials(&email, password).unwrap_or(None)
+        // scrypt runs twice per attempt; keep it off the async worker threads.
+        let state = state.clone();
+        let (email, password) = (email.clone(), password.to_string());
+        tokio::task::spawn_blocking(move || {
+            state
+                .auth_users
+                .blocking_lock()
+                .verify_credentials(&email, &password)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
     };
 
     if auth_user.is_none() {
@@ -622,7 +628,7 @@ mod tests {
         for _ in 0..12 {
             let body = Bytes::from(json!({"email":"login@example.invalid","password":"","csrfToken":token,"json":"true"}).to_string());
             assert_eq!(
-                callback_credentials(State(state.clone()), headers.clone(), body)
+                callback_credentials(State(state.clone()), None, headers.clone(), body)
                     .await
                     .status(),
                 StatusCode::UNAUTHORIZED
@@ -632,7 +638,7 @@ mod tests {
         for _ in 0..10 {
             let body = Bytes::from(json!({"email":"login@example.invalid","password":"wrong","csrfToken":token,"json":true}).to_string());
             assert_eq!(
-                callback_credentials(State(state.clone()), headers.clone(), body)
+                callback_credentials(State(state.clone()), None, headers.clone(), body)
                     .await
                     .status(),
                 StatusCode::UNAUTHORIZED
@@ -645,7 +651,7 @@ mod tests {
             .is_blocked("email:login@example.invalid"));
         let body = Bytes::from(json!({"email":"login@example.invalid","password":"isolated-test-password","csrfToken":token,"json":true}).to_string());
         assert_eq!(
-            callback_credentials(State(state), headers, body)
+            callback_credentials(State(state), None, headers, body)
                 .await
                 .status(),
             StatusCode::UNAUTHORIZED
@@ -670,7 +676,7 @@ mod tests {
             for _ in 0..9 {
                 let body = Bytes::from(json!({"email":"login@example.invalid","password":"wrong-password","csrfToken":token,"json":true}).to_string());
                 assert_eq!(
-                    callback_credentials(State(state.clone()), headers.clone(), body)
+                    callback_credentials(State(state.clone()), None, headers.clone(), body)
                         .await
                         .status(),
                     StatusCode::UNAUTHORIZED
@@ -681,7 +687,7 @@ mod tests {
             let body = Bytes::from(json!({"email":"login@example.invalid","password":"isolated-test-password","csrfToken":token,"json":true}).to_string());
             // JSON requests answer 200 with the target URL; a form post would redirect.
             assert_eq!(
-                callback_credentials(State(state.clone()), headers.clone(), body)
+                callback_credentials(State(state.clone()), None, headers.clone(), body)
                     .await
                     .status(),
                 StatusCode::OK
@@ -709,12 +715,17 @@ mod tests {
                 .parse()
                 .unwrap(),
         );
-        headers.insert("x-forwarded-for", "203.0.113.50, 10.0.0.1".parse().unwrap());
+        let peer: SocketAddr = "203.0.113.50:4000".parse().unwrap();
         let body = Bytes::from(json!({"email":"login@example.invalid","password":"isolated-test-password","csrfToken":token,"json":true}).to_string());
         assert_eq!(
-            callback_credentials(State(state.clone()), headers, body)
-                .await
-                .status(),
+            callback_credentials(
+                State(state.clone()),
+                Some(Extension(ConnectInfo(peer))),
+                headers,
+                body
+            )
+            .await
+            .status(),
             StatusCode::UNAUTHORIZED
         );
         assert!(!state
@@ -722,14 +733,6 @@ mod tests {
             .lock()
             .await
             .is_blocked("ip:198.51.100.1"));
-    }
-
-    #[test]
-    fn client_ip_is_truncated_to_64_characters_not_dropped() {
-        // Port of "bounds the length of the returned value" in resolveClientIp.
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "a".repeat(200).parse().unwrap());
-        assert_eq!(resolve_client_ip(&headers).unwrap().len(), 64);
     }
 
     #[tokio::test]

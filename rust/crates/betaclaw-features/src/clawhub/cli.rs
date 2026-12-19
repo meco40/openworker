@@ -442,7 +442,8 @@ mod tests {
         let error = cli.run("search", &args()).await.expect_err("fails");
         assert!(matches!(error, ClawHubError::Exec(ExecError::Spawn(_))));
         assert_eq!(cli.runner.calls().len(), 7);
-        assert_eq!(cli.runner.calls()[6].0, "/node/bin/pnpm");
+        let pnpm = Path::new("/node/bin").join("pnpm");
+        assert_eq!(cli.runner.calls()[6].0, pnpm.to_string_lossy());
     }
 
     #[tokio::test]
@@ -460,7 +461,8 @@ mod tests {
         let expected_shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_string());
         assert_eq!(result.command, expected_shell);
         assert_eq!(result.stdout, "via shell");
-        assert_eq!(result.argv[..3], ["/d", "/c", "/node/bin/npx.cmd"]);
+        let npx = Path::new("/node/bin").join("npx.cmd");
+        assert_eq!(result.argv[..3], ["/d", "/c", &*npx.to_string_lossy()]);
     }
 
     #[tokio::test]

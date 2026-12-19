@@ -364,11 +364,13 @@ pub fn evaluate_gate(
 /// Length-independent constant-time comparison.
 ///
 /// Mirrors `constantTimeEqual()` in `proxy.ts:48-60`: the comparison walks the
-/// longer of the two inputs and folds the length difference into the mismatch
+/// longer of the two inputs and folds a length mismatch into the mismatch
 /// accumulator, so the running time does not reveal the shared prefix length.
 pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     let max_len = left.len().max(right.len());
-    let mut mismatch = (left.len() ^ right.len()) as u8;
+    // A flag, not `len ^ len` cast to `u8`: that cast drops every difference that is
+    // a multiple of 256, so `token` plus 256 NUL bytes compared equal.
+    let mut mismatch = u8::from(left.len() != right.len());
     for index in 0..max_len {
         let left_byte = left.get(index).copied().unwrap_or(0);
         let right_byte = right.get(index).copied().unwrap_or(0);
@@ -500,6 +502,8 @@ mod tests {
         assert!(!constant_time_eq(b"secret", b"secrets"));
         assert!(!constant_time_eq(b"secret", b"sekret"));
         assert!(constant_time_eq(b"", b""));
+        let padded = [b"secret".as_slice(), &[0; 256]].concat();
+        assert!(!constant_time_eq(&padded, b"secret"));
     }
 
     #[test]

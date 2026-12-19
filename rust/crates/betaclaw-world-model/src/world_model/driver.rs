@@ -249,6 +249,19 @@ impl PgSession for SqlxPgSession {
     }
 }
 
+impl Drop for SqlxPgSession {
+    /// A session dropped without `release()` belongs to a cancelled future (a client
+    /// disconnect or a `timeout`), possibly between `BEGIN` and `COMMIT`. sqlx returns
+    /// a connection to the pool without a rollback, so the next caller would inherit
+    /// the open transaction and its `world_model_set_scope`. Closing the connection
+    /// instead makes PostgreSQL roll the transaction back.
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.get_mut().as_mut() {
+            connection.close_on_drop();
+        }
+    }
+}
+
 struct PgEnumParam<'a> {
     value: Option<&'a str>,
     type_info: sqlx_postgres::PgTypeInfo,

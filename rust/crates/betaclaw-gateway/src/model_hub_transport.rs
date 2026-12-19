@@ -198,8 +198,9 @@ mod tests {
     #[tokio::test]
     async fn a_connection_failure_is_a_transport_error() {
         let transport = ReqwestTransport::new();
-        // Port 1 is not listening on the build host.
-        let request = HttpRequest::get("http://127.0.0.1:1/").timeout_ms(2_000);
+        // Port 1 is not listening on the build host. Windows retries a refused
+        // connect for about two seconds, so the timeout must stay well above that.
+        let request = HttpRequest::get("http://127.0.0.1:1/").timeout_ms(10_000);
         let error = transport.send(request).await.unwrap_err();
         assert!(matches!(error, HttpError::Transport(_)), "{error:?}");
     }
@@ -262,7 +263,7 @@ mod tests {
     #[tokio::test]
     async fn transport_errors_omit_the_request_url() {
         let request =
-            HttpRequest::get("http://127.0.0.1:1/bot-SECRET-TOKEN/getMe").timeout_ms(2_000);
+            HttpRequest::get("http://127.0.0.1:1/bot-SECRET-TOKEN/getMe").timeout_ms(10_000);
         let error = ReqwestTransport::new().send(request).await.unwrap_err();
         let HttpError::Transport(text) = &error else {
             panic!("expected a transport error, got {error:?}");

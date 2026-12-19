@@ -1,7 +1,7 @@
 # Backend-Migration nach Rust
 
 Status: Migration abgeschlossen, das TypeScript-Backend ist entfernt (letzter Stand mit TS: Tag `legacy-ts-backend`, `273c7879`); externe Produktionsfreigabe nicht belegt
-Letzte Aktualisierung: 2026-11-01
+Letzte Aktualisierung: 2026-12-19
 
 Ziel: Das produktive Backend gehört Rust. HTTP, WebSocket, Auth, Geschäftslogik,
 Datenzugriff, Integrationen sowie Scheduler und Hintergrundjobs. Next.js/React/TypeScript
@@ -228,6 +228,22 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
    erzeugten Statements.
 
 ## 7. Fortschrittsnotizen
+
+### Review-Fixes (2026-12-19)
+
+- World Model: Eine `SqlxPgSession`, die ohne `release()` verworfen wird (abgebrochene
+  Anfrage, `timeout`), schließt ihre Verbindung. Vorher ging die Verbindung mit offener
+  Transaktion und gesetztem `world_model_set_scope` in den Pool zurück; die nächste
+  Anfrage lief im fremden Scope, und ihr `COMMIT` speicherte die verworfenen Writes.
+  `verify_postgres_driver` prüft das gegen die CI-Datenbank.
+- Login: Das IP-Budget nutzt die Socket-Adresse statt `X-Forwarded-For`; scrypt läuft
+  in `spawn_blocking`.
+- `constant_time_eq` hielt `token` plus 256 NUL-Bytes für gleich (Längendifferenz als
+  `u8` gekürzt). Der OAuth-State vergleicht die Signatur jetzt in konstanter Zeit.
+- Hindsight protokolliert die Ursache, bevor ein Fehler zu „unavailable“ wird.
+- Sechs Tests liefen unter Windows nicht: Pfade und Timeout sind portabel, der Test zum
+  Neuanlegen einer geöffneten SQLite-Datei ist unter Windows ignoriert.
+- Workspace-Tests: 3.907 grün, 7 ignoriert.
 
 ### Model Hub (2026-12-17)
 

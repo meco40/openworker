@@ -396,6 +396,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "Windows cannot delete a file an open SQLite connection holds"
+    )]
     fn cached_credential_connection_reopens_when_file_recreated() {
         let scratch = ScratchDir::new();
         let db = scratch.path_string("messages_recreate.db");

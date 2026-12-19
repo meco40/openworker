@@ -321,7 +321,12 @@ mod tests {
     fn resolve_like_node_collapses_dot_segments() {
         let base = std::env::current_dir().unwrap();
         assert_eq!(resolve_like_node("a/./b/../c"), base.join("a/c"));
-        assert_eq!(resolve_like_node("/absolute/../x"), PathBuf::from("/x"));
+        // A rooted path keeps the current drive on Windows, as Node's `path.resolve` does.
+        let root = base
+            .ancestors()
+            .last()
+            .expect("an absolute path has a root");
+        assert_eq!(resolve_like_node("/absolute/../x"), root.join("x"));
     }
 
     #[test]

@@ -79,7 +79,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     assert!(void.rows[0]["result"].is_null());
     session.release();
+
+    // A session dropped mid-transaction (a cancelled request) must not hand its open
+    // transaction and scope to the next caller of the one pooled connection.
+    let cancelled = executor.connect().await?;
+    cancelled.query(PgStatement::new("BEGIN")).await?;
+    cancelled
+        .query(PgStatement::new(
+            "SELECT set_config('world_model.user_id', 'cancelled', true)",
+        ))
+        .await?;
+    drop(cancelled);
+    let next = executor
+        .query(PgStatement::new(
+            "SELECT coalesce(current_setting('world_model.user_id', true), '') AS scope",
+        ))
+        .await?;
+    assert_eq!(
+        next.rows[0]["scope"], "",
+        "cancelled transaction leaked into the pool"
+    );
+
     executor.close().await;
-    println!("PostgreSQL driver: typed parameters, UUID/array/JSON/timestamp/null/VOID passed");
+    println!("PostgreSQL driver: typed parameters, UUID/array/JSON/timestamp/null/VOID and cancellation passed");
     Ok(())
 }

@@ -1120,6 +1120,10 @@ server {
 }
 ```
 
+The gateway ignores `X-Forwarded-For` for the login rate limit and keys the IP budget
+on the socket peer. Behind a reverse proxy every login therefore shares the proxy's
+address, and ten failed attempts block logins through the proxy for 15 minutes.
+
 ### Vertical Scaling Guidelines
 
 | Metric           | Scale Web           | Scale Scheduler | Action              |

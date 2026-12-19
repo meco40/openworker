@@ -98,8 +98,9 @@ Ohne Rust-Gegenstück (kein Modul nennt die TS-Quelle):
 | nicht portiert |     3 |
 | offen          |     3 |
 
-- **login-rate-limiter (11):** Sperre, Unabhängigkeit der Schlüssel, Reset, Eviction,
-  erster X-Forwarded-For-Hop, fehlender Header, Längenbegrenzung abgedeckt (`limiter.rs`).
+- **login-rate-limiter (11):** Sperre, Unabhängigkeit der Schlüssel, Reset, Eviction
+  abgedeckt (`limiter.rs`). Die Fälle zu `X-Forwarded-For` (erster Hop, fehlender Header,
+  Längenbegrenzung) entfallen seit 2026-12-19: Das IP-Budget nutzt die Socket-Adresse.
   Neu: Fensterablauf, frisches Budget, Pruning. **Nicht portiert:** „accepts an array header
   value“. Axum liefert einen Header-Wert, kein Array (`routes/auth.rs`).
 - **credentials-rate-limit (4):** Sperre nach 10 Fehlversuchen über die Route abgedeckt

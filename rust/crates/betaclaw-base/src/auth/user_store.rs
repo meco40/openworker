@@ -6,6 +6,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use super::policy::constant_time_eq;
 use crate::db::{open, OpenOptions};
 
 /// A user without the password hash.
@@ -359,14 +360,6 @@ fn fill_random(buffer: &mut [u8]) {
             }
         }
     }
-}
-
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    use subtle::ConstantTimeEq;
-    if left.len() != right.len() {
-        return false;
-    }
-    left.ct_eq(right).into()
 }
 
 #[cfg(test)]
