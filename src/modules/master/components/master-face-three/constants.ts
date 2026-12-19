@@ -11,7 +11,7 @@ export const AVATAR_MODEL_URL = '/models/master-portrait.glb';
 export const AVATAR_BASE_Y = 0;
 export const CAMERA_FOV = 32;
 
-export const FRAMING_PRESETS = {
+const FRAMING_PRESETS = {
   portrait: {
     visibleHeight: 0.41,
     minimumWidth: 0.29,

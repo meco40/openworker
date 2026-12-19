@@ -59,15 +59,6 @@ export interface DoctorFindingSnapshot {
   detail?: unknown;
 }
 
-export interface HealthApiResponse {
-  ok?: boolean;
-  status?: 'ok' | 'degraded' | 'critical';
-  summary?: HealthSummary;
-  checks?: HealthCheckSnapshot[];
-  generatedAt?: string;
-  error?: string;
-}
-
 export interface DoctorApiResponse {
   ok?: boolean;
   status?: 'ok' | 'degraded' | 'critical';

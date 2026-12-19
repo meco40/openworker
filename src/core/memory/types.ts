@@ -18,11 +18,6 @@ export interface MemoryNode {
     feedbackCount?: number;
     version?: number;
     mem0Id?: string;
-    memoryProvider?: 'postgres' | 'sqlite' | 'mem0';
+    memoryProvider?: 'postgres' | 'sqlite';
   };
-}
-
-export interface SearchResult {
-  node: MemoryNode;
-  similarity: number;
 }

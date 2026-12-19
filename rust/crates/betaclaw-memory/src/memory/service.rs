@@ -51,7 +51,6 @@
 //! | `userScope.ts:22-30` (`…ForConversation`) | [`resolve_memory_scoped_user_id_for_conversation`] |
 //! | `userScope.ts:32-37` (`resolveMemoryUserIdCandidates`) | [`resolve_memory_user_id_candidates`] |
 //! | `idempotency.ts:3-8` (`createMemoryIdempotencyKey`) | [`create_memory_idempotency_key`](crate::memory::utils::create_memory_idempotency_key) — already ported in [`utils`](crate::memory::utils), not duplicated here |
-//! | `world-model/mem0Policy.ts:14-36` | [`Mem0Policy`], [`Mem0PolicyConfig`] |
 //!
 //! # Why the collaborators are injected
 //!
@@ -179,103 +178,6 @@ use crate::memory::Mem0Client;
 
 // ─── The injected seams ─────────────────────────────────────────────────────
 
-/// `mem0Policy.ts:14-36`.
-///
-/// The TypeScript module reads the process-wide `getWorldModelConfig()`
-/// singleton on every call; the port turns the four predicates into a trait so
-/// that the caller (and a test) decides which policy is active. The names and
-/// the derivations are the source's.
-pub trait Mem0Policy: Send + Sync {
-    /// `isMem0PreferencesOnly()` — `mem0Policy.ts:18-20`.
-    fn is_mem0_preferences_only(&self) -> bool;
-
-    /// The `config.mode === 'canonical'` half of `isMem0FactualWriteBlocked()`
-    /// — `mem0Policy.ts:22-25`.
-    fn mode_is_canonical(&self) -> bool;
-
-    /// `isMem0PrimaryMemory()` — `mem0Policy.ts:14-16`.
-    fn is_mem0_primary_memory(&self) -> bool {
-        !self.is_mem0_preferences_only()
-    }
-
-    /// `isMem0FactualWriteBlocked()` — `mem0Policy.ts:22-25`.
-    fn is_mem0_factual_write_blocked(&self) -> bool {
-        self.is_mem0_preferences_only() || self.mode_is_canonical()
-    }
-
-    /// `allowedMem0Types()` — `mem0Policy.ts:27-32`.
-    ///
-    /// The source returns `string[]` and casts it to `MemoryType[]` at the call
-    /// site (`service.ts:296`); the port returns the typed list, which is the
-    /// same six-value catalogue in the same order.
-    fn allowed_mem0_types(&self) -> Vec<MemoryType> {
-        if self.is_mem0_factual_write_blocked() {
-            vec![
-                MemoryType::Preference,
-                MemoryType::Avoidance,
-                MemoryType::PersonalityTrait,
-                MemoryType::WorkflowPattern,
-            ]
-        } else {
-            MemoryType::ALL.to_vec()
-        }
-    }
-
-    /// `isMem0TypeAllowed(type)` — `mem0Policy.ts:34-36`.
-    fn is_mem0_type_allowed(&self, node_type: MemoryType) -> bool {
-        self.allowed_mem0_types().contains(&node_type)
-    }
-}
-
-/// The two `WorldModelConfig` fields `mem0Policy.ts` reads.
-///
-/// `getWorldModelConfig()` is the `process.env` singleton this struct replaces
-/// (`world-model/config.ts:44-52` holds the defaults).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Mem0PolicyConfig {
-    /// `config.mem0PreferencesOnly` — `mem0Policy.ts:15`.
-    pub mem0_preferences_only: bool,
-    /// `config.mode === 'canonical'` — `mem0Policy.ts:24`.
-    pub mode_canonical: bool,
-}
-
-impl Mem0PolicyConfig {
-    /// `WORLD_MODEL_DEFAULT_CONFIG` — no preferences-only switch, no canonical
-    /// mode.
-    pub const fn legacy() -> Self {
-        Self {
-            mem0_preferences_only: false,
-            mode_canonical: false,
-        }
-    }
-
-    /// `WORLD_MODEL_MODE=canonical` (`config.ts:157`).
-    pub const fn canonical() -> Self {
-        Self {
-            mem0_preferences_only: true,
-            mode_canonical: true,
-        }
-    }
-
-    /// `WORLD_MODEL_MEM0_PREFERENCES_ONLY=true` without the canonical mode.
-    pub const fn preferences_only() -> Self {
-        Self {
-            mem0_preferences_only: true,
-            mode_canonical: false,
-        }
-    }
-}
-
-impl Mem0Policy for Mem0PolicyConfig {
-    fn is_mem0_preferences_only(&self) -> bool {
-        self.mem0_preferences_only
-    }
-
-    fn mode_is_canonical(&self) -> bool {
-        self.mode_canonical
-    }
-}
-
 /// The optional `countMemories` capability `count()` feature-detects.
 ///
 /// `service.ts:352-361` reads the method off the client object
@@ -308,8 +210,6 @@ pub struct MemoryServiceDependencies<'a> {
     /// `getServerEventBus().publish('memory.lifecycle.changed', …)` —
     /// `lifecycle.ts:87`. Every lifecycle publish of this slice goes through it.
     pub publisher: &'a dyn LifecyclePublisher,
-    /// `getWorldModelConfig()` — `mem0Policy.ts:15,23`.
-    pub policy: &'a dyn Mem0Policy,
     /// The optional `countMemories` of the provider; `None` for every provider
     /// that does not declare it.
     pub counter: Option<&'a dyn MemoryCountProvider>,
@@ -319,10 +219,8 @@ impl<'a> MemoryServiceDependencies<'a> {
     /// The wiring used by the tests in this module.
     pub fn for_test() -> Self {
         static NO_PUBLISHER: NoopLifecyclePublisher = NoopLifecyclePublisher;
-        static LEGACY_POLICY: Mem0PolicyConfig = Mem0PolicyConfig::legacy();
         Self {
             publisher: &NO_PUBLISHER,
-            policy: &LEGACY_POLICY,
             counter: None,
         }
     }
@@ -331,12 +229,6 @@ impl<'a> MemoryServiceDependencies<'a> {
     /// events.
     pub fn with_publisher(mut self, publisher: &'a dyn LifecyclePublisher) -> Self {
         self.publisher = publisher;
-        self
-    }
-
-    /// Swaps in another World-Model mode.
-    pub fn with_policy(mut self, policy: &'a dyn Mem0Policy) -> Self {
-        self.policy = policy;
         self
     }
 
@@ -2110,25 +2002,11 @@ impl<'a> MemoryService<'a> {
 
     /// `storeMemory(input)` from `service.ts:256-285`.
     ///
-    /// Two guards, in the source's order: the World-Model Mem0 policy for a mem0
-    /// provider, then the idempotency key. Without a key the operation runs
+    /// The World-Model Mem0 policy guard of the source applied only to the removed
+    /// Mem0 provider; what is left is the idempotency key. Without a key the operation runs
     /// unguarded; with one it runs behind [`LockTable`], so two concurrent callers
     /// cannot both insert.
     pub fn store_memory(&self, input: &MemoryStoreInput) -> Result<MemoryNode, MemoryError> {
-        if self.provider() == MemoryProviderKind::Mem0
-            && !self
-                .dependencies
-                .policy
-                .is_mem0_type_allowed(input.node_type)
-        {
-            // `[memory] type '${input.type}' is blocked by the active World-Model
-            //  Mem0 policy` — `service.ts:257-259`.
-            return Err(MemoryError::message(format!(
-                "[memory] type '{}' is blocked by the active World-Model Mem0 policy",
-                input.node_type.as_str()
-            )));
-        }
-
         let idempotency_key = js_or_string(input.metadata.get("idempotencyKey"), "")
             .trim()
             .to_string();
@@ -2159,9 +2037,8 @@ impl<'a> MemoryService<'a> {
     /// `recallDetailed(personaId, query, limit, userId, options)` —
     /// `service.ts:291-311`.
     ///
-    /// Without `options.memoryTypes` a mem0 provider is restricted to the policy's
-    /// allowed types (`service.ts:303-305`); every other provider recalls without a
-    /// type filter.
+    /// Without `options.memoryTypes` the recall has no type filter. The source
+    /// restricted only the removed Mem0 provider (`service.ts:303-305`).
     pub fn recall_detailed(
         &self,
         persona_id: &str,
@@ -2170,13 +2047,7 @@ impl<'a> MemoryService<'a> {
         user_id: Option<&str>,
         options: Option<&RecallRequest>,
     ) -> Result<MemoryRecallResult, MemoryError> {
-        let memory_types = match options.and_then(|options| options.memory_types.clone()) {
-            Some(types) => Some(types),
-            None if self.provider() == MemoryProviderKind::Mem0 => {
-                Some(self.dependencies.policy.allowed_mem0_types())
-            }
-            None => None,
-        };
+        let memory_types = options.and_then(|options| options.memory_types.clone());
         recall_detailed(
             self.client,
             &RecallOptions {
@@ -2941,14 +2812,6 @@ mod tests {
             }
         }
 
-        /// A provider that declares nothing, i.e. `mem0` after `?? 'mem0'`.
-        fn mem0() -> Self {
-            Self {
-                provider: None,
-                ..Self::sqlite()
-            }
-        }
-
         /// The pgvector provider.
         fn postgres() -> Self {
             Self {
@@ -3449,78 +3312,6 @@ mod tests {
         );
     }
 
-    /// `service.ts:257-259`: the mem0 provider refuses a type the World-Model
-    /// policy blocks, and accepts the preferences-only set of `mem0Policy.ts:29`.
-    #[test]
-    fn the_mem0_policy_blocks_a_factual_write() {
-        let client = ScriptedClient::mem0();
-        let publisher = RecordingPublisher::default();
-        let policy = Mem0PolicyConfig::canonical();
-        let service = MemoryService::new(
-            &client,
-            MemoryServiceDependencies::for_test()
-                .with_publisher(&publisher)
-                .with_policy(&policy),
-        );
-
-        let error = service
-            .store(
-                PERSONA,
-                MemoryType::Fact,
-                "Alice prefers coffee",
-                3.0,
-                Some(USER),
-                None,
-            )
-            .expect_err("blocked by the policy");
-        assert_eq!(
-            error.to_string(),
-            "[memory] type 'fact' is blocked by the active World-Model Mem0 policy"
-        );
-
-        let stored = service
-            .store(
-                PERSONA,
-                MemoryType::Preference,
-                "Alice prefers coffee",
-                3.0,
-                Some(USER),
-                None,
-            )
-            .expect("a preference is allowed");
-        assert_eq!(stored.metadata_text("memoryProvider"), "mem0");
-    }
-
-    /// The policy is only consulted for the mem0 provider
-    /// (`service.ts:256-258`), and the canonical mode narrows the allow-list.
-    #[test]
-    fn the_mem0_policy_gate_is_skipped_for_another_provider() {
-        let client = ScriptedClient::sqlite();
-        let publisher = RecordingPublisher::default();
-        let policy = Mem0PolicyConfig::canonical();
-        let service = MemoryService::new(
-            &client,
-            MemoryServiceDependencies::for_test()
-                .with_publisher(&publisher)
-                .with_policy(&policy),
-        );
-
-        service
-            .store(
-                PERSONA,
-                MemoryType::Fact,
-                "Alice prefers coffee",
-                3.0,
-                Some(USER),
-                None,
-            )
-            .expect("sqlite is not policed");
-
-        assert!(!policy.is_mem0_type_allowed(MemoryType::Fact));
-        assert!(policy.is_mem0_type_allowed(MemoryType::WorkflowPattern));
-        assert!(Mem0PolicyConfig::legacy().is_mem0_type_allowed(MemoryType::Lesson));
-    }
-
     // ─── recall ─────────────────────────────────────────────────────────────
 
     /// `recall.ts:150-293`: a lexical hit from the provider is normalised,
@@ -3686,43 +3477,6 @@ mod tests {
 
         assert_eq!(result.matches.len(), 1);
         assert!(publisher.events().is_empty());
-    }
-
-    /// The type list of a mem0 provider comes from the policy
-    /// (`service.ts:303-305`); a caller-supplied list wins over it.
-    #[test]
-    fn recall_restricts_a_mem0_provider_to_the_policy_types() {
-        let client = ScriptedClient::mem0();
-        let publisher = RecordingPublisher::default();
-        let policy = Mem0PolicyConfig::canonical();
-        let service = MemoryService::new(
-            &client,
-            MemoryServiceDependencies::for_test()
-                .with_publisher(&publisher)
-                .with_policy(&policy),
-        );
-        client
-            .add_memory(&Mem0MemoryInput {
-                metadata: metadata(&[("type", json!("fact"))]),
-                ..provider_input("Alice prefers coffee")
-            })
-            .expect("seed");
-
-        // `fact` is not in the canonical allow-list, so this recall cannot see it.
-        let restricted = service
-            .recall_detailed(PERSONA, "coffee", None, Some(USER), None)
-            .expect("recall");
-        assert!(restricted.matches.is_empty());
-
-        let request = RecallRequest {
-            mode: RecallMode::Semantic,
-            memory_types: Some(vec![MemoryType::Fact]),
-            workspace_id: None,
-        };
-        let explicit = service
-            .recall_detailed(PERSONA, "coffee", None, Some(USER), Some(&request))
-            .expect("recall");
-        assert_eq!(explicit.matches.len(), 1);
     }
 
     /// `limit` is clamped to `1..=200` and defaults to `3`

@@ -85,7 +85,6 @@ pub fn delete_conversation(
 ) -> Result<bool, PortError> {
     abort_generation(deps.active_requests, conversation_id);
     deps.summary.clear_in_flight(conversation_id);
-    deps.recall.clear_conversation_state(conversation_id);
     deps.repo.delete_conversation(conversation_id, user_id)
 }
 
@@ -115,8 +114,6 @@ pub fn delete_message(
         deps.attachments.delete_file(&attachment);
     }
     deps.summary.clear_in_flight(&message.conversation_id);
-    deps.recall
-        .clear_conversation_state(&message.conversation_id);
     Ok(true)
 }
 
@@ -260,19 +257,11 @@ mod tests {
     }
 
     impl RecallPort for Fixture {
-        fn clear_conversation_state(&self, conversation_id: &str) {
-            self.record(format!("recall:{conversation_id}"));
-        }
-
         fn build_recall_context(
             &self,
             _conversation: Conversation,
             _user_input: String,
         ) -> BoxFuture<'_, PortResult<Option<String>>> {
-            unreachable!("not used by the maintenance tests")
-        }
-
-        fn maybe_learn_from_feedback(&self, _conversation: Conversation, _content: String) {
             unreachable!("not used by the maintenance tests")
         }
 
@@ -393,10 +382,7 @@ mod tests {
         assert!(delete_conversation(&deps, "c1", "user-1").unwrap());
 
         assert!(signal.is_aborted());
-        assert_eq!(
-            fixture.calls(),
-            vec!["summary:c1".to_string(), "recall:c1".to_string()]
-        );
+        assert_eq!(fixture.calls(), vec!["summary:c1".to_string()]);
         assert_eq!(
             *repo.deleted_conversations.lock().unwrap(),
             vec!["c1".to_string()]
@@ -448,11 +434,7 @@ mod tests {
         );
         assert_eq!(
             fixture.calls(),
-            vec![
-                "file:/data/a.png".to_string(),
-                "summary:c1".to_string(),
-                "recall:c1".to_string(),
-            ]
+            vec!["file:/data/a.png".to_string(), "summary:c1".to_string(),]
         );
     }
 

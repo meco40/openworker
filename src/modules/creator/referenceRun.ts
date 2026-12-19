@@ -12,7 +12,7 @@ export type ReferenceRun = ReferenceRecipe &
 
 export const nameLimit = 48;
 
-export function referenceName(value: string) {
+function referenceName(value: string) {
   return value.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, '').trim() || 'Vergleich A';
 }
 

@@ -24,7 +24,7 @@ type PendingRequest = {
 type EventHandler = (payload: unknown, seq?: number) => void;
 type StateHandler = (state: ConnectionState) => void;
 type StreamHandler = (delta: string, done: boolean, seq?: number) => void;
-export type GatewayClientRequestError = Error & { code?: string };
+type GatewayClientRequestError = Error & { code?: string };
 
 // ─── Constants ───────────────────────────────────────────────
 

@@ -12,24 +12,24 @@ Dieser Vertrag beschreibt das kanonische World Model als System of Record fuer
 strukturierte Wahrheit, generische Langzeit-Memory und proaktives Verhalten der
 persoenlichen 24-Stunden-Sekretaerin. Er definiert Zuständigkeiten, Invarianten
 und Eigentümerschaft zwischen Raw Messages, World Model, Mission Control,
-SQLite Knowledge, Mem0 und Graphiti. Er ist Teil der Zielarchitektur
+SQLite Knowledge und Graphiti. Er ist Teil der Zielarchitektur
 (`docs/memory-knowledge-target-architecture.md`) und wird durch die Services
 im Crate `rust/crates/betaclaw-world-model` (`src/world_model/`) implementiert.
 
 ## Unverhandelbare Invarianten
 
-| Invariante    | Verbindliche Regel                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Wahrheit      | Strukturierter Zustand wird ausschliesslich ueber World-Model-Services veraendert             |
-| Historie      | Korrekturen schliessen alte Gueltigkeit; sie loeschen keine Evidenz                           |
-| Zeit          | `valid_*` beschreibt die Welt, `known_*` den Wissensstand des Systems                         |
-| Scope         | Jeder Zugriff verwendet `user_id + persona_id + workspace_id`                                 |
-| Provenienz    | Jede Behauptung und Transition verweist auf mindestens eine Observation                       |
-| Idempotenz    | Replay derselben Quelle erzeugt keine Duplikate und keine zweite Aktion                       |
-| Aktionen      | `completed` oder `sent` erfordert ein reales Tool- oder Nutzerergebnis                        |
-| Retrieval     | Strukturierte aktive Wahrheit schlaegt semantische Aehnlichkeit                               |
-| Projektionen  | Mem0, Graphiti und Embeddings sind vollstaendig neu aufbaubar; PostgreSQL bleibt die Wahrheit |
-| Proaktivitaet | Kein Versand ohne erneute Zustaende-, Ruhezeiten- und Budgetpruefung                          |
+| Invariante    | Verbindliche Regel                                                                      |
+| ------------- | --------------------------------------------------------------------------------------- |
+| Wahrheit      | Strukturierter Zustand wird ausschliesslich ueber World-Model-Services veraendert       |
+| Historie      | Korrekturen schliessen alte Gueltigkeit; sie loeschen keine Evidenz                     |
+| Zeit          | `valid_*` beschreibt die Welt, `known_*` den Wissensstand des Systems                   |
+| Scope         | Jeder Zugriff verwendet `user_id + persona_id + workspace_id`                           |
+| Provenienz    | Jede Behauptung und Transition verweist auf mindestens eine Observation                 |
+| Idempotenz    | Replay derselben Quelle erzeugt keine Duplikate und keine zweite Aktion                 |
+| Aktionen      | `completed` oder `sent` erfordert ein reales Tool- oder Nutzerergebnis                  |
+| Retrieval     | Strukturierte aktive Wahrheit schlaegt semantische Aehnlichkeit                         |
+| Projektionen  | Graphiti und Embeddings sind vollstaendig neu aufbaubar; PostgreSQL bleibt die Wahrheit |
+| Proaktivitaet | Kein Versand ohne erneute Zustaende-, Ruhezeiten- und Budgetpruefung                    |
 
 ## Eigentümer (Single Writer pro Domäne)
 
@@ -69,23 +69,23 @@ Zustände werden gespiegelt, bis der jeweilige Scope den Cutover-Gates genügt.
 
 | Bestehender Pfad                       | Kanonische Verdrahtung                                                          | Übergangsregel                                                                                                            |
 | -------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Eingehende Channel-Nachricht           | `handle_inbound_message` → Knowledge-Ingestion → `ObservationService`/Projector | Raw Message bleibt erhalten; SQLite/Mem0 sind abgeleitete Projektionen bzw. Pending-Retry                                 |
+| Eingehende Channel-Nachricht           | `handle_inbound_message` → Knowledge-Ingestion → `ObservationService`/Projector | Raw Message bleibt erhalten; SQLite und Memory-Store sind abgeleitete Projektionen bzw. Pending-Retry                     |
 | `POST /api/tasks` und Task-Statusroute | Mission-Control-Task-Mirror → `CanonicalTaskService`                            | Bestehende Task-API bleibt unverändert; Statusübergänge erzeugen scoped Outbox-/Transition-Evidenz                        |
 | Master-Tool-Ausführung                 | `master_action_bridge`/`ActionService`                                          | Attempt und Receipt werden vor `succeeded` persistiert; externe Provider-ID bleibt optional, bis der Provider sie liefert |
 | Scheduler/Open Loops                   | Lease → `proactive.question.requested` → Delivery Receipt                       | `asked` erst nach bestätigter Zustellung; fehlende Kanalbindung bleibt sichtbar fehlgeschlagen                            |
-| Knowledge-/Memory-Recall               | `retrieve_context` + kanonischer PostgreSQL-Memory-Adapter                      | Mem0 ist nur ein expliziter Legacy-/Migrationspfad; neue Writes gehen nicht nach Mem0                                     |
+| Knowledge-/Memory-Recall               | `retrieve_context` + kanonischer PostgreSQL-Memory-Adapter                      | Der Mem0-Provider ist entfernt                                                                                            |
 | Automation API                         | Bestehende Automation- und Run-Verträge                                         | Keine stille Statusumstellung; Migration erfolgt über dokumentierte Outbox-/Task-Projektion                               |
 
 ## Rollout-Modi
 
 `WORLD_MODEL_MODE` ist einer von `off | shadow | required | canonical`.
 
-| Modus       | Verhalten                                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `off`       | Alter Pfad, World Model nicht beteiligt                                                                     |
-| `shadow`    | World Model wird fail-soft befuellt; Abweichungen werden gemessen                                           |
-| `required`  | Observation und kanonische Projektion muessen erfolgreich sein; alte Stores bleiben lesbar                  |
-| `canonical` | PostgreSQL ist verbindlich; alte Stores werden ausschliesslich aus der Outbox projiziert; Mem0 ist optional |
+| Modus       | Verhalten                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------ |
+| `off`       | Alter Pfad, World Model nicht beteiligt                                                    |
+| `shadow`    | World Model wird fail-soft befuellt; Abweichungen werden gemessen                          |
+| `required`  | Observation und kanonische Projektion muessen erfolgreich sein; alte Stores bleiben lesbar |
+| `canonical` | PostgreSQL ist verbindlich; alte Stores werden ausschliesslich aus der Outbox projiziert   |
 
 ## Runtime-Credentials
 

@@ -42,13 +42,12 @@ use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
 use betaclaw_core::memory::lifecycle::MemoryLifecycleBus;
-use betaclaw_core::memory::mem0::create_mem0_client_from_env;
 use betaclaw_core::memory::runtime::{
     assert_memory_runtime_configuration, configured_provider, ConfiguredProvider,
     MemoryClientFactory, MemoryRuntime, MemoryRuntimeError,
 };
 use betaclaw_core::memory::service::{
-    BulkUpdatePatch, Mem0PolicyConfig, MemoryPageRequest, MemoryRestoreInput, MemoryService,
+    BulkUpdatePatch, MemoryPageRequest, MemoryRestoreInput, MemoryService,
     MemoryServiceDependencies, MemoryStoreInput, MemoryUpdateInput,
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
@@ -56,12 +55,10 @@ use betaclaw_core::memory::types::{
     js_number, Mem0Client, MemoryMetadata, MemoryType, LEGACY_LOCAL_USER_ID,
 };
 use betaclaw_core::messages_store::types::Conversation;
-use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::world_model::config::resolve_world_model_config;
 use betaclaw_core::world_model::db::PgExecutor;
 
 use crate::auth_gate::{unauthorized_response, user_id_from_headers};
-use crate::model_hub_transport::ReqwestTransport;
 use crate::proxy::proxy_to_upstream;
 use crate::state::SharedState;
 
@@ -139,12 +136,8 @@ fn map_memory_error(error: betaclaw_core::memory::errors::MemoryError) -> ApiErr
     }
 }
 
-/// `getRequiredMemoryClient`'s error text — `runtime.ts:136-139`.
-const CLIENT_UNAVAILABLE_MESSAGE: &str = "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite.";
-
 /// The client constructor seam of the gateway (`runtime.ts:112-124`).
 struct GatewayMemoryClientFactory {
-    transport: Arc<dyn HttpTransport>,
     postgres_executor: Option<Arc<dyn PgExecutor>>,
 }
 
@@ -152,20 +145,11 @@ impl MemoryClientFactory for GatewayMemoryClientFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-        env: &HashMap<String, String>,
     ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
                 .map(|client| Box::new(client) as Box<dyn Mem0Client>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
-            ConfiguredProvider::Mem0 => match create_mem0_client_from_env(env, self.transport.clone())
-            {
-                Ok(Some(client)) => Ok(Box::new(client) as Box<dyn Mem0Client>),
-                Ok(None) => Err(MemoryRuntimeError::Configuration(
-                    CLIENT_UNAVAILABLE_MESSAGE.to_string(),
-                )),
-                Err(error) => Err(MemoryRuntimeError::Configuration(error.to_string())),
-            },
             ConfiguredProvider::Postgres => self
                 .postgres_executor
                 .as_ref()
@@ -183,10 +167,9 @@ impl MemoryClientFactory for GatewayMemoryClientFactory {
     }
 }
 
-/// The runtime and the World-Model policy of one request.
+/// The runtime of one request.
 struct MemoryContext {
     runtime: MemoryRuntime,
-    policy: Mem0PolicyConfig,
     lifecycle_bus: MemoryLifecycleBus,
 }
 
@@ -205,23 +188,11 @@ impl MemoryContext {
         } else {
             None
         };
-        let transport: Arc<dyn HttpTransport> =
-            Arc::new(ReqwestTransport::with_client(state.upstream.clone()));
-        let runtime = MemoryRuntime::from_env(
-            &env,
-            &GatewayMemoryClientFactory {
-                transport,
-                postgres_executor,
-            },
-        )
-        .map_err(map_runtime_error)?;
-        let policy = Mem0PolicyConfig {
-            mem0_preferences_only: world_model.mem0_preferences_only,
-            mode_canonical: world_model.mode.is_canonical(),
-        };
+        let runtime =
+            MemoryRuntime::from_env(&env, &GatewayMemoryClientFactory { postgres_executor })
+                .map_err(map_runtime_error)?;
         Ok(Self {
             runtime,
-            policy,
             lifecycle_bus: state.memory_lifecycle_bus.clone(),
         })
     }
@@ -229,7 +200,6 @@ impl MemoryContext {
     fn dependencies(&self) -> MemoryServiceDependencies<'_> {
         MemoryServiceDependencies {
             publisher: &self.lifecycle_bus,
-            policy: &self.policy,
             counter: None,
         }
     }
@@ -1363,12 +1333,11 @@ mod tests {
     #[test]
     fn postgres_provider_uses_the_world_model_executor() {
         let factory = GatewayMemoryClientFactory {
-            transport: Arc::new(ReqwestTransport::new()),
             postgres_executor: Some(Arc::new(UnconfiguredPgExecutor)),
         };
 
         let client = factory
-            .create(ConfiguredProvider::Postgres, &HashMap::new())
+            .create(ConfiguredProvider::Postgres)
             .expect("configured executor creates the canonical memory client");
 
         assert_eq!(client.provider(), Some(MemoryProviderKind::Postgres));
@@ -1431,7 +1400,7 @@ mod tests {
                 && event.persona_id == "persona-1"
                 && event.status.as_str() == "stale"
                 && event.signal.as_str() == "time_expired"
-                && event.provider == MemoryProviderKind::Mem0
+                && event.provider == MemoryProviderKind::Postgres
         }));
     }
 }

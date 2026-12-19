@@ -1,5 +1,5 @@
 export const INPUT_SAMPLE_RATE = 16_000;
-export const MAX_RECORDING_SECONDS = 30;
+const MAX_RECORDING_SECONDS = 30;
 export const MAX_INPUT_SAMPLES = INPUT_SAMPLE_RATE * MAX_RECORDING_SECONDS;
 
 export function encodePcm16(samples: Float32Array): Uint8Array<ArrayBuffer> {

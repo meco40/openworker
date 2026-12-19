@@ -427,10 +427,6 @@ pub trait RecallPort: Send + Sync {
         conversation: Conversation,
         user_input: String,
     ) -> BoxFuture<'_, PortResult<Option<String>>>;
-    /// `maybeLearnFromFeedback(conversation, content)`. Fire-and-forget in TypeScript.
-    fn maybe_learn_from_feedback(&self, conversation: Conversation, content: String);
-    /// `RecallService.clearConversationState` (`maintenance/operations.ts`).
-    fn clear_conversation_state(&self, conversation_id: &str);
     /// `buildStrictEvidenceReply(conversation, userInput)` (`prepareDispatchStage.ts:115`).
     fn build_strict_evidence_reply(
         &self,

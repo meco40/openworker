@@ -8,7 +8,7 @@ export interface ConfigFieldMetadata {
   risk: ConfigFieldRisk;
 }
 
-export const CONFIG_FIELD_METADATA: ReadonlyArray<ConfigFieldMetadata> = Object.freeze([
+const CONFIG_FIELD_METADATA: ReadonlyArray<ConfigFieldMetadata> = Object.freeze([
   {
     path: 'gateway.port',
     label: 'Port',

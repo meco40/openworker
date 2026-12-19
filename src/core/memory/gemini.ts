@@ -8,7 +8,7 @@ interface FunctionDeclaration {
   };
 }
 
-export const memoryStoreSpec: FunctionDeclaration = {
+const memoryStoreSpec: FunctionDeclaration = {
   name: 'core_memory_store',
   description:
     "INTERNAL CORE: Persist critical information, user preferences, or 'lessons learned' to the system's long-term memory graph.",
@@ -34,7 +34,7 @@ export const memoryStoreSpec: FunctionDeclaration = {
   },
 };
 
-export const memoryRecallSpec: FunctionDeclaration = {
+const memoryRecallSpec: FunctionDeclaration = {
   name: 'core_memory_recall',
   description:
     "INTERNAL CORE: Retrieve historical data or context from the system's long-term memory graph based on a semantic query.",
@@ -47,7 +47,7 @@ export const memoryRecallSpec: FunctionDeclaration = {
   },
 };
 
-export const taskScheduleSpec: FunctionDeclaration = {
+const taskScheduleSpec: FunctionDeclaration = {
   name: 'core_task_schedule',
   description:
     'Schedule a reminder or a proactive message for a specific future time. Use this for appointments, deadlines, or when the user asks to be reminded.',

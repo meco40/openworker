@@ -114,7 +114,7 @@ _Last updated: YYYY-MM-DD_
 
 ### Known Removed Systems (as of 2026-03-04)
 
-Any doc describing these must carry an ARCHIVED status callout or be moved to `docs/archive/`:
+Any doc describing these must carry an ARCHIVED status callout or be deleted:
 
 - Worker stack (`/api/worker/*`, `src/server/worker/`)
 - Rooms runtime (`/api/rooms/*`, `src/server/rooms/*`)
@@ -125,7 +125,6 @@ Any doc describing these must carry an ARCHIVED status callout or be moved to `d
 Always cross-check findings against:
 
 - `docs/CORE_HANDBOOK.md` — "Errata" sections at top
-- `docs/DOCUMENTATION_AUDIT_2026-02-21.md` — historical audit decisions
 - `docs/README.md` — current active doc index
 
 ### Status Callout Format
@@ -149,7 +148,7 @@ Always cross-check findings against:
 ## Constraints
 
 - DO NOT modify `src/`, `app/`, `tests/`, or any non-documentation file.
-- DO NOT archive a file by deleting it — add status callout first, then note it as "candidate for `docs/archive/`" in the report.
+- DO NOT delete a file yourself — add a status callout first, then list it as a deletion candidate in the report.
 - DO NOT guess whether a system is removed — verify by searching for the actual code path.
 - ONLY make edits you can justify with a specific source file you read during this session.
 - When in doubt, flag with `<!-- TODO: verify -->` rather than silently removing content.

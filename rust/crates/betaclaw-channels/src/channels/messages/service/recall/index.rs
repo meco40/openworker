@@ -18,42 +18,21 @@ use std::time::Instant;
 use futures_util::future::join3;
 
 use crate::memory::service::{RecallMode, RecallRequest};
-use crate::memory::types::{MemoryProviderKind, MemoryType};
 use crate::messages_store::{ChannelType, Conversation, StoredMessage};
 use crate::world_model::retrieval::index::{format_world_model_context, RetrieveContextInput};
 
 use super::evidence::{build_strict_evidence_reply, EvidenceReply};
 use super::fusion::{fuse_recall_sources, RecallSourcesInput};
-use super::learning::learn_from_feedback;
 use super::ports::{
     RecallChatSearch, RecallKnowledge, RecallMemory, RecallSourceError, RecallWorldModel,
 };
 use super::search::{recall_from_knowledge, KnowledgeRecallOptions};
 use super::service_types::RecallSettings;
-use super::state::RecallStateManager;
-use super::utils::{memory_user_ids, now_ms};
+use super::utils::memory_user_ids;
 use crate::channels::messages::service::types::{
     is_explicit_recall_command, normalize_memory_context, should_recall_memory_for_input,
-    LastRecallState, MEMORY_FEEDBACK_WINDOW_MS, MEMORY_RECALL_LIMIT,
+    MEMORY_RECALL_LIMIT,
 };
-
-/// `preferenceMemoryTypes` (`index.ts:125-130`).
-const PREFERENCE_MEMORY_TYPES: [MemoryType; 4] = [
-    MemoryType::Preference,
-    MemoryType::Avoidance,
-    MemoryType::PersonalityTrait,
-    MemoryType::WorkflowPattern,
-];
-
-/// The memory part of one recall call.
-#[derive(Debug, Clone)]
-struct MemoryRecallOptions {
-    mode: RecallMode,
-    memory_types: Option<Vec<MemoryType>>,
-    /// `cacheEmptyScopes`: only the Mem0 provider uses the empty-scope cache and
-    /// the last-recall state.
-    cache_empty_scopes: bool,
-}
 
 /// Gate for "may memory be recalled in this conversation". The default is
 /// `channelType !== AGENT_ROOM`.
@@ -68,7 +47,6 @@ pub struct RecallService<W, K, M, C> {
     chat: Option<C>,
     settings: RecallSettings,
     memory_gate: Option<MemoryGate>,
-    state: RecallStateManager,
 }
 
 impl<W, K, M, C> RecallService<W, K, M, C>
@@ -92,7 +70,6 @@ where
             chat,
             settings,
             memory_gate: None,
-            state: RecallStateManager::new(),
         }
     }
 
@@ -120,13 +97,9 @@ where
         user_input: &str,
     ) -> Option<String> {
         if !self.is_memory_enabled(conversation) {
-            self.state.delete_state(&conversation.id);
             return None;
         }
-        let Some(persona_id) = conversation.persona_id.as_deref() else {
-            self.state.delete_state(&conversation.id);
-            return None;
-        };
+        let persona_id = conversation.persona_id.as_deref()?;
         if !should_recall_memory_for_input(user_input) {
             return None;
         }
@@ -134,26 +107,19 @@ where
         let settings = self.settings;
         let user_ids = memory_user_ids(conversation);
         let explicit = is_explicit_recall_command(user_input);
-        let cache_empty_scopes = settings.memory_provider == MemoryProviderKind::Mem0;
-        // `isMem0PreferencesOnly() && memoryProvider === 'mem0'`.
-        let prefers_only = settings.mem0_preferences_only && cache_empty_scopes;
         let knowledge_active = settings.knowledge_layer_enabled
             && settings.knowledge_retrieval_enabled
             && !settings.world_model_canonical;
         let knowledge = knowledge_active.then_some(&self.knowledge);
 
-        let memory_options = MemoryRecallOptions {
-            mode: if explicit {
-                RecallMode::Lexical
-            } else {
-                RecallMode::Semantic
-            },
-            memory_types: prefers_only.then(|| PREFERENCE_MEMORY_TYPES.to_vec()),
-            cache_empty_scopes,
+        let memory_mode = if explicit {
+            RecallMode::Lexical
+        } else {
+            RecallMode::Semantic
         };
         let knowledge_options = KnowledgeRecallOptions {
             skip_pre_ingest: explicit,
-            include_semantic: !explicit && !prefers_only,
+            include_semantic: !explicit,
             pre_ingest_on_recall: settings.knowledge_pre_ingest_on_recall,
         };
 
@@ -173,13 +139,7 @@ where
                 user_input,
                 knowledge_options,
             ),
-            self.recall_from_memory(
-                conversation,
-                persona_id,
-                &user_ids,
-                user_input,
-                memory_options,
-            ),
+            self.recall_from_memory(conversation, persona_id, &user_ids, user_input, memory_mode),
         )
         .await;
         let chat_hits = self.recall_from_chat(conversation, user_input);
@@ -254,36 +214,6 @@ where
         super::search::recall_from_chat(self.chat.as_ref(), conversation, user_input)
     }
 
-    /// `maybeLearnFromFeedback`. State older than the feedback window is
-    /// dropped without learning. Any state is cleared after one feedback turn.
-    pub async fn maybe_learn_from_feedback(&self, conversation: &Conversation, user_input: &str) {
-        if !self.is_memory_enabled(conversation) {
-            self.state.delete_state(&conversation.id);
-            return;
-        }
-        let last = self.state.get_state(&conversation.id);
-        if let Some(state) = &last {
-            if now_ms() - state.queried_at > MEMORY_FEEDBACK_WINDOW_MS {
-                self.state.delete_state(&conversation.id);
-                return;
-            }
-        }
-        learn_from_feedback(
-            &self.memory,
-            conversation,
-            user_input,
-            last.as_ref(),
-            self.settings.mem0_factual_write_blocked,
-        )
-        .await;
-        self.state.delete_state(&conversation.id);
-    }
-
-    /// `clearConversationState`.
-    pub fn clear_conversation_state(&self, conversation_id: &str) {
-        self.state.delete_state(conversation_id);
-    }
-
     /// The world-model source. The first user id with a non-empty context
     /// wins. An error stops the source, which then counts as failed.
     async fn world_model_context(
@@ -309,30 +239,22 @@ where
         Ok(None)
     }
 
-    /// `recallFromMemory`. Skips scopes marked empty. Records the recalled node
-    /// ids for feedback (Mem0 only). Errors are logged and the next user id is
-    /// tried.
+    /// `recallFromMemory`. Errors are logged and the next user id is tried. The
+    /// empty-scope cache and the feedback state of the source served only the
+    /// removed Mem0 provider.
     async fn recall_from_memory(
         &self,
         conversation: &Conversation,
         persona_id: &str,
         user_ids: &[String],
         user_input: &str,
-        options: MemoryRecallOptions,
+        mode: RecallMode,
     ) -> Option<String> {
-        let workspace = conversation.workspace_id.as_deref();
         for user_id in user_ids {
-            if options.cache_empty_scopes
-                && self
-                    .state
-                    .is_mem0_scope_temporarily_empty(persona_id, user_id, workspace)
-            {
-                continue;
-            }
             let started = Instant::now();
             let request = RecallRequest {
-                mode: options.mode,
-                memory_types: options.memory_types.clone(),
+                mode,
+                memory_types: None,
                 workspace_id: conversation.workspace_id.clone(),
             };
             let recalled = match self
@@ -356,34 +278,7 @@ where
                 }
             };
 
-            let has_matches = !recalled.matches.is_empty();
-            if options.cache_empty_scopes && has_matches {
-                self.state
-                    .clear_mem0_scope_empty_marker(persona_id, user_id, workspace);
-                self.state.set_state(
-                    &conversation.id,
-                    LastRecallState {
-                        persona_id: persona_id.to_string(),
-                        user_id: user_id.clone(),
-                        node_ids: recalled
-                            .matches
-                            .iter()
-                            .map(|found| found.node.id.clone())
-                            .collect(),
-                        queried_at: now_ms(),
-                    },
-                );
-            }
             let normalized = normalize_memory_context(&recalled.context);
-            if options.cache_empty_scopes && normalized.is_some() {
-                self.state
-                    .clear_mem0_scope_empty_marker(persona_id, user_id, workspace);
-            }
-            if options.cache_empty_scopes && !has_matches {
-                self.state
-                    .mark_mem0_scope_temporarily_empty(persona_id, user_id, workspace);
-            }
-
             tracing::debug!(
                 duration_ms = started.elapsed().as_millis() as i64,
                 matches = recalled.matches.len(),
@@ -402,10 +297,9 @@ where
 mod tests {
     use super::*;
     use crate::channels::messages::service::recall::testing::{
-        conversation, memory_match, memory_result, no_memory, settings, stored, FakeChat,
-        FakeKnowledge, FakeMemory, FakeWorldModel,
+        conversation, memory_result, no_memory, settings, stored, FakeChat, FakeKnowledge,
+        FakeMemory, FakeWorldModel,
     };
-    use crate::memory::types::MemoryFeedbackSignal;
 
     type TestService = RecallService<FakeWorldModel, FakeKnowledge, FakeMemory, FakeChat>;
 
@@ -430,19 +324,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn agent_room_has_no_recall_and_drops_state() {
+    async fn agent_room_has_no_recall() {
         let svc = default_service(
             FakeMemory::answering(Ok(no_memory())),
             FakeChat::returning(vec![]),
-        );
-        svc.state.set_state(
-            "conv-1",
-            LastRecallState {
-                persona_id: "p1".into(),
-                user_id: "user-1".into(),
-                node_ids: vec!["n1".into()],
-                queried_at: now_ms(),
-            },
         );
         let room = conversation("AgentRoom", Some("p1"));
         assert_eq!(
@@ -450,7 +335,6 @@ mod tests {
                 .await,
             None
         );
-        assert_eq!(svc.state.get_state("conv-1"), None);
     }
 
     #[tokio::test]
@@ -488,106 +372,6 @@ mod tests {
         let requests = svc.memory.requests.lock().unwrap().clone();
         assert_eq!(requests[0].mode, RecallMode::Semantic);
         assert_eq!(requests[0].memory_types, None);
-    }
-
-    #[tokio::test]
-    async fn empty_scope_is_skipped_on_the_next_turn() {
-        let svc = default_service(
-            FakeMemory::answering(Ok(no_memory())),
-            FakeChat::returning(vec![]),
-        );
-        let conv = conversation("WebChat", Some("p1"));
-        assert_eq!(
-            svc.build_recall_context(&conv, "Was haben wir gestern besprochen?")
-                .await,
-            None
-        );
-        assert_eq!(
-            svc.build_recall_context(&conv, "Was haben wir gestern besprochen?")
-                .await,
-            None
-        );
-        // The second turn is served from the empty-scope cache, so memory is
-        // asked only once.
-        assert_eq!(svc.memory.requests.lock().unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn mem0_recall_is_followed_by_feedback_and_correction() {
-        let svc = default_service(
-            FakeMemory::answering(Ok(memory_result(
-                "Termin: Dienstag",
-                vec![
-                    memory_match("n1", "Termin am Dienstag", "2026-10-05T10:00:00.000Z"),
-                    memory_match("n2", "Termin um 9", "2026-10-05T10:00:00.000Z"),
-                ],
-            ))),
-            FakeChat::returning(vec![]),
-        );
-        let conv = conversation("WebChat", Some("p1"));
-        svc.build_recall_context(&conv, "Was haben wir gestern besprochen?")
-            .await
-            .expect("context");
-
-        svc.maybe_learn_from_feedback(&conv, "Das ist falsch, der Termin ist morgen")
-            .await;
-
-        let feedback = svc.memory.feedback.lock().unwrap().clone();
-        assert_eq!(feedback.len(), 1);
-        assert_eq!(feedback[0].1, vec!["n1".to_string(), "n2".to_string()]);
-        assert_eq!(feedback[0].2, MemoryFeedbackSignal::Negative);
-        assert_eq!(feedback[0].3, "user-1");
-        let stored = svc.memory.stored.lock().unwrap().clone();
-        assert_eq!(stored[0].content, "der Termin ist morgen");
-        assert_eq!(svc.state.get_state("conv-1"), None);
-    }
-
-    #[tokio::test]
-    async fn non_mem0_provider_keeps_no_feedback_state() {
-        let mut provider_settings = settings();
-        provider_settings.memory_provider = MemoryProviderKind::Postgres;
-        let svc = service(
-            FakeWorldModel::empty(),
-            FakeKnowledge::with_context(""),
-            FakeMemory::answering(Ok(memory_result(
-                "Termin",
-                vec![memory_match("n1", "Termin", "2026-10-05T10:00:00.000Z")],
-            ))),
-            FakeChat::returning(vec![]),
-            provider_settings,
-        );
-        let conv = conversation("WebChat", Some("p1"));
-        svc.build_recall_context(&conv, "Was haben wir gestern besprochen?")
-            .await;
-        svc.maybe_learn_from_feedback(&conv, "falsch, der Termin ist morgen")
-            .await;
-        assert!(svc.memory.feedback.lock().unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn preferences_only_limits_memory_types_and_semantic_knowledge() {
-        let mut prefs = settings();
-        prefs.mem0_preferences_only = true;
-        prefs.knowledge_layer_enabled = true;
-        prefs.knowledge_retrieval_enabled = true;
-        prefs.knowledge_pre_ingest_on_recall = true;
-        let svc = service(
-            FakeWorldModel::empty(),
-            FakeKnowledge::with_context("Meeting am Montag"),
-            FakeMemory::answering(Ok(no_memory())),
-            FakeChat::returning(vec![]),
-            prefs,
-        );
-        let conv = conversation("WebChat", Some("p1"));
-        let fused = svc
-            .build_recall_context(&conv, "Was haben wir gestern besprochen?")
-            .await
-            .expect("knowledge context");
-        assert!(fused.contains("[Knowledge]\nMeeting am Montag"), "{fused}");
-        let requests = svc.memory.requests.lock().unwrap().clone();
-        let types = requests[0].memory_types.clone().expect("type filter");
-        assert_eq!(types.len(), 4);
-        assert!(!types.contains(&MemoryType::Fact));
     }
 
     #[tokio::test]

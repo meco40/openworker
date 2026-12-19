@@ -40,15 +40,8 @@ export type {
   AvatarDatasetKind,
   AvatarDatasetRole,
   AvatarEvidence,
-  AvatarExclusion,
-  AvatarRelationship,
 } from './avatarDatasetFormat';
-export {
-  avatarCueKinds,
-  datasetAnnotationLimit,
-  datasetExclusionLimit,
-  validAvatarExclusions,
-} from './avatarDatasetFormat';
+export { avatarCueKinds, datasetAnnotationLimit } from './avatarDatasetFormat';
 export type AvatarDatasetInput = {
   file: File;
   role: AvatarDatasetRole;

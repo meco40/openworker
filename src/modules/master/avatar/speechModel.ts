@@ -45,7 +45,7 @@ export function acousticReader(pcm: Int16Array, reference = speechReference(pcm)
   };
 }
 
-export function estimate(weights: number[], frame: AcousticFrame) {
+function estimate(weights: number[], frame: AcousticFrame) {
   let value = 0;
   for (let j = 0; j < weights.length; j++) value += frame.x[j] * weights[j];
   return clamp(value) * frame.gate;

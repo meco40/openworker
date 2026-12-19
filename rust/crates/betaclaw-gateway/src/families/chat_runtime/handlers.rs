@@ -116,17 +116,16 @@ mod tests {
         }
     }
 
-    /// A memory source with no Mem0 client configured: a save fails by name, nothing is stored.
+    /// A memory source whose PostgreSQL store is not configured: a save fails by name,
+    /// nothing is stored. (The SQLite fallback would write to the default database.)
     fn test_memory() -> Memory {
-        let env = std::collections::HashMap::new();
+        let env = std::collections::HashMap::from([(
+            "MEMORY_PROVIDER".to_string(),
+            "postgres".to_string(),
+        )]);
         let world_model = betaclaw_core::world_model::config::resolve_world_model_config(&env);
         let pg = Arc::new(super::super::world::PgHandle::new(&world_model));
-        Memory::new(
-            &env,
-            &world_model,
-            Arc::new(betaclaw_core::model_hub::http::UnreachableTransport),
-            pg,
-        )
+        Memory::new(&env, &world_model, pg)
     }
 
     fn conversation_in(repo: &MessagesRepo) -> Conversation {

@@ -59,4 +59,3 @@ ClawHub erweitert das Skills-System um Suche, Installation und Lebenszyklus-Mana
 
 - `docs/SKILLS_SYSTEM.md`
 - `docs/API_REFERENCE.md`
-- `docs/archive/plans/completed/2026-02-13-clawhub-dual-lane-design.md` (historisches Design, archiviert)

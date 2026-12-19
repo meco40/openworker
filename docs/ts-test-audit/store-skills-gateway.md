@@ -1,6 +1,6 @@
 # Abgleich TS-Tests mit Rust-Tests: store, skills, gateway, base (Schritt 2.3)
 
-Stand: 2026-11-01 · Plan: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md`
+Stand: 2026-11-01 · Plan: TS-Backend-Entfernungsplan, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md`
 
 Dieses Dokument deckt die Domänen stats, personas, gateway, die offenen Fälle von skills,
 auth, security und config sowie die übrigen Zeilen aus Abschnitt 2 des Audits ab, soweit

@@ -25,7 +25,7 @@ export type Clip = {
   frames: Motion[];
 };
 
-export type Sample = {
+type Sample = {
   id: string;
   split: Split;
   rating: number;

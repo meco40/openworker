@@ -6,7 +6,7 @@
 //! | --- | --- | --- |
 //! | [`RecallWorldModel`] | S6 World Model | `retrieveContext` in `recall/index.ts` |
 //! | [`RecallKnowledge`] | S7 Knowledge | `ensureKnowledgeIngestedForConversation`, `KnowledgeRetrievalServiceLike.retrieve` in `recall/search/knowledge.ts` |
-//! | [`RecallMemory`] | S5 Memory | `getMemoryService()` in `recall/index.ts`, `search/strict.ts`, `learning/feedback.ts` |
+//! | [`RecallMemory`] | S5 Memory | `getMemoryService()` in `recall/index.ts`, `search/strict.ts` |
 //! | [`RecallChatSearch`] | `messages_store` | `searchMessages` injected into `RecallService` |
 //!
 //! The memory and world-model ports are async because the TypeScript callers
@@ -19,8 +19,8 @@
 
 use std::future::Future;
 
-use crate::memory::service::{MemoryStoreInput, RecallRequest};
-use crate::memory::types::{MemoryFeedbackSignal, MemoryRecallResult};
+use crate::memory::service::RecallRequest;
+use crate::memory::types::MemoryRecallResult;
 use crate::messages_store::{MessageRepositoryError, SearchMessagesOptions, StoredMessage};
 use crate::world_model::retrieval::index::{RetrievalContextResult, RetrieveContextInput};
 
@@ -80,21 +80,6 @@ pub trait RecallMemory: Send + Sync {
         user_id: &str,
         options: &RecallRequest,
     ) -> impl Future<Output = Result<MemoryRecallResult, RecallSourceError>> + Send;
-
-    /// `registerFeedback(personaId, nodeIds, signal, userId)`.
-    fn register_feedback(
-        &self,
-        persona_id: &str,
-        node_ids: &[String],
-        signal: MemoryFeedbackSignal,
-        user_id: &str,
-    ) -> impl Future<Output = Result<(), RecallSourceError>> + Send;
-
-    /// `storeMemory(input)`.
-    fn store_memory(
-        &self,
-        input: &MemoryStoreInput,
-    ) -> impl Future<Output = Result<(), RecallSourceError>> + Send;
 }
 
 /// Full-text search over chat messages (`messages_store`, FTS5).

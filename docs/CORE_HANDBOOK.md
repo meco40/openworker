@@ -10,8 +10,6 @@
 
 This document serves as the **single source of truth** for the BetaClaw Gateway Control Plane architecture, development practices, and operational procedures. It provides comprehensive guidance for developers, operators, and maintainers working with the system.
 
-Historical analyses, deprecated designs, and completed implementation plans are archived in `docs/archive/`.
-
 ## 2026-02-22 Errata (Current Runtime Delta)
 
 - The legacy Rooms domain is removed from active runtime (`/api/rooms/*`, `src/server/rooms/*` no longer exist).
@@ -49,9 +47,9 @@ Historical analyses, deprecated designs, and completed implementation plans are 
 ┌─────────────────────────────────────┐     ┌─────────────────────────────────────────────┐
 │         PRESENTATION LAYER          │     │          EXTERNAL SERVICES                  │
 │  ┌───────────────────────────────┐  │     │  ┌─────────────┐  ┌─────────────────────┐   │
-│  │     Next.js App Router        │  │     │  │   Mem0      │  │  LLM Providers      │   │
-│  │  ┌─────────┐ ┌─────────────┐  │  │     │  │  (Vector    │  │  ┌───────────────┐  │   │
-│  │  │   UI    │ │   API       │  │  │     │  │   Memory)   │  │  │  OpenAI       │  │   │
+│  │     Next.js App Router        │  │     │  │ PostgreSQL  │  │  LLM Providers      │   │
+│  │  ┌─────────┐ ┌─────────────┐  │  │     │  │ (World      │  │  ┌───────────────┐  │   │
+│  │  │   UI    │ │   API       │  │  │     │  │   Model)    │  │  │  OpenAI       │  │   │
 │  │  │ Routes  │ │   Routes    │  │  │     │  └──────┬──────┘  │  │  Anthropic    │  │   │
 │  │  │ (app/*) │ │ (app/api/*) │  │  │     │         │         │  │  Gemini       │  │   │
 │  │  └────┬────┘ └─────┬───────┘  │  │     │  ┌──────┴──────┐  │  │  Kimi         │  │   │
@@ -87,7 +85,7 @@ Historical analyses, deprecated designs, and completed implementation plans are 
 │  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐ │    │
 │  │  │   Channels  │  │   Master    │  │   Memory    │  │      Model Hub          │ │    │
 │  │  │  ─────────  │  │  ─────────  │  │  ─────────  │  │  ────────────────────   │ │    │
-│  │  │ • Routing   │  │ • Runs      │  │ • Mem0      │  │ • Multi-provider        │ │    │
+│  │  │ • Routing   │  │ • Runs      │  │ • Postgres  │  │ • Multi-provider        │ │    │
 │  │  │ • Adapters  │  │ • Tools     │  │ • SQLite    │  │ • Fallback chain        │ │    │
 │  │  │ • Webhooks  │  │ • Learning  │  │ • Recall    │  │ • Token tracking        │ │    │
 │  │  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘  └───────────┬─────────────┘ │    │
@@ -273,7 +271,6 @@ betaclaw-gateway-control-plane/
 │   │   │   └── repository/                # Master data storage
 │   │   │
 │   │   ├── memory/                        # Memory system
-│   │   │   ├── mem0Client.ts              # Mem0 API client
 │   │   │   ├── service.ts                 # Memory operations
 │   │   │   └── sqliteMemoryRepository.ts  # Local fallback storage
 │   │   │
@@ -321,7 +318,6 @@ betaclaw-gateway-control-plane/
 │   └── helpers/                          # Shared test utilities
 │
 ├── docs/                                 # Documentation
-│   ├── archive/                          # Historical docs
 │   ├── plans/                            # Active implementation plans
 │   ├── runbooks/                         # Operational runbooks
 │   └── *.md                              # System documentation
@@ -509,7 +505,7 @@ pnpm run build       # Production build
    feat(rooms): add multi-persona support (#123)
 
    Implements room-level persona switching as per
-   docs/archive/plans/completed/2026-02-12-rooms-multi-persona-design.md
+   docs/plans/<plan>.md
    ```
 
 3. **Pre-push verification** (recommended):
@@ -678,7 +674,6 @@ interface ShellCommandRule {
 | Variable          | Security Level | Description             |
 | ----------------- | -------------- | ----------------------- |
 | `NEXTAUTH_SECRET` | Critical       | JWT signing key         |
-| `MEM0_API_KEY`    | High           | External memory service |
 | Provider API keys | High           | LLM service credentials |
 | Channel tokens    | Medium         | Bot/app credentials     |
 
@@ -760,7 +755,6 @@ SELECT * FROM messages LIMIT 10;          # Recent messages
 | ----------------------------- | ------------------- | --------------------------------- |
 | `WS 401 Unauthorized`         | Missing/invalid JWT | Check cookie, `NEXTAUTH_SECRET`   |
 | `WS 429 Too Many Connections` | Connection limit    | Close old connections, max 5/user |
-| `Mem0ConnectionError`         | API unreachable     | Check `MEM0_BASE_URL`, network    |
 | `TypeError: Cannot read...`   | Missing null check  | Enable strict null checks         |
 | `Build fails`                 | Type error          | Run `pnpm run typecheck`          |
 
@@ -862,7 +856,7 @@ describe('myService', () => {
 | `docs/WORKER_SYSTEM.md`            | Worker replacement docs | Current status, Ops/Rooms replacements   |
 | `docs/WORKER_ORCHESTRA_SYSTEM.md`  | Orchestra replacement   | Rooms-based orchestration                |
 | `docs/AUTOMATION_SYSTEM.md`        | Scheduled automation    | Cron, triggers, HTTP hooks               |
-| `docs/MEMORY_SYSTEM.md`            | Memory system overview  | Mem0, SQLite, retrieval                  |
+| `docs/MEMORY_SYSTEM.md`            | Memory system overview  | PostgreSQL, SQLite, retrieval            |
 | `docs/memory-architecture.md`      | Memory architecture     | Detailed data flow, recall pipeline      |
 | `docs/KNOWLEDGE_BASE_SYSTEM.md`    | Knowledge repository    | Episodes, ledgers, ingestion             |
 | `docs/CLAWHUB_SYSTEM.md`           | Skill marketplace       | Search, install, management              |
@@ -889,15 +883,6 @@ Located in `docs/runbooks/` - Step-by-step operational procedures:
 
 - Gateway configuration rollout
 - Chat CLI smoke approval
-- Worker-related historical runbooks (see archive)
-
-### Archive
-
-Located in `docs/archive/` - Historical documents:
-
-- Completed plans
-- Review reports
-- Legacy architecture docs
 
 ---
 
@@ -919,10 +904,6 @@ REQUIRE_AUTH=false|true
 MEMORY_PROVIDER=postgres
 WORLD_MODEL_MODE=canonical
 CANONICAL_DATABASE_URL=postgresql://<world-model-runtime>:<password>@<host>:5432/<database>
-# Optional legacy migration/compatibility only:
-# MEMORY_PROVIDER=mem0
-# MEM0_BASE_URL=https://api.mem0.ai
-# MEM0_API_KEY=your-mem0-key
 
 # Model Hub
 OPENAI_API_KEY=...

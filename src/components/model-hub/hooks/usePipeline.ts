@@ -6,7 +6,7 @@ import {
 } from '@/components/model-hub/constants';
 import type { ApiResponse, PipelineModel } from '@/components/model-hub/types';
 
-export type PipelineMode = 'pipeline' | 'embedding' | 'graphiti';
+type PipelineMode = 'pipeline' | 'embedding' | 'graphiti';
 
 export interface UsePipelineReturn {
   // Regular pipeline

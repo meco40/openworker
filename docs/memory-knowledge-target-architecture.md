@@ -1,5 +1,7 @@
 # Zielarchitektur fuer Memory, Knowledge und proaktive Personas
 
+> **Stand 2026-12-19:** Phase 6 ist abgeschlossen. Der Mem0-Provider ist aus Code, Compose und Konfiguration entfernt. Die Mem0-Abschnitte unten beschreiben die Ausgangslage und die Entscheidung.
+
 ## 📋 Metadaten
 
 | Feld                         | Wert                                                                                            |

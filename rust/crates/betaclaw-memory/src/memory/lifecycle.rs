@@ -471,7 +471,7 @@ mod tests {
     }
 
     /// The publish is fire-and-forget: the timestamp is stamped by the port and
-    /// the provider defaults to `mem0`.
+    /// the provider defaults to `postgres`.
     #[test]
     fn the_publish_stamps_a_timestamp_and_defaults_the_provider() {
         let publisher = Recording(Mutex::new(Vec::new()));
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(events[0].memory_id, "n1");
         assert_eq!(
             events[0].provider,
-            super::super::types::MemoryProviderKind::Mem0
+            super::super::types::MemoryProviderKind::Postgres
         );
         assert!(!events[0].at.is_empty());
     }

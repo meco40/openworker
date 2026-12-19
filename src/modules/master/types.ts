@@ -37,13 +37,13 @@ export interface MasterPersonaSummary {
   systemPersonaKey?: string | null;
 }
 
-export interface MasterInstructionFiles {
+interface MasterInstructionFiles {
   'SOUL.md': string;
   'AGENTS.md': string;
   'USER.md': string;
 }
 
-export interface MasterRuntimeSettings {
+interface MasterRuntimeSettings {
   preferredModelId: string | null;
   modelHubProfileId: string | null;
   isAutonomous: boolean;
@@ -118,17 +118,13 @@ export type MasterEventMessage =
       activeRuns: number;
     });
 
-// ─── Avatar audio stream types ───────────────────────────────────────────────
-
-export type MasterAvatarRuntimeState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
-
 interface MasterAvatarAudioEventBase {
   turnId: string;
   at: number;
   sampleRate: number;
 }
 
-export interface MasterAvatarAudioStartEvent extends MasterAvatarAudioEventBase {
+interface MasterAvatarAudioStartEvent extends MasterAvatarAudioEventBase {
   type: 'start';
 }
 
@@ -137,15 +133,15 @@ export interface MasterAvatarAudioChunkEvent extends MasterAvatarAudioEventBase 
   pcm16: Int16Array;
 }
 
-export interface MasterAvatarAudioEndEvent extends MasterAvatarAudioEventBase {
+interface MasterAvatarAudioEndEvent extends MasterAvatarAudioEventBase {
   type: 'end';
 }
 
-export interface MasterAvatarAudioCancelEvent extends MasterAvatarAudioEventBase {
+interface MasterAvatarAudioCancelEvent extends MasterAvatarAudioEventBase {
   type: 'cancel';
 }
 
-export interface MasterAvatarAudioErrorEvent extends MasterAvatarAudioEventBase {
+interface MasterAvatarAudioErrorEvent extends MasterAvatarAudioEventBase {
   type: 'error';
   message: string;
 }
@@ -201,5 +197,3 @@ export const KNOWN_ACTION_TYPES = [
   'run.start',
   'run.export',
 ] as const;
-
-export type KnownActionType = (typeof KNOWN_ACTION_TYPES)[number];

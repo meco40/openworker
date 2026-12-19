@@ -45,7 +45,7 @@ BetaClaw Gateway is a multi-service Node.js application comprising:
 - **Web Service**: HTTP API, WebSocket gateway, and frontend serving
 - **Scheduler Service**: Background job processing and automation execution
 - **SQLite Database**: Local persistence for messages, memory, and state
-- **External Dependencies**: Mem0 (memory service), AI providers (Gemini), channel bridges
+- **External Dependencies**: PostgreSQL (canonical memory), AI providers (Gemini), channel bridges
 
 ### Operational Requirements
 
@@ -122,14 +122,14 @@ BetaClaw Gateway is a multi-service Node.js application comprising:
 │                            DATA & EXTERNAL SERVICES                             │
 │                                                                                 │
 │  ┌─────────────────────┐  ┌─────────────────────┐  ┌────────────────────────┐  │
-│  │   SQLITE VOLUME     │  │   MEM0 SERVICE      │  │   AI PROVIDERS         │  │
+│  │   SQLITE VOLUME     │  │   POSTGRESQL        │  │   AI PROVIDERS         │  │
 │  │  ┌───────────────┐  │  │  ┌───────────────┐  │  │  ┌──────────────────┐  │  │
-│  │  │ messages.db   │  │  │  │ Vector Store  │  │  │  │  Google Gemini   │  │  │
-│  │  │ memory_nodes  │  │  │  │ Embeddings    │  │  │  │  (Primary LLM)   │  │  │
-│  │  │ knowledge_*   │  │  │  │ Search API    │  │  │  │                  │  │  │
+│  │  │ messages.db   │  │  │  │ World Model   │  │  │  │  Google Gemini   │  │  │
+│  │  │ memory_nodes  │  │  │  │ pgvector      │  │  │  │  (Primary LLM)   │  │  │
+│  │  │ knowledge_*   │  │  │  │ Memory items  │  │  │  │                  │  │  │
 │  │  └───────────────┘  │  │  └───────────────┘  │  │  └──────────────────┘  │  │
-│  │  Path: .local/      │  │  Base URL: $MEM0_   │  │  API Key: $GEMINI_    │  │
-│  │  Backup: Daily      │  │   BASE_URL          │  │   API_KEY             │  │
+│  │  Path: .local/      │  │  URL: $CANONICAL_   │  │  API Key: $GEMINI_    │  │
+│  │  Backup: Daily      │  │   DATABASE_URL      │  │   API_KEY             │  │
 │  └─────────────────────┘  └─────────────────────┘  └────────────────────────┘  │
 │                                                                                 │
 └─────────────────────────────────────────────────────────────────────────────────┘
@@ -408,16 +408,10 @@ sudo systemctl restart betaclaw-web.service
 
 ### Memory Service Configuration
 
-| Variable                   | Default    | Required | Description                                                              |
-| -------------------------- | ---------- | -------- | ------------------------------------------------------------------------ |
-| `MEMORY_PROVIDER`          | `postgres` | Yes      | Canonical backend: `postgres`; `mem0`/`sqlite` are explicit legacy modes |
-| `CANONICAL_DATABASE_URL`   | -          | Yes\*    | PostgreSQL/pgvector URL (\*or explicit app/worker URL)                   |
-| `MEM0_BASE_URL`            | -          | Yes\*    | Legacy Mem0 URL (\*only if provider=mem0 or migration)                   |
-| `MEM0_API_KEY`             | -          | Yes\*    | Legacy Mem0 token (\*only if provider=mem0 or migration)                 |
-| `MEM0_API_PATH`            | `/v1`      | No       | Mem0 API version path                                                    |
-| `MEM0_TIMEOUT_MS`          | `5000`     | No       | Request timeout in milliseconds                                          |
-| `MEM0_MAX_RETRIES`         | `3`        | No       | Number of retry attempts                                                 |
-| `MEM0_RETRY_BASE_DELAY_MS` | `1000`     | No       | Base delay for exponential backoff                                       |
+| Variable                 | Default    | Required | Description                                                   |
+| ------------------------ | ---------- | -------- | ------------------------------------------------------------- |
+| `MEMORY_PROVIDER`        | `postgres` | Yes      | Canonical backend: `postgres`; `sqlite` is a local test store |
+| `CANONICAL_DATABASE_URL` | -          | Yes\*    | PostgreSQL/pgvector URL (\*or explicit app/worker URL)        |
 
 ### AI Provider Configuration
 
@@ -1209,8 +1203,6 @@ setfacl -m u:betaclaw:r /opt/betaclaw/.env
 secrets:
   gemini_api_key:
     external: true
-  mem0_api_key:
-    external: true
 
 services:
   web:
@@ -1350,7 +1342,6 @@ echo $CANONICAL_DATABASE_URL
 1. Verify the PostgreSQL URL and `world_model_app`/`world_model_worker` role permissions
 2. Check `MEMORY_PROVIDER=postgres` and `WORLD_MODEL_MODE=canonical`
 3. Run the World-Model migration runner before starting the application
-4. Use `memory:migrate-to-postgres` only for an explicit legacy Mem0 inventory
 
 ### WebSocket Connection Problems
 

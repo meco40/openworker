@@ -61,7 +61,6 @@ pub type EnvLike = HashMap<String, String>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfiguredProvider {
     Postgres,
-    Mem0,
     Sqlite,
 }
 
@@ -70,7 +69,6 @@ impl ConfiguredProvider {
     pub fn provider_kind(self) -> MemoryProviderKind {
         match self {
             ConfiguredProvider::Postgres => MemoryProviderKind::Postgres,
-            ConfiguredProvider::Mem0 => MemoryProviderKind::Mem0,
             ConfiguredProvider::Sqlite => MemoryProviderKind::Sqlite,
         }
     }
@@ -87,13 +85,14 @@ pub fn configured_provider(env: &EnvLike) -> ConfiguredProvider {
     match explicit.as_str() {
         "postgres" | "world-model" | "world_model" => return ConfiguredProvider::Postgres,
         "sqlite" => return ConfiguredProvider::Sqlite,
-        "mem0" => return ConfiguredProvider::Mem0,
         _ => {}
     }
+    // The TypeScript fell back to Mem0 here; the Mem0 provider is removed, so the
+    // local SQLite store takes its place.
     if resolve_world_model_config(env).mode.is_canonical() {
         ConfiguredProvider::Postgres
     } else {
-        ConfiguredProvider::Mem0
+        ConfiguredProvider::Sqlite
     }
 }
 
@@ -104,7 +103,7 @@ pub fn is_production_env(env: &EnvLike) -> bool {
 
 /// `assertMemoryRuntimeConfiguration` from `runtime.ts:78-110`.
 ///
-/// The four error texts are reproduced verbatim; a non-production environment
+/// The error texts are reproduced verbatim; a non-production environment
 /// always passes.
 pub fn assert_memory_runtime_configuration(env: &EnvLike) -> Result<(), MemoryRuntimeError> {
     if !is_production_env(env) {
@@ -122,25 +121,17 @@ pub fn assert_memory_runtime_configuration(env: &EnvLike) -> Result<(), MemoryRu
             }
             Ok(())
         }
-        ConfiguredProvider::Sqlite => Err(MemoryRuntimeError::Configuration(
-            "Invalid memory configuration: production requires MEMORY_PROVIDER=postgres (canonical) or explicit MEMORY_PROVIDER=mem0 (legacy)."
-                .to_string(),
-        )),
-        ConfiguredProvider::Mem0 => {
-            if env_value(env, "MEM0_BASE_URL").trim().is_empty() {
-                return Err(MemoryRuntimeError::Configuration(
-                    "Invalid memory configuration: MEM0_BASE_URL is required when MEMORY_PROVIDER=mem0."
-                        .to_string(),
-                ));
-            }
-            if env_value(env, "MEM0_API_KEY").trim().is_empty() {
-                return Err(MemoryRuntimeError::Configuration(
-                    "Invalid memory configuration: MEM0_API_KEY is required when MEMORY_PROVIDER=mem0."
-                        .to_string(),
-                ));
-            }
+        // An explicit `MEMORY_PROVIDER=sqlite` takes the place of the explicit legacy
+        // `mem0` of the source; only the implicit fallback is refused.
+        ConfiguredProvider::Sqlite
+            if env_value(env, "MEMORY_PROVIDER").trim().eq_ignore_ascii_case("sqlite") =>
+        {
             Ok(())
         }
+        ConfiguredProvider::Sqlite => Err(MemoryRuntimeError::Configuration(
+            "Invalid memory configuration: production requires MEMORY_PROVIDER=postgres (canonical) or explicit MEMORY_PROVIDER=sqlite."
+                .to_string(),
+        )),
     }
 }
 
@@ -201,14 +192,13 @@ impl MemoryRuntimeError {
 /// The client constructor seam of `resolveMemoryClient` — `runtime.ts:112-124`.
 ///
 /// The TypeScript constructs `PostgresMemoryClient`, `SqliteMemoryClient` or
-/// `createMem0ClientFromEnv()` directly. Each of those needs a driver, a
-/// database path or an HTTP transport, so the port injects the choice and keeps
+/// `createMem0ClientFromEnv()` directly. The two that are left need a driver or a
+/// database path, so the port injects the choice and keeps
 /// the provider-selection logic here.
 pub trait MemoryClientFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-        env: &EnvLike,
     ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError>;
 }
 
@@ -275,7 +265,7 @@ impl MemoryRuntime {
     ) -> Result<Self, MemoryRuntimeError> {
         assert_memory_runtime_configuration(env)?;
         let provider = configured_provider(env);
-        let client = factory.create(provider, env)?;
+        let client = factory.create(provider)?;
         Ok(Self::new(provider, client))
     }
 
@@ -325,7 +315,7 @@ impl MemoryRuntime {
     pub fn required_client(&self) -> Result<&dyn Mem0Client, MemoryRuntimeError> {
         self.client.as_deref().ok_or_else(|| {
             MemoryRuntimeError::Configuration(
-                "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite."
+                "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres or sqlite."
                     .to_string(),
             )
         })
@@ -366,7 +356,8 @@ impl MemoryRuntime {
     /// `getMemoryProviderKind` — `runtime.ts:168-170`.
     ///
     /// `client.provider ?? 'mem0'`: a client that does not declare itself
-    /// resolves to [`MemoryProviderKind::Mem0`].
+    /// resolves to the default, [`MemoryProviderKind::Postgres`], since the Mem0
+    /// provider is removed.
     pub fn provider_kind(&self) -> Result<MemoryProviderKind, MemoryRuntimeError> {
         Ok(self.required_client()?.provider().unwrap_or_default())
     }
@@ -558,7 +549,11 @@ mod tests {
         let env = EnvLike::from([("MEMORY_PROVIDER".to_string(), "SQLite".to_string())]);
         assert_eq!(configured_provider(&env), ConfiguredProvider::Sqlite);
         let env = EnvLike::from([("MEMORY_PROVIDER".to_string(), "mem0".to_string())]);
-        assert_eq!(configured_provider(&env), ConfiguredProvider::Mem0);
+        assert_eq!(
+            configured_provider(&env),
+            ConfiguredProvider::Sqlite,
+            "mem0 is no longer a provider and falls back like an unset value"
+        );
     }
 
     #[test]
@@ -569,7 +564,7 @@ mod tests {
             ConfiguredProvider::Postgres
         );
         let off = EnvLike::new();
-        assert_eq!(configured_provider(&off), ConfiguredProvider::Mem0);
+        assert_eq!(configured_provider(&off), ConfiguredProvider::Sqlite);
     }
 
     #[test]
@@ -605,33 +600,20 @@ mod tests {
     }
 
     #[test]
-    fn production_rejects_sqlite_and_mem0_without_credentials() {
+    fn production_accepts_only_an_explicit_sqlite() {
         let mut env = EnvLike::from([("NODE_ENV".to_string(), "production".to_string())]);
-        env.insert("MEMORY_PROVIDER".to_string(), "sqlite".to_string());
         assert_eq!(
             assert_memory_runtime_configuration(&env)
-                .expect_err("rejected")
+                .expect_err("the implicit fallback is rejected")
                 .message(),
-            "Invalid memory configuration: production requires MEMORY_PROVIDER=postgres (canonical) or explicit MEMORY_PROVIDER=mem0 (legacy)."
+            "Invalid memory configuration: production requires MEMORY_PROVIDER=postgres (canonical) or explicit MEMORY_PROVIDER=sqlite."
         );
-
         env.insert("MEMORY_PROVIDER".to_string(), "mem0".to_string());
-        assert_eq!(
-            assert_memory_runtime_configuration(&env)
-                .expect_err("rejected")
-                .message(),
-            "Invalid memory configuration: MEM0_BASE_URL is required when MEMORY_PROVIDER=mem0."
+        assert!(
+            assert_memory_runtime_configuration(&env).is_err(),
+            "mem0 is no longer a provider"
         );
-
-        env.insert("MEM0_BASE_URL".to_string(), "https://mem0".to_string());
-        assert_eq!(
-            assert_memory_runtime_configuration(&env)
-                .expect_err("rejected")
-                .message(),
-            "Invalid memory configuration: MEM0_API_KEY is required when MEMORY_PROVIDER=mem0."
-        );
-
-        env.insert("MEM0_API_KEY".to_string(), "secret".to_string());
+        env.insert("MEMORY_PROVIDER".to_string(), " SQLite ".to_string());
         assert!(assert_memory_runtime_configuration(&env).is_ok());
     }
 
@@ -665,23 +647,23 @@ mod tests {
 
     #[test]
     fn a_clientless_runtime_reports_the_required_client_error() {
-        let runtime = MemoryRuntime::without_client(ConfiguredProvider::Mem0);
+        let runtime = MemoryRuntime::without_client(ConfiguredProvider::Sqlite);
         assert_eq!(
             runtime.required_client().err().expect("no client").message(),
-            "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite."
+            "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres or sqlite."
         );
         assert_eq!(
             runtime.provider_kind().expect_err("no client").message(),
-            "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite."
+            "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres or sqlite."
         );
     }
 
     #[test]
-    fn a_provider_that_does_not_declare_itself_reports_mem0() {
+    fn a_provider_that_does_not_declare_itself_reports_the_default() {
         let runtime = runtime(true);
         assert_eq!(
             runtime.provider_kind().expect("kind"),
-            MemoryProviderKind::Mem0
+            MemoryProviderKind::Postgres
         );
         assert_eq!(runtime.provider(), ConfiguredProvider::Sqlite);
     }

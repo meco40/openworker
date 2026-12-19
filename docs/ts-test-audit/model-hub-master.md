@@ -1,6 +1,6 @@
 # Abgleich TS-Tests mit Rust-Tests: model-hub, master, mission-control (Schritt 2.3)
 
-Stand: 2026-11-01 · Plan: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md` (Abschnitt 1)
+Stand: 2026-11-01 · Plan: TS-Backend-Entfernungsplan, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md` (Abschnitt 1)
 
 Geprüfte Crates: `rust/crates/betaclaw-model-hub`, `rust/crates/betaclaw-master`. Mission-control hat keinen Rust-Anteil in diesen Crates (siehe Abschnitt 4).
 

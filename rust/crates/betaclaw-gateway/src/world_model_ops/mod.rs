@@ -5,7 +5,7 @@
 //! Port of the scripts `scripts/world-model-verify-rls.ts`,
 //! `scripts/world-model-reconcile.ts`, `scripts/world-model-rebuild-projections.ts`
 //! and `scripts/world-model-backfill.ts` (Phase 3 of
-//! `docs/TS_BACKEND_REMOVAL_PLAN.md`). Each module names the script it replaces and
+//! the TS-backend removal). Each module names the script it replaces and
 //! keeps its flags, env variables, output lines and exit codes.
 //!
 //! The four modules live here and not in `betaclaw-world-model`, because
@@ -22,8 +22,6 @@ pub mod drill;
 pub mod graphiti_evaluate;
 pub mod knowledge_ingest;
 pub mod memory_backfill_channel_scope;
-pub mod memory_cleanup_noise;
-pub mod memory_migrate_to_postgres;
 pub mod memory_reset;
 pub mod rebuild;
 pub mod reconcile;
@@ -31,11 +29,8 @@ pub mod verify_rls;
 pub mod workspaces;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
-use betaclaw_core::memory::mem0::{create_mem0_client_from_env, Mem0HttpClient};
-use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::world_model::config::{world_model_config_from_process_env, WorldModelConfig};
 use betaclaw_core::world_model::db::{NormalizedScope, PgError, PgExecutor};
 use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
@@ -261,14 +256,6 @@ pub fn push_unique(values: &mut Vec<String>, value: String) {
     if !values.contains(&value) {
         values.push(value);
     }
-}
-
-/// `createMem0ClientFromEnv(env, fetch)`: `None` when Mem0 is not the configured
-/// provider, the error text of the factory otherwise.
-pub fn mem0_client(env: &HashMap<String, String>) -> Result<Option<Mem0HttpClient>, String> {
-    let transport: Arc<dyn HttpTransport> =
-        Arc::new(crate::model_hub_transport::ReqwestTransport::new());
-    create_mem0_client_from_env(env, transport).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

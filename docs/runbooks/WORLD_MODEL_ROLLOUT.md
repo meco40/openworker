@@ -5,9 +5,8 @@
 ## Zweck
 
 PostgreSQL/pgvector ist die kanonische Weltmodell- und Memory-Schicht.
-`world_model_memory_items` und seine Historie ersetzen Mem0 als
-Anwendungssystem of Record. SQLite-Knowledge, Mem0 und Graphiti bleiben
-wiederaufbaubare Projektionen bzw. explizite Kompatibilitätspfade.
+`world_model_memory_items` und seine Historie sind das Anwendungssystem of
+Record. SQLite-Knowledge und Graphiti bleiben wiederaufbaubare Projektionen.
 
 ## Bestandteile
 
@@ -98,27 +97,8 @@ corepack pnpm exec vitest run tests/unit/world-model
   `world-model:graphiti-evaluate -- --require-quality` aktiviert werden. Die
   Runtime verwendet denselben lokalen Reranker und Relevanzfilter wie der
   Evaluator und fällt bei Graphiti-Fehlern auf PostgreSQL zurück.
-- Im kanonischen PostgreSQL-Modus ist Mem0 nicht für Runtime-CRUD oder Recall
-  erforderlich. `WORLD_MODEL_MEM0_PREFERENCES_ONLY=true` bleibt nur für einen
-  ausdrücklich aktivierten Mem0-Legacy-Provider relevant.
-
-## Kanonische Memory-Migration
-
-Mem0-Daten werden vor dem Abschalten des Legacy-Containers über den
-idempotenten Backfill importiert:
-
-```powershell
-pnpm run memory:migrate-to-postgres -- --scope all --apply --output docs/audits/world-model/memory-migration-current.json
-pnpm run memory:migrate-to-postgres -- --scope all --output docs/audits/world-model/memory-migration-verify.json
-```
-
-Der Bericht weist die bekannten Scopes, Quellmenge, importierte Datensätze und
-Fehler aus. Der lokale Mem0-Container bietet für einen providerweiten
-Factual-Audit zusätzlich `GET /admin/memories`; externe Mem0-Provider ohne
-diesen Endpoint bleiben ausdrücklich scope-begrenzt. Erst wenn der Verify-Lauf
-ohne Fehler ist, der providerweite Audit (falls verfügbar) abgeschlossen ist
-und `MEMORY_PROVIDER=postgres` aktiv ist, darf Mem0 aus dem Normalbetrieb
-entfernt werden.
+- `WORLD_MODEL_MEM0_PREFERENCES_ONLY=true` sperrt faktische Memory-Writes wie der
+  kanonische Modus. Der Mem0-Provider selbst ist entfernt.
 
 ## Phase 7-9 (2026-08-18): Proaktive Sekretärin
 

@@ -1,6 +1,6 @@
-export type ProviderAuthMethod = 'none' | 'api_key' | 'oauth';
+type ProviderAuthMethod = 'none' | 'api_key' | 'oauth';
 
-export type ProviderEndpointType =
+type ProviderEndpointType =
   | 'gemini-native'
   | 'openai-compatible'
   | 'openai_compatible'
@@ -12,8 +12,7 @@ export type ProviderEndpointType =
   | 'copilot-native'
   | 'github-native';
 
-export type ProviderCapability =
-  'chat' | 'tools' | 'vision' | 'audio' | 'embeddings' | 'code_pairing';
+type ProviderCapability = 'chat' | 'tools' | 'vision' | 'audio' | 'embeddings' | 'code_pairing';
 
 export interface ProviderCatalogEntry {
   id: string;

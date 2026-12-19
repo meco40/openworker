@@ -1,5 +1,5 @@
-export type RuntimeConfigValueKind = 'secret' | 'text';
-export type RuntimeConfigSource = 'store' | 'env' | null;
+type RuntimeConfigValueKind = 'secret' | 'text';
+type RuntimeConfigSource = 'store' | 'env' | null;
 
 export interface SkillRuntimeConfigStatus {
   id: string;

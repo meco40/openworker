@@ -38,14 +38,14 @@ export const debug = {
 };
 
 // Enable debug mode helper
-export const enableDebug = () => {
+const enableDebug = () => {
   if (typeof window !== 'undefined') {
     localStorage.setItem('MC_DEBUG', 'true');
     console.log('[DEBUG] Debug mode enabled. Refresh to see all logs.');
   }
 };
 
-export const disableDebug = () => {
+const disableDebug = () => {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('MC_DEBUG');
     console.log('[DEBUG] Debug mode disabled.');

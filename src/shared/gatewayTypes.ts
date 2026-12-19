@@ -48,7 +48,7 @@ export type ErrorCode =
   | 'BACKPRESSURE'
   | 'REPLAY_WINDOW_EXPIRED';
 
-export interface ErrorShape {
+interface ErrorShape {
   code: ErrorCode;
   message: string;
 }

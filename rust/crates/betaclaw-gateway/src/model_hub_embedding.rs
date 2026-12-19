@@ -11,7 +11,6 @@ use std::sync::{Arc, LazyLock};
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 
-use betaclaw_core::memory::mem0_embedder_sync::EMBEDDING_PROFILE_ID;
 use betaclaw_core::memory::postgres::PostgresMemoryClient;
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::model_hub::http::HttpTransport;
@@ -20,6 +19,7 @@ use betaclaw_core::model_hub::repository::ModelHubRepository;
 use betaclaw_core::model_hub::runtime::{get_model_hub_encryption_key, get_model_hub_service};
 use betaclaw_core::model_hub::service::gateway::NoopObserver;
 use betaclaw_core::model_hub::service::refresh::NoCodexRefresh;
+use betaclaw_core::model_hub::service::types::EMBEDDING_PROFILE_ID;
 use betaclaw_core::model_hub::service::types::{EmbeddingInput, EmbeddingOperation};
 use betaclaw_core::model_hub::service::ServiceDependencies;
 use betaclaw_core::model_hub::sqlite::SqliteModelHubRepository;

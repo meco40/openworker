@@ -51,15 +51,12 @@ use betaclaw_core::knowledge::sqlite_knowledge_repository::{
 use betaclaw_core::master::feature_flags::{is_master_system_persona_enabled, MasterEnv};
 use betaclaw_core::master::repository::personal_memories::PersonalMemories;
 use betaclaw_core::master::system_persona::ensure_master_persona;
-use betaclaw_core::memory::runtime::configured_provider;
 use betaclaw_core::messages_store::trace::chat_recall_slow_threshold_ms;
 use betaclaw_core::messages_store::types::Conversation;
 use betaclaw_core::messages_store::{MessageRepositoryError, SearchMessagesOptions, StoredMessage};
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::world_model::config::WorldModelConfig;
-use betaclaw_core::world_model::mem0_policy::{
-    is_mem0_factual_write_blocked, is_mem0_preferences_only,
-};
+use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
 
 use super::memory::Memory;
 use super::model::{ModelHubGateway, SharedModelHub};
@@ -618,9 +615,6 @@ fn settings(
         knowledge_retrieval_enabled: knowledge.retrieval_enabled,
         knowledge_pre_ingest_on_recall: is_knowledge_pre_ingest_on_recall_enabled(process_env),
         world_model_canonical: world_model.mode.is_canonical(),
-        memory_provider: configured_provider(process_env).provider_kind(),
-        mem0_preferences_only: is_mem0_preferences_only(world_model),
-        mem0_factual_write_blocked: is_mem0_factual_write_blocked(world_model),
         strict_evidence_enabled: is_strict_evidence_recall_enabled(env),
         slow_threshold_ms: chat_recall_slow_threshold_ms(),
     }
@@ -687,21 +681,6 @@ impl RecallPort for Recall {
                 (context, None) => context,
             })
         })
-    }
-
-    fn maybe_learn_from_feedback(&self, conversation: Conversation, content: String) {
-        // recall/index.ts: fire-and-forget. The learning is written by the memory source,
-        // which is not wired, so it logs its failure and nothing else happens.
-        let service = self.service.clone();
-        tokio::spawn(async move {
-            service
-                .maybe_learn_from_feedback(&conversation, &content)
-                .await;
-        });
-    }
-
-    fn clear_conversation_state(&self, conversation_id: &str) {
-        self.service.clear_conversation_state(conversation_id);
     }
 
     fn build_strict_evidence_reply(
@@ -936,12 +915,7 @@ mod tests {
                 Arc::new(UnreachableTransport),
             ),
             personas,
-            Memory::new(
-                &env,
-                &world_model,
-                Arc::new(betaclaw_core::model_hub::http::UnreachableTransport),
-                pg.clone(),
-            ),
+            Memory::new(&env, &world_model, pg.clone()),
             model,
             pg,
         );
@@ -959,12 +933,7 @@ mod tests {
         let env = HashMap::new();
         let world_model = resolve_world_model_config(&env);
         let pg = Arc::new(super::super::world::PgHandle::new(&world_model));
-        let memory = Memory::new(
-            &env,
-            &world_model,
-            Arc::new(UnreachableTransport),
-            pg.clone(),
-        );
+        let memory = Memory::new(&env, &world_model, pg.clone());
         let messages = Arc::new(MessagesRepo::open(&scratch.path("messages.db")).expect("open"));
         let personas = Arc::new(
             PersonaStore::open(&scratch.path("personas.db"), &scratch.dir("personas"))

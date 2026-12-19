@@ -229,6 +229,35 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+### Mem0 entfernt, Aufräumen (2026-12-19)
+
+- Mem0 ist kein Memory-Provider mehr. Entfernt: HTTP-Client (`memory/mem0.rs`),
+  Embedder-Sync, `ConfiguredProvider::Mem0`, `MemoryProviderKind::Mem0`, das
+  Mem0-Policy-Gate im `MemoryService`, der Recall-Cache für leere Scopes und das
+  Feedback-Lernen im Recall (lief nur mit Mem0). Die Ops-Befehle
+  `memory-cleanup-noise` und `memory-migrate-to-postgres` sind entfernt;
+  `memory-reset` und `memory-backfill-channel-scope` bearbeiten nur noch lokale Daten.
+  Compose-Datei, Image `docker/mem0-local`, npm-Skripte und `MEM0_*`-Einstellungen
+  sind entfernt.
+- `MEMORY_PROVIDER`: `postgres` (Standard) oder `sqlite`. Ohne Angabe außerhalb des
+  kanonischen Modus gilt `sqlite`; in Produktion nur ein ausdrückliches
+  `MEMORY_PROVIDER=sqlite`. Ein gespeicherter Provider `mem0` oder ein unbekannter
+  Wert liest sich als `postgres`. Gespeicherte Feldnamen (`mem0Id`, `legacyMem0Id`,
+  Projektionstyp `mem0_fact`) und die Faktensperre
+  `is_mem0_factual_write_blocked` bleiben. Der Trait heißt weiter `Mem0Client`.
+- Die Smoke- und Browser-Lane laufen mit dem SQLite-Provider im Temp-Verzeichnis
+  statt gegen einen Mem0-Mock.
+- Gelöscht: `ops/systemd/`, `docs/archive/`, abgeschlossene Plan-Dokumente
+  (`TS_BACKEND_REMOVAL_PLAN.md`, `RUST_NODE_ELIMINATION_*`, `RUST_MIGRATION_LANES.md`,
+  `MODULARIZATION_ANALYSIS.md`, `ARCHITECTURE_REFACTORING.md`,
+  `DOCUMENTATION_AUDIT_2026-02-21.md`), Spec Kit (`.specify/`, `docs/SPEC_KIT.md`,
+  `.codex/prompts/speckit.*`). Die Git-Historie behält sie.
+- knip meldet nichts mehr: ungenutzte Exporte und die dadurch toten Deklarationen im
+  UI-Code sind entfernt; Avatar-Werkzeuge, Paritätsfamilien, Produktions-Smoke und
+  `public/` sind als Einstiegspunkte eingetragen.
+- TS-Test-Audit: Die 89 Mem0-Fälle stehen jetzt unter „nicht portiert“.
+- Workspace-Tests: 3.807 grün, 7 ignoriert (vorher 3.907; die 100 entfallenen Tests prüften Mem0-Code). Vitest: 1.151 grün.
+
 ### Review-Fixes (2026-12-19)
 
 - World Model: Eine `SqlxPgSession`, die ohne `release()` verworfen wird (abgebrochene
@@ -427,7 +456,7 @@ Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.
 
 ### 2026-11-01 — TS-Backend entfernt: Abschluss Phase 2, 5 und 6
 
-Abschluss von `docs/TS_BACKEND_REMOVAL_PLAN.md`. Die Einträge darunter beschreiben die
+Abschluss des TS-Backend-Entfernungsplans. Die Einträge darunter beschreiben die
 Phasen 1, 3, 4 und den ersten Teil von Phase 5 im Einzelnen.
 
 - **Phase 2:** E2E-Lanes starten das Rust-Gateway (`tests/e2e/_shared/rustGateway.ts`).
@@ -476,7 +505,7 @@ Route-Coverage 190/190, Route-Parität 505 OK, Smoke 9/9, Browser-E2E 69/69, Pro
 
 ### 2026-11-01 — Phase 5 Entfernung TS-Backend: Löschen, Tests, Konfiguration
 
-Ziel: Phase 5 aus `docs/TS_BACKEND_REMOVAL_PLAN.md`. Gelöscht sind das TS-Backend in `app/api`, `server.ts`, `scheduler.ts`, `proxy.ts`, `src/auth.ts`, `src/commands` und `src/logging`. `src/server` bleibt bis zur Löschung durch den Koordinator, weil die Portierung der letzten Ops-Skripte noch TS-Originale daraus ausführt. Stand des Ausgangs: Tag `legacy-ts-backend` (`273c7879`).
+Ziel: Phase 5 aus dem TS-Backend-Entfernungsplan. Gelöscht sind das TS-Backend in `app/api`, `server.ts`, `scheduler.ts`, `proxy.ts`, `src/auth.ts`, `src/commands` und `src/logging`. `src/server` bleibt bis zur Löschung durch den Koordinator, weil die Portierung der letzten Ops-Skripte noch TS-Originale daraus ausführt. Stand des Ausgangs: Tag `legacy-ts-backend` (`273c7879`).
 
 - **Gelöscht:** `app/api/**` (116 Dateien, 113 Routen), `server.ts`, `scheduler.ts`, `proxy.ts`, `src/auth.ts`, `src/commands/**` (8 Dateien), `src/logging/**` (3), dazu `src/lib/betaclaw/client.ts` und `src/lib/planning-utils.ts` (nur von `app/api` und dem TS-Backend genutzt). Außerdem `scripts/fixtures/record-gemini-traffic.mjs` (Recorder; die Fixture `rust/crates/betaclaw-gateway/tests/fixtures/gemini/exchanges.json` bleibt), `scripts/verify/parity/families/_skills.mjs` (nicht erreichbar), `scripts/e2e/live-preflight.ts`, `vitest.e2e.live.config.ts`.
 - **UI-Code:** Kein Modul unter `app/`, `src/modules`, `src/components` oder `src/skills` importierte die gelöschten Pfade. `app/page.tsx` nutzt `resolveDefaultViewFromConfig` aus `src/shared/config/uiRuntimeConfig.ts`; die CLI spricht über `src/shared/gateway/`. `betaclaw gateway run` startet jetzt `betaclaw-gateway`.
@@ -508,7 +537,7 @@ Ziel: Phase 5 aus `docs/TS_BACKEND_REMOVAL_PLAN.md`. Gelöscht sind das TS-Backe
 
 ### 2026-11-01 — Phase 3 Abschluss: die sieben letzten Ops-Skripte als Rust-Subcommands
 
-Ziel: Die verbleibenden TypeScript-Ops-Skripte aus Phase 3 (`docs/TS_BACKEND_REMOVAL_PLAN.md`) laufen als Unterbefehle von `betaclaw-scheduler`. Die TS-Dateien sind gelöscht. Die `pnpm run`-Namen und Flags bleiben gleich; sie rufen jetzt `scripts/rust-scheduler-ops.mjs` auf, das `.env.local` lädt und den Binary aus `rust/` baut.
+Ziel: Die verbleibenden TypeScript-Ops-Skripte aus Phase 3 des TS-Backend-Entfernungsplans laufen als Unterbefehle von `betaclaw-scheduler`. Die TS-Dateien sind gelöscht. Die `pnpm run`-Namen und Flags bleiben gleich; sie rufen jetzt `scripts/rust-scheduler-ops.mjs` auf, das `.env.local` lädt und den Binary aus `rust/` baut.
 
 | Befehl                          | Unterbefehl                     | Rust-Datei (`betaclaw-gateway/src/world_model_ops/`)                            |
 | ------------------------------- | ------------------------------- | ------------------------------------------------------------------------------- |
@@ -536,7 +565,7 @@ Ziel: Die verbleibenden TypeScript-Ops-Skripte aus Phase 3 (`docs/TS_BACKEND_REM
 7. `LEGACY_LOCAL_USER_ID`: Die Ops-Skripte verwenden den TS-Wert `legacy-local-user` (`src/server/auth/constants.ts`). Der Rust-Fallback für den Principal (`betaclaw-base`) nutzt `local-user`. Das ist ein vorhandener Unterschied. Er wurde nicht angefasst.
 8. `memory-cleanup-noise --help` nennt den Aufruf `pnpm run memory:cleanup-noise -- …` statt des tsx-Aufrufs. Flags, Standard (Dry-Run) und Exit-Codes sind gleich.
 
-**Sicherheitsverhalten:** Keine Bestätigungsflags, weil das TS-Original keine hatte. `memory-reset` löscht weiterhin sofort (lokale `memory_nodes` und alle Mem0-Scopes). `memory-cleanup-noise` ist Dry-Run ohne `--apply`. Die Einmal-Migrationen `memory:migrate-to-postgres` und `memory:backfill-channel-scope` sind wie beauftragt portiert. Die offene Frage 3 in `TS_BACKEND_REMOVAL_PLAN.md` (ob sie auf allen Installationen gelaufen sind) bleibt beim Team.
+**Sicherheitsverhalten:** Keine Bestätigungsflags, weil das TS-Original keine hatte. `memory-reset` löscht weiterhin sofort (lokale `memory_nodes` und alle Mem0-Scopes). `memory-cleanup-noise` ist Dry-Run ohne `--apply`. Die Einmal-Migrationen `memory:migrate-to-postgres` und `memory:backfill-channel-scope` sind wie beauftragt portiert. Die offene Frage 3 im TS-Backend-Entfernungsplan (ob sie auf allen Installationen gelaufen sind) bleibt beim Team.
 
 - **Tests:** `cargo test -p betaclaw-gateway world_model_ops` (Host): 59 bestanden, 0 fehlgeschlagen (vorher 31). Neu: Scope- und Flag-Parser, Rauschregeln, Dedupe-Reihenfolge, Transaktion beim Kopieren, Clamp von `retrieval_k`, Zahlenformat.
 - **Gates:** `pnpm run rust:fmt:check` grün (Container `rust:1.94-bookworm`). `pnpm run rust:check` grün. `cargo clippy -p betaclaw-gateway --all-targets -- -D warnings` (Host, Rust 1.99) grün. `pnpm run rust:clippy` (Container, Workspace) bricht im Testziel von `betaclaw-skills` ab (`skills/shell_execute.rs:310`, `Duration` nicht importiert). Das ist fremder Code und nicht Teil dieses Schritts. `pnpm run typecheck` und `pnpm run lint` grün.
@@ -545,7 +574,7 @@ Ziel: Die verbleibenden TypeScript-Ops-Skripte aus Phase 3 (`docs/TS_BACKEND_REM
 
 ### 2026-11-01 — Phase 3 Nachtrag: OP-18, Ledger-Grant, Worker-Lesezugriffe, zwei Ops-Skripte
 
-Ziel: Nachtrag zu Phase 3 aus `docs/TS_BACKEND_REMOVAL_PLAN.md`. Die Entscheidung des Users zu OP-18 ist umgesetzt. Die Untersuchung des Worker-Befunds ist abgeschlossen. Zwei weitere Ops-Skripte sind portiert.
+Ziel: Nachtrag zu Phase 3 aus dem TS-Backend-Entfernungsplan. Die Entscheidung des Users zu OP-18 ist umgesetzt. Die Untersuchung des Worker-Befunds ist abgeschlossen. Zwei weitere Ops-Skripte sind portiert.
 
 - **OP-18 (Ledger-Grant):** `world_model_app` bekommt `SELECT` auf `_world_model_migrations`. Die TS-Verzweigung in `provisionRole` lief nie, weil die Existenzprüfung die Ledger-Tabelle nicht enthielt. Die Rust-Provisionierung prüft das Ledger jetzt eigens (`ledger_exists`, `role_provisioning.rs`) und gewährt nur der App-Rolle. Die Gateway-Gesundheitsprüfung (`families/ops_wire/world_model_port.rs`, `SQL_MIGRATIONS`) läuft über den App-Pool und liest die Tabelle damit ohne `permission denied`.
   - **Bewusste Abweichung von TS, genau dieser eine Grant:** Die TS-Verzweigung hätte beiden Rollen den Grant gegeben. Die Rust-Port vergibt ihn nur an `world_model_app`. Sonst bleiben die Grants identisch.
@@ -569,7 +598,7 @@ Ziel: Nachtrag zu Phase 3 aus `docs/TS_BACKEND_REMOVAL_PLAN.md`. Die Entscheidun
 
 ### 2026-10-31 — Phase 4 Entfernung TS-Backend: Dev-Stack, Container-Lanes, Job-Schalter
 
-Ziel: Kein Node-Anwendungsserver mehr im Dev-Stack, in Compose und in den E2E-Lanes. Die Job-Schalter kennen nur noch `rust` und `off`. Grundlage: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 4. Das TS-Backend (`src/server`, `app/api`, `server.ts`, `scheduler.ts`) bleibt bis Phase 5 im Repo und wurde nicht verändert.
+Ziel: Kein Node-Anwendungsserver mehr im Dev-Stack, in Compose und in den E2E-Lanes. Die Job-Schalter kennen nur noch `rust` und `off`. Grundlage: TS-Backend-Entfernungsplan, Phase 4. Das TS-Backend (`src/server`, `app/api`, `server.ts`, `scheduler.ts`) bleibt bis Phase 5 im Repo und wurde nicht verändert.
 
 - **Entfernt:** die Skripte `dev:node`, `dev:web`, `dev:web-ui`, `dev:scheduler`, `start:web`, `start:scheduler` und `start`; `scripts/dev-stack.mjs`; der Compose-Dienst `web-ui` mit Profil `legacy-node-ui`; das Root-`Dockerfile` (Node-Image des Next-Servers, nur noch vom Probe-Image gebraucht); `scripts/verify/node-elimination-benchmark.mjs` samt Option `--benchmark` der Produktions-Smoke (misst nur gegen den Node-Server). `dev:gateway` und `dev:stack` bleiben.
 - **Probe-Image:** `docker/Dockerfile.probe` (node:22-bookworm-slim, Prod-Abhängigkeiten, Chromium) für `scripts/e2e/production-smoke.mjs`. `docker-compose.release-smoke.yml` verliert den Override `web-ui`.
@@ -581,11 +610,11 @@ Ziel: Kein Node-Anwendungsserver mehr im Dev-Stack, in Compose und in den E2E-La
 - **Tests:** Host `cargo test -p betaclaw-gateway --lib` für `background::`, `persona_poller::`, `workspace_cleanup::tests` und `swarm_runtime::tests`: 12 bestanden, 0 rot. `tests/unit/gateway/gateway-contract.test.ts` (angepasst): 8 bestanden.
 - **Gates:** `typecheck` grün, `lint` grün, `docker compose config` für Haupt-, Release- und E2E-Datei gültig (Platzhalter-Secrets über die Umgebung). `pnpm run dev` und `pnpm run dev:static` starten, `/api/health` und die UI-Wurzel antworten mit 200. Container-Lanes: Smoke `docker compose -f docker-compose.e2e.yml run --rm e2e-smoke` (über `scripts/e2e/run-smoke-in-container.ps1`) 9 von 9 Tests grün, 6 Dateien. Browser (`run-browser-in-container.ps1`) 69 von 69 grün, Dauer 1,1 min nach dem Build. Der erste Browser-Lauf brach im Build-Dienst mit Exit 101 ab, weil der Quellstand eines parallelen Arbeitsstrangs in `world_model_ops` nicht kompilierte; der Wrapper meldete dabei trotzdem Exit 0. Behoben: beide `.ps1`-Wrapper geben `$LASTEXITCODE` weiter.
 - **Nicht grün, nicht in diesem Schritt:** `rust:fmt:check` schlägt in 19 Dateien außerhalb des Gateways fehl (`betaclaw-features`, `betaclaw-knowledge`, `betaclaw-master`, `betaclaw-model-hub`, `betaclaw-store`, `betaclaw-world-model`); die geänderten Gateway-Dateien sind formatiert. `rust:check` bricht im Testtarget von `betaclaw-store` ab (`stats/engineering_metrics_service.rs:699`, `Option<i64>` statt `Option<f64>`). `rust:clippy` (Workspace, `-D warnings`) bricht im Testtarget von `betaclaw-skills` ab (`skills/shell_execute.rs:310`, `Duration` nicht importiert); die Lints anderer Crates laufen dann nicht. `cargo clippy -p betaclaw-gateway --all-targets -- -D warnings` in der Rust-Container-Umgebung: Exit 0. Eine Prüfung mit allen Targets (`cargo check -p betaclaw-gateway --all-targets`) brach zuletzt in `betaclaw-gateway/src/world_model_ops` ab, einem parallelen, noch nicht fertigen Arbeitsstrang. Der Build der Binaries im Container (`cargo build --bin betaclaw-gateway --bin betaclaw-scheduler`, Exit 0) und der Dev-Stack-Build auf dem Host kompilieren beide Binaries mit diesen Änderungen.
-- **Offen:** `docs/DEPLOYMENT_OPERATIONS.md` beschreibt im Systemd-Abschnitt noch `server.ts` und `scheduler.ts` (Hinweis im Dokument). `docs/RUST_NODE_ELIMINATION_*` und `docs/archive/` bleiben als Historie. `dev:gateway` startet `betaclaw-gateway` über den PATH. Der Scheduler öffnet die Stores, bevor er die Schalter prüft, weil die Prüfung in `start_scheduler_runtime` liegt. Die Scheduler-Binary (`bin/betaclaw-scheduler.rs`) gehört einem anderen Arbeitsstrang. Der vollständige Produktions-Smoke (`test:e2e:production`, frische Volumes) ist nicht gelaufen; geprüft wurden das Probe-Image-Dockerfile und die Compose-Konfiguration.
+- **Offen:** `docs/DEPLOYMENT_OPERATIONS.md` beschreibt im Systemd-Abschnitt noch `server.ts` und `scheduler.ts` (Hinweis im Dokument). `docs/RUST_NODE_ELIMINATION_*` und `docs/archive/` sind seit 2026-12-19 gelöscht; die Git-Historie behält sie. `dev:gateway` startet `betaclaw-gateway` über den PATH. Der Scheduler öffnet die Stores, bevor er die Schalter prüft, weil die Prüfung in `start_scheduler_runtime` liegt. Die Scheduler-Binary (`bin/betaclaw-scheduler.rs`) gehört einem anderen Arbeitsstrang. Der vollständige Produktions-Smoke (`test:e2e:production`, frische Volumes) ist nicht gelaufen; geprüft wurden das Probe-Image-Dockerfile und die Compose-Konfiguration.
 
 ### 2026-10-31 — Phase 3 Entfernung TS-Backend: Ops-Skripte der World Model als Rust-Subcommands
 
-Ziel: Die Betriebsskripte `world-model:verify-rls`, `world-model:reconcile`, `world-model:rebuild-projections` und `world-model:backfill` laufen als Unterbefehle von `betaclaw-scheduler`. Die TS-Skripte dafür und die Phase-1-Skripte `world-model-migrate.ts` und `world-model-provision-roles.ts` sind gelöscht. Grundlage: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 3.
+Ziel: Die Betriebsskripte `world-model:verify-rls`, `world-model:reconcile`, `world-model:rebuild-projections` und `world-model:backfill` laufen als Unterbefehle von `betaclaw-scheduler`. Die TS-Skripte dafür und die Phase-1-Skripte `world-model-migrate.ts` und `world-model-provision-roles.ts` sind gelöscht. Grundlage: TS-Backend-Entfernungsplan, Phase 3.
 
 - **Unterbefehle:** `provision-roles [--apply]` (ohne Migration, wie das Skript), `verify-rls`, `reconcile [--dry-run] [--scope] [--output]`, `rebuild-projections [--dry-run] [--type] [--scope] [--resume] [--batch-size] [--include-observations] [--output]`, `backfill [--dry-run] [--scope] [--batch-size] [--resume] [--output] [--from] [--to]`. Ein unbekannter Unterbefehl endet mit Status 2 und startet den Scheduler nicht mehr.
 - **Code:** `betaclaw-world-model/src/world_model/role_verification.rs` (Port von `world-model-verify-rls.ts`); `betaclaw-gateway/src/world_model_ops/` mit `mod.rs`, `verify_rls.rs`, `reconcile.rs`, `rebuild.rs`, `backfill.rs`; Einstieg `betaclaw-gateway/src/bin/betaclaw-scheduler.rs`. Die Module liegen im Gateway, weil `reconcile` und `backfill` die SQLite-Dateien der Node-Ära lesen und dafür die Knowledge-, Master- und Task-Stores brauchen, die von `betaclaw-world-model` abhängen. Vorhandene Rust-Logik wird wiederverwendet: Bridge, Projector, Task- und Action-Repositories, Graphiti-Client, Embedding-Worker und Knowledge-Repository.
@@ -600,7 +629,7 @@ Ziel: Die Betriebsskripte `world-model:verify-rls`, `world-model:reconcile`, `wo
 ### 2026-10-31 — Phase 1 Entfernung TS-Backend: Laufzeit-Abhängigkeiten gelöst
 
 Ziel: Der Standard-Stack (Compose) hängt nicht mehr am Node-Image. Grundlage ist
-`docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 1. Das TS-Backend bleibt bis Phase 5 im Repo.
+der TS-Backend-Entfernungsplan, Phase 1. Das TS-Backend bleibt bis Phase 5 im Repo.
 
 - **SQL-Migrationen:** Die 19 Dateien liegen per `git mv` unverändert in
   `rust/crates/betaclaw-world-model/migrations`. Der Default-Pfad steht in
@@ -878,7 +907,7 @@ sind damit zum Teil erledigt. Die Abschnitte bleiben als Verlauf stehen.
 
 ### 2026-10-30 — Offene Punkte geschlossen, Testlauf
 
-Die offenen Punkte aus RUST_NODE_ELIMINATION_FIXES.md wurden am Code geprüft (Details dort,
+Die offenen Punkte aus RUST_NODE_ELIMINATION_FIXES.md (gelöscht, Git-Historie) wurden am Code geprüft (Details dort,
 Abschnitt „Nachprüfung am Code“). F3, A3, F8, F9, F14, F23 und E7 sind umgesetzt. A5 war für
 Persona-Poller und Swarm umgesetzt, nicht für den Scheduler. Das ist jetzt nachgezogen.
 
@@ -1014,7 +1043,7 @@ Nicht erneut: volle TS-Suite, `verify:route-parity`, Browser, Image, Smoke.
 ### 2026-10-29 — Abnahme der Nacharbeiten F1–F25
 
 Die Korrekturen aus `RUST_NODE_ELIMINATION_FIXES.md` und die zusätzlichen Befunde
-aus `RUST_NODE_ELIMINATION_REVIEW.md` sind implementiert. Der echte Compose-Smoke
+aus `RUST_NODE_ELIMINATION_REVIEW.md` (beide gelöscht, Git-Historie) sind implementiert. Der echte Compose-Smoke
 hat weitere Integrationsfehler sichtbar gemacht, die ebenfalls behoben sind:
 
 - Scheduler, Automations-API und Health-Endpunkt verwenden dieselbe Automations-DB.
@@ -1159,7 +1188,7 @@ Einschränkungen:
 Überholt durch „Abnahme der Nacharbeiten F1–F25“ oben: Die hier als offen genannten
 Punkte und das Compose-Risiko sind dort behoben. Eine frühere Fassung dieses Eintrags meldete alle 25 Befunde als abgeschlossen. Die
 Code-Prüfung am selben Tag hat das widerlegt. Der Stand je Befund steht in
-`docs/RUST_NODE_ELIMINATION_FIXES.md` §0. Kurzfassung:
+`docs/RUST_NODE_ELIMINATION_FIXES.md` §0 (gelöscht, Git-Historie). Kurzfassung:
 
 - **Behoben:** F2, F4, F5, F10, F11, F17, F19, F20, F22. Bei F12, F13 und F18 ist der Code
   korrigiert, die geforderten Tests fehlen.
@@ -1182,7 +1211,7 @@ nur Präfixe (F9).
 
 ### 2026-10-29 — Vollständige Umsetzung des Node.js-Eliminierungsplans (Phasen 1–5 abgeschlossen)
 
-Der in `docs/RUST_NODE_ELIMINATION_PLAN.md` definierte Plan zur vollständigen Entfernung von Node.js aus dem Produktionspfad wurde in allen 5 Phasen umgesetzt und abgesichert:
+Der in `docs/RUST_NODE_ELIMINATION_PLAN.md` (gelöscht, Git-Historie) definierte Plan zur vollständigen Entfernung von Node.js aus dem Produktionspfad wurde in allen 5 Phasen umgesetzt und abgesichert:
 
 1. **Phase 1: `/api/auth/*` nativ in Rust**:
    - NextAuth v4 kompatibles JWE (`dir`/`A256GCM`) mit HKDF-SHA256 (`encode_session_token`) in `betaclaw-core::auth::jwe`.

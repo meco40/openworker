@@ -26,8 +26,8 @@ pub fn to_memory_node(record: &super::types::Mem0MemoryRecord) -> MemoryNode {
     let memory_provider = match metadata.get("memoryProvider").and_then(Value::as_str) {
         Some("postgres") => MemoryProviderKind::Postgres,
         Some("sqlite") => MemoryProviderKind::Sqlite,
-        Some("mem0") => MemoryProviderKind::Mem0,
-        _ => MemoryProviderKind::Mem0,
+        // A legacy `mem0` stamp or none at all: the Mem0 provider is removed.
+        _ => MemoryProviderKind::default(),
     };
 
     let mut stamped: MemoryMetadata = metadata.clone();
@@ -182,8 +182,8 @@ mod tests {
         assert_eq!(node.confidence, 0.5);
         let metadata = node.metadata.expect("metadata");
         assert_eq!(metadata["mem0Id"], "rec-1");
-        assert_eq!(metadata["source"], "mem0");
-        assert_eq!(metadata["memoryProvider"], "mem0");
+        assert_eq!(metadata["source"], "postgres");
+        assert_eq!(metadata["memoryProvider"], "postgres");
         assert_eq!(metadata["lastVerified"], "2026-01-02T00:00:00Z");
     }
 

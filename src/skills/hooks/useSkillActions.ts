@@ -4,7 +4,7 @@ import { useState, useCallback } from 'react';
 import type { Skill } from '@/shared/domain/types';
 import { installClawHubSkill, listInstalledClawHubSkills } from '@/skills/clawhub-client';
 import { emitClawHubChanged } from '@/skills/clawhub-events';
-import type { InstallTab } from '@/skills/components/registry/types';
+import type { InstallTab, UseSkillActionsReturn } from '@/skills/components/registry/types';
 
 export function useSkillActions(
   skills: Skill[],
@@ -12,7 +12,7 @@ export function useSkillActions(
   getMissingRequiredConfigs: (
     skillId: string,
   ) => import('@/skills/runtime-config-client').SkillRuntimeConfigStatus[],
-): import('@/skills/components/registry/types').UseSkillActionsReturn {
+): UseSkillActionsReturn {
   const [actionError, setActionError] = useState('');
 
   const handleToggleInstall = useCallback(

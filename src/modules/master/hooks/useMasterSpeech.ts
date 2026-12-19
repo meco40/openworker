@@ -6,7 +6,7 @@ import { createPcmOutput, readPcmResponse } from '../voice/pcm/output';
 import { createBrowserVisemes } from '../voice/browserVisemes';
 import { windowsSpeech } from '../voice/windowsSpeech';
 
-export type MasterSpeechProvider = 'browser' | 'server';
+type MasterSpeechProvider = 'browser' | 'server';
 
 export interface MasterSpeechMode {
   input: MasterSpeechProvider;

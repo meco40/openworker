@@ -156,15 +156,8 @@ taken by another application on the machine.
 - The browser derives its WebSocket URL from the page origin, so no client or
   frontend configuration has to change for a different port.
 
-Optional Mem0 compatibility runs require explicit `MEMORY_PROVIDER=mem0`, URL,
-API key and configured LLM/embedding providers. See README for that branch.
-Mem0 is not a prerequisite for the canonical workflow. Optional runtime helpers:
-
-```powershell
-pnpm run mem0:local:logs
-pnpm run mem0:local:ps
-pnpm run mem0:local:down
-```
+`MEMORY_PROVIDER` is `postgres` (canonical, default) or `sqlite` (local store for
+tests and quick experiments). The Mem0 provider is removed.
 
 ### Rust backend rules
 

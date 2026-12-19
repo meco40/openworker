@@ -12,7 +12,7 @@ import {
 import { base64ToInt16 } from './audioCodec';
 import type { RealtimeParsedEvent, VoiceAgentStatus } from './types';
 
-export interface DisconnectOptions {
+interface DisconnectOptions {
   stopMic?: boolean;
   keepStatus?: boolean;
 }

@@ -12,13 +12,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::channels::messages::service::utils::js_regex::{js_regex, slice_utf16};
-use crate::memory::types::MemoryFeedbackSignal;
 use crate::messages_store::types::{ChannelType, Conversation};
 use crate::model_hub::env::EnvOverrides;
 
 pub const MEMORY_CONTEXT_CHAR_LIMIT: usize = 5000;
 pub const MEMORY_RECALL_LIMIT: i64 = 10;
-pub const MEMORY_FEEDBACK_WINDOW_MS: i64 = 10 * 60 * 1000;
 pub const MAX_TOOL_ROUNDS: i64 = 3;
 pub const AUTONOMOUS_BUILD_MAX_TOOL_CALLS: i64 = 120;
 pub const TOOL_CALLS_HARD_CAP: i64 = 500;
@@ -34,15 +32,6 @@ pub const SUBAGENT_ANNOUNCE_MAX_CHARS: usize = 3000;
 /// `MODEL_HUB_GATEWAY_PREFIX_RE` (`types.ts:8`): `/^\[model-hub-gateway[^\]]*\]\s*/i`.
 pub static MODEL_HUB_GATEWAY_PREFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| js_regex(r"(?i)^\[model-hub-gateway[^\]]*\]\s*"));
-
-/// `LastRecallState` (`types.ts:21-26`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LastRecallState {
-    pub persona_id: String,
-    pub user_id: String,
-    pub node_ids: Vec<String>,
-    pub queried_at: i64,
-}
 
 /// `ToolExecutionResult` (`types.ts:28-31`).
 #[derive(Debug, Clone, PartialEq)]
@@ -158,22 +147,6 @@ static DIRECTIVE_RECALL_CUE_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static EXPLICIT_RECALL_RE: LazyLock<Regex> =
     LazyLock::new(|| js_regex(r"(?i)\b(erinner(?:e)?\s+dich|remember|recall)\b"));
-static FEEDBACK_NEGATIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    js_regex(
-        r"(?i)\b(falsch|stimmt nicht|nicht korrekt|inkorrekt|wrong|incorrect|not true|das ist nicht richtig)\b",
-    )
-});
-static FEEDBACK_POSITIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    js_regex(r"(?i)\b(genau|stimmt|korrekt|richtig|exactly|correct|that's right)\b")
-});
-static CORRECTION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    vec![
-        js_regex(r"(?i)\bsondern\s+(.+)$"),
-        js_regex(r"(?i)\b(richtig ist|korrekt ist|eigentlich)\s+(.+)$"),
-        js_regex(r"(?i)\bfalsch\b\s*[,.:;-]\s*(.+)$"),
-        js_regex(r"(?i)^\s*(falsch|nein)\s*[,.:;-]?\s*(.+)$"),
-    ]
-});
 static ASKS_FILE_COUNT_WIE_VIELE_RE: LazyLock<Regex> = LazyLock::new(|| js_regex(r"\bwie viele\b"));
 static ASKS_FILE_COUNT_DATEI_RE: LazyLock<Regex> = LazyLock::new(|| js_regex(r"\bdatei(?:en)?\b"));
 static ASKS_FILE_COUNT_HOW_MANY_RE: LazyLock<Regex> = LazyLock::new(|| js_regex(r"\bhow many\b"));
@@ -263,54 +236,6 @@ pub fn normalize_memory_context(context: &str) -> Option<String> {
         return None;
     }
     Some(slice_utf16(trimmed, MEMORY_CONTEXT_CHAR_LIMIT).to_string())
-}
-
-/// `detectMemoryFeedbackSignal` (`types.ts:165-182`).
-pub fn detect_memory_feedback_signal(content: &str) -> Option<MemoryFeedbackSignal> {
-    let normalized = content.trim().to_lowercase();
-    if normalized.is_empty() {
-        return None;
-    }
-    if FEEDBACK_NEGATIVE_RE.is_match(&normalized) {
-        return Some(MemoryFeedbackSignal::Negative);
-    }
-    if FEEDBACK_POSITIVE_RE.is_match(&normalized) {
-        return Some(MemoryFeedbackSignal::Positive);
-    }
-    None
-}
-
-/// `extractCorrectionContent` (`types.ts:184-204`). Candidates shorter than eight
-/// UTF-16 units are skipped and the next pattern is tried.
-pub fn extract_correction_content(content: &str) -> Option<String> {
-    let normalized = collapse_whitespace(content);
-    let normalized = normalized.trim();
-    if normalized.is_empty() {
-        return None;
-    }
-
-    for pattern in CORRECTION_PATTERNS.iter() {
-        let Some(captures) = pattern.captures(normalized) else {
-            continue;
-        };
-        // `(match[2] || match[1] || '').trim()`: the last capture group that exists.
-        let raw = captures
-            .get(2)
-            .or_else(|| captures.get(1))
-            .map(|m| m.as_str())
-            .unwrap_or("");
-        let candidate = raw.trim();
-        if crate::channels::messages::service::utils::js_regex::utf16_len(candidate) < 8 {
-            continue;
-        }
-        return Some(candidate.to_string());
-    }
-    None
-}
-
-/// `s.replace(/\s+/g, ' ')`.
-fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `inferShellCommandFromNaturalLanguage` (`types.ts:206-223`). `is_windows` replaces
@@ -427,30 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn feedback_signal_prefers_negative() {
-        assert_eq!(
-            detect_memory_feedback_signal("Das ist falsch"),
-            Some(MemoryFeedbackSignal::Negative)
-        );
-        assert_eq!(
-            detect_memory_feedback_signal("Genau so ist es"),
-            Some(MemoryFeedbackSignal::Positive)
-        );
-        assert_eq!(detect_memory_feedback_signal("hallo"), None);
-    }
-
-    #[test]
-    fn correction_takes_the_candidate_after_the_cue() {
-        // Pattern 2 captures everything after the cue, including "ist".
-        assert_eq!(
-            extract_correction_content("Nein, eigentlich ist es Berlin"),
-            Some("ist es Berlin".to_string())
-        );
-        // Shorter than eight units: no correction.
-        assert_eq!(extract_correction_content("falsch, ja"), None);
-    }
-
-    #[test]
     fn shell_inference_is_platform_specific() {
         let win = infer_shell_command_from_natural_language(
             "Wie viele Dateien liegen auf dem Desktop?",
@@ -469,16 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn recall_helpers_keep_the_sondern_pattern_and_the_sentinel() {
-        assert_eq!(
-            extract_correction_content("Nein, sondern Dienstag"),
-            Some("Dienstag".to_string())
-        );
-        assert_eq!(
-            extract_correction_content("falsch, der Termin ist morgen"),
-            Some("der Termin ist morgen".to_string())
-        );
-        assert_eq!(extract_correction_content("falsch, ja"), None);
+    fn recall_helpers_keep_the_sentinel() {
         assert!(is_explicit_recall_command("Erinnere dich bitte"));
         assert!(!is_explicit_recall_command("   "));
         assert!(should_recall_memory_for_input(
@@ -486,7 +378,6 @@ mod tests {
         ));
         assert!(!should_recall_memory_for_input("Yoga morgen"));
         assert!(!should_recall_memory_for_input("speichere ab: Milch"));
-        assert_eq!(detect_memory_feedback_signal("vielleicht"), None);
         assert_eq!(normalize_memory_context("  "), None);
         assert_eq!(
             normalize_memory_context("No relevant memories found."),

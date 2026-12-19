@@ -75,11 +75,6 @@ pub async fn prepare_dispatch_stage(
         None => {}
     }
 
-    if memory_enabled {
-        deps.recall
-            .maybe_learn_from_feedback(effective.clone(), params.content.clone());
-    }
-
     let memory_save = deps
         .handlers
         .handle_memory_save(

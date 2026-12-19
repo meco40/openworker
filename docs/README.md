@@ -42,8 +42,6 @@ Historische Analysen, Reports und ersetzte Plaene liegen unter `docs/archive/`.
 ## 4) Architektur und Referenzen
 
 - **[docs/ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md)**
-- **[docs/ARCHITECTURE_REFACTORING.md](ARCHITECTURE_REFACTORING.md)**
-- **[docs/MODULARIZATION_ANALYSIS.md](MODULARIZATION_ANALYSIS.md)**
 - **[docs/memory-architecture.md](memory-architecture.md)**
 - **[docs/architecture/model-hub-provider-matrix.md](architecture/model-hub-provider-matrix.md)**
 
@@ -59,7 +57,6 @@ Historische Analysen, Reports und ersetzte Plaene liegen unter `docs/archive/`.
 
 ## 6) Prozess und Planung
 
-- **[docs/SPEC_KIT.md](SPEC_KIT.md)**
 - **[docs/AGENT_ENGINEERING_INDEX.md](AGENT_ENGINEERING_INDEX.md)**
 - **[docs/ENGINEERING_OPERATING_MODEL.md](ENGINEERING_OPERATING_MODEL.md)**
 - **[docs/TECH_DEBT_REGISTER.md](TECH_DEBT_REGISTER.md)**
@@ -70,7 +67,6 @@ Historische Analysen, Reports und ersetzte Plaene liegen unter `docs/archive/`.
 - **[docs/runbooks/HARNESS_INCIDENT_TRIAGE.md](runbooks/HARNESS_INCIDENT_TRIAGE.md)**
 - **[docs/ux/gateway-config-copy-guidelines.md](ux/gateway-config-copy-guidelines.md)**
 - **[docs/plans/README.md](plans/README.md)**
-- **[docs/DOCUMENTATION_AUDIT_2026-02-21.md](DOCUMENTATION_AUDIT_2026-02-21.md)** (historischer Audit mit Addendum)
 
 ## 7) Live Ops API
 

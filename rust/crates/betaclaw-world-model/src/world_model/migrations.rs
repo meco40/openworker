@@ -6,7 +6,7 @@
 //!   are applied by Rust with the same advisory-lock procedure, so there is no
 //!   second copy that could drift. They were moved there from
 //!   `src/server/world-model/migrations` in Phase 1 of
-//!   `docs/TS_BACKEND_REMOVAL_PLAN.md`; the file names did not change, because the
+//!   the TS-backend removal; the file names did not change, because the
 //!   bookkeeping table records them;
 //! * the bookkeeping table is `_world_model_migrations` with the same `id`
 //!   values (the file name without `.sql`) and the same `applied_at` column.

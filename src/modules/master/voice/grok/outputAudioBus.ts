@@ -7,7 +7,7 @@ import type {
 import { pcm16Rms } from './audioCodec';
 import type { VoiceAgentStatus } from './types';
 
-export function cloneOutputEvent(event: MasterAvatarAudioEvent): MasterAvatarAudioEvent {
+function cloneOutputEvent(event: MasterAvatarAudioEvent): MasterAvatarAudioEvent {
   if (event.type !== 'chunk') {
     return { ...event };
   }
@@ -18,7 +18,7 @@ export function cloneOutputEvent(event: MasterAvatarAudioEvent): MasterAvatarAud
   } as MasterAvatarAudioChunkEvent;
 }
 
-export function broadcastOutputAudio(
+function broadcastOutputAudio(
   listenersRef: MutableRefObject<Set<MasterAvatarAudioListener>>,
   event: MasterAvatarAudioEvent,
 ): void {

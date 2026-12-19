@@ -5,7 +5,7 @@ export const DEFAULT_HISTORY_LIMIT = 20;
 export const MIN_HISTORY_LIMIT = 1;
 export const MAX_HISTORY_LIMIT = 500;
 
-export type EditableCronField = 'name' | 'cronExpression' | 'prompt';
+type EditableCronField = 'name' | 'cronExpression' | 'prompt';
 
 export interface OkPayload {
   ok?: boolean;

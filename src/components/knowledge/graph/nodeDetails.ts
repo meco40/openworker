@@ -1,6 +1,6 @@
 import type { KnowledgeGraphApiPayload, KnowledgeGraphApiNode } from '@/components/knowledge/graph';
 
-export type KnowledgeNodeRelationDetail = {
+type KnowledgeNodeRelationDetail = {
   id: string;
   sourceId: string;
   sourceLabel: string;

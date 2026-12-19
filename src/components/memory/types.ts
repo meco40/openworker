@@ -54,8 +54,3 @@ export interface MemoryApiResponse {
   pagination?: PaginationState;
   error?: string;
 }
-
-export interface UpdateMemoryPayload {
-  ok?: boolean;
-  error?: string;
-}

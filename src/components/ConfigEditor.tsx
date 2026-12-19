@@ -17,8 +17,6 @@ import { AdvancedTab } from '@/components/config/components/tabs/AdvancedTab';
 import type { ConfigTab } from '@/components/config/types';
 
 // Re-exports for backward compatibility
-export { hasHighRiskDiff, summarizeConfigDiff, type DiffItem } from '@/shared/config/diffSummary';
-
 const ConfigEditor: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ConfigTab>('overview');
 

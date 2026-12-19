@@ -19,5 +19,5 @@ Zuletzt bereinigt: 2026-03-03
 
 ## Archivierungsregel
 
-Abgeschlossene Plaene kommen nach `docs/archive/plans/completed/`.
-Ersetzte oder fachlich ueberholte Plaene kommen nach `docs/archive/plans/superseded/`.
+Abgeschlossene, ersetzte oder fachlich überholte Pläne werden gelöscht. Die
+Git-Historie behält sie.

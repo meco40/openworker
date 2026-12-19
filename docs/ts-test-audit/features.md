@@ -1,6 +1,6 @@
 # Abgleich TS-Tests mit Rust: Domänen `features` (Schritt 2.3)
 
-Stand: 2026-10-31 · Crate: `rust/crates/betaclaw-features` · Plan: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 2.3
+Stand: 2026-10-31 · Crate: `rust/crates/betaclaw-features` · Plan: TS-Backend-Entfernungsplan, Phase 2.3
 Methode: `docs/TS_TEST_COVERAGE_AUDIT.md`, Abschnitt 1 und 4. Die Tabelle `TS_TEST_COVERAGE_AUDIT.md` ist nicht geändert; der Koordinator übernimmt die Zahlen.
 
 ## 1. Umfang und Zählweise

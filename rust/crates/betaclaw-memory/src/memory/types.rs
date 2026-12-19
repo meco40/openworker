@@ -267,11 +267,10 @@ pub struct MemoryHistoryRecord {
 /// `MemoryProviderKind` from `mem0/types.ts:88`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MemoryProviderKind {
-    Postgres,
-    /// `client.provider ?? 'mem0'` — the default when a client does not declare
-    /// itself, which is what `HttpMem0Client` does.
+    /// The default when a client does not declare itself. The TypeScript
+    /// defaulted to `mem0` (`client.provider ?? 'mem0'`); that provider is removed.
     #[default]
-    Mem0,
+    Postgres,
     Sqlite,
 }
 
@@ -279,7 +278,6 @@ impl MemoryProviderKind {
     pub fn as_str(self) -> &'static str {
         match self {
             MemoryProviderKind::Postgres => "postgres",
-            MemoryProviderKind::Mem0 => "mem0",
             MemoryProviderKind::Sqlite => "sqlite",
         }
     }
@@ -287,7 +285,6 @@ impl MemoryProviderKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "postgres" => Some(MemoryProviderKind::Postgres),
-            "mem0" => Some(MemoryProviderKind::Mem0),
             "sqlite" => Some(MemoryProviderKind::Sqlite),
             _ => None,
         }
@@ -650,8 +647,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_provider_is_mem0_like_the_js_fallback() {
-        assert_eq!(MemoryProviderKind::default(), MemoryProviderKind::Mem0);
+    fn the_default_provider_is_postgres() {
+        assert_eq!(MemoryProviderKind::default(), MemoryProviderKind::Postgres);
         assert_eq!(
             MemoryProviderKind::parse("postgres"),
             Some(MemoryProviderKind::Postgres)

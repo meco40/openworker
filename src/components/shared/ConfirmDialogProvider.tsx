@@ -265,20 +265,3 @@ export function useConfirmDialog() {
     [context],
   );
 }
-
-export function useAlertDialog() {
-  const context = useContext(ConfirmDialogContext);
-  return useCallback(
-    async (input: AlertInput) => {
-      if (context) {
-        await context.alert(input);
-        return;
-      }
-      if (typeof window === 'undefined') {
-        return;
-      }
-      window.alert(getMessageFromInput(input));
-    },
-    [context],
-  );
-}

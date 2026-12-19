@@ -235,11 +235,3 @@ export const TokenBar: React.FC<TokenBarProps> = ({ promptTokens, completionToke
     </div>
   );
 };
-
-// ─── Kbd shortcut hint ────────────────────────────────────────────────────────
-
-export const KbdHint: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
-    {children}
-  </kbd>
-);

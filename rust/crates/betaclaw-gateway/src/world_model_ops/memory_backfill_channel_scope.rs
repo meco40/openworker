@@ -3,28 +3,22 @@
 //!
 //! The legacy webchat-scoped rows of the messages database are copied to the channel
 //! scope `channel:<type>:<externalChatId>` of each non-webchat conversation:
-//! `knowledge_episodes` and `knowledge_meeting_ledger` rows in one transaction, then
-//! the Mem0 memories of the legacy scope that the channel scope does not hold yet.
+//! `knowledge_episodes` and `knowledge_meeting_ledger` rows in one transaction.
+//! The Mem0 pass of the script is gone with the Mem0 provider.
 //! The command has no dry run; it writes when it runs. The arguments are ignored.
 //!
-//! Output: one JSON report on stdout. Mem0 errors are reported in the report and
-//! exit 1; other failures print `{ "ok": false, "error": ... }` on stderr (exit 1).
+//! Output: one JSON report on stdout. Failures print `{ "ok": false, "error": ... }`
+//! on stderr (exit 1).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
-use betaclaw_core::memory::mem0::Mem0HttpClient;
-use betaclaw_core::memory::types::{Mem0ListInput, Mem0ListMemoryResult, Mem0MemoryInput};
 use rusqlite::{types::Value, Connection, OptionalExtension};
-use serde_json::{json, Map, Value as Json};
+use serde_json::{json, Value as Json};
 
 use super::memory_reset::{error_json, pretty};
-use super::{
-    has_table, mem0_client, messages_db_path, process_env, sql_text, LEGACY_LOCAL_USER_ID,
-};
+use super::{has_table, messages_db_path, sql_text, LEGACY_LOCAL_USER_ID};
 
-/// `MEMORY_PAGE_SIZE` of the script.
-const MEMORY_PAGE_SIZE: i64 = 200;
 /// `busy_timeout = 8000` of the script's connection.
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(8_000);
 
@@ -46,27 +40,12 @@ pub struct KnowledgeBackfillStats {
     pub ledger_copied: i64,
 }
 
-/// Counts of the Mem0 pass (`Mem0BackfillStats`).
-#[derive(Debug, Default, PartialEq)]
-pub struct Mem0BackfillStats {
-    pub scopes_processed: i64,
-    pub source_memories: i64,
-    pub target_memories_before: i64,
-    pub inserted: i64,
-    pub skipped_existing: i64,
-    pub errors: Vec<String>,
-}
-
 /// Runs the backfill. Returns the exit status.
 pub async fn run(_args: &[String]) -> i32 {
-    match backfill().await {
-        Ok((report, failed)) => {
+    match backfill() {
+        Ok(report) => {
             println!("{}", pretty(&report));
-            if failed {
-                1
-            } else {
-                0
-            }
+            0
         }
         Err(message) => {
             eprintln!("{}", error_json(&message));
@@ -75,9 +54,8 @@ pub async fn run(_args: &[String]) -> i32 {
     }
 }
 
-/// The order of `main()` in the script. Returns the report and whether Mem0 failed.
-async fn backfill() -> Result<(Json, bool), String> {
-    let env = process_env();
+/// The order of `main()` in the script, without the Mem0 pass.
+fn backfill() -> Result<Json, String> {
     let messages_path = messages_db_path();
     if !Path::new(&messages_path).exists() {
         return Err(format!("Messages DB not found: {messages_path}"));
@@ -92,12 +70,8 @@ async fn backfill() -> Result<(Json, bool), String> {
     let scopes = list_conversation_scopes(&db)?;
     let knowledge = backfill_knowledge_tables(&mut db, &scopes)?;
 
-    let client = mem0_client(&env)?;
-    let mem0 = backfill_mem0_scopes(client.as_ref(), &scopes).await;
-    let failed = !mem0.errors.is_empty();
-
-    let report = json!({
-        "ok": !failed,
+    Ok(json!({
+        "ok": true,
         "messagesDbPath": messages_path,
         "scopes": scopes.len(),
         "knowledge": {
@@ -105,16 +79,7 @@ async fn backfill() -> Result<(Json, bool), String> {
             "episodesCopied": knowledge.episodes_copied,
             "ledgerCopied": knowledge.ledger_copied,
         },
-        "mem0": {
-            "scopesProcessed": mem0.scopes_processed,
-            "sourceMemories": mem0.source_memories,
-            "targetMemoriesBefore": mem0.target_memories_before,
-            "inserted": mem0.inserted,
-            "skippedExisting": mem0.skipped_existing,
-            "errors": mem0.errors,
-        },
-    });
-    Ok((report, failed))
+    }))
 }
 
 /// `buildChannelScope` (`memory-backfill-channel-scope.ts:33-35`).
@@ -460,137 +425,6 @@ fn copy_ledger_entry(db: &Connection, scope: &ConversationScope, row: &Row) -> R
     Ok(())
 }
 
-/// `normalizeMemoryContent`: trimmed and lower-cased.
-pub fn normalize_memory_content(content: &str) -> String {
-    content.trim().to_lowercase()
-}
-
-/// `listAllMemories` (`memory-backfill-channel-scope.ts:293-310`), the page size of
-/// the response decides when the list ends.
-async fn list_all_memories(
-    client: &Mem0HttpClient,
-    user_id: &str,
-    persona_id: &str,
-) -> Result<Vec<betaclaw_core::memory::types::Mem0MemoryRecord>, String> {
-    let mut memories = Vec::new();
-    let mut page = 1i64;
-    loop {
-        let listed: Mem0ListMemoryResult = client
-            .list_memories(&Mem0ListInput {
-                user_id: user_id.to_string(),
-                persona_id: Some(persona_id.to_string()),
-                workspace_id: None,
-                page,
-                page_size: MEMORY_PAGE_SIZE,
-                query: None,
-                node_type: None,
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-        let empty = listed.memories.is_empty();
-        memories.extend(listed.memories);
-        if empty {
-            break;
-        }
-        let consumed = page * listed.page_size;
-        if listed.total > 0 && consumed >= listed.total {
-            break;
-        }
-        page += 1;
-    }
-    Ok(memories)
-}
-
-/// `backfillMem0Scopes` (`memory-backfill-channel-scope.ts:312-375`). Without a client
-/// nothing is counted. Each channel scope is processed once.
-pub async fn backfill_mem0_scopes(
-    client: Option<&Mem0HttpClient>,
-    scopes: &[ConversationScope],
-) -> Mem0BackfillStats {
-    let mut stats = Mem0BackfillStats::default();
-    let Some(client) = client else {
-        return stats;
-    };
-
-    let mut seen: HashSet<String> = HashSet::new();
-    let unique: Vec<&ConversationScope> = scopes
-        .iter()
-        .filter(|scope| seen.insert(format!("{}::{}", scope.target_user_id, scope.persona_id)))
-        .collect();
-
-    for scope in unique {
-        stats.scopes_processed += 1;
-        let outcome = copy_scope_memories(client, scope).await;
-        match outcome {
-            Ok(counts) => {
-                stats.source_memories += counts.source;
-                stats.target_memories_before += counts.target_before;
-                stats.inserted += counts.inserted;
-                stats.skipped_existing += counts.skipped;
-            }
-            Err(message) => stats.errors.push(format!(
-                "[{}/{}] {message}",
-                scope.target_user_id, scope.persona_id
-            )),
-        }
-    }
-    stats
-}
-
-/// The counts of one scope of the Mem0 pass.
-struct ScopeCounts {
-    source: i64,
-    target_before: i64,
-    inserted: i64,
-    skipped: i64,
-}
-
-/// The copy of one scope. The memories are added one by one; a failure stops the scope
-/// and keeps the memories added so far, as the script does.
-async fn copy_scope_memories(
-    client: &Mem0HttpClient,
-    scope: &ConversationScope,
-) -> Result<ScopeCounts, String> {
-    let sources = list_all_memories(client, LEGACY_LOCAL_USER_ID, &scope.persona_id).await?;
-    let targets = list_all_memories(client, &scope.target_user_id, &scope.persona_id).await?;
-
-    let mut counts = ScopeCounts {
-        source: sources.len() as i64,
-        target_before: targets.len() as i64,
-        inserted: 0,
-        skipped: 0,
-    };
-    let mut existing: HashSet<String> = targets
-        .iter()
-        .map(|row| normalize_memory_content(&row.content))
-        .collect();
-
-    for source in sources {
-        let key = normalize_memory_content(&source.content);
-        if key.is_empty() || existing.contains(&key) {
-            counts.skipped += 1;
-            continue;
-        }
-        let mut metadata: Map<String, Json> = source.metadata.clone();
-        metadata.remove("mem0Id");
-
-        client
-            .add_memory(&Mem0MemoryInput {
-                user_id: scope.target_user_id.clone(),
-                persona_id: scope.persona_id.clone(),
-                workspace_id: None,
-                content: source.content.clone(),
-                metadata,
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-
-        existing.insert(key);
-        counts.inserted += 1;
-    }
-    Ok(counts)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,11 +467,6 @@ mod tests {
         assert_eq!(js_number_of(Some(&Value::Text("0.7".into()))), 0.7);
         assert_eq!(js_number_of(Some(&Value::Text("".into()))), 0.0);
         assert!(js_number_of(Some(&Value::Text("abc".into()))).is_nan());
-    }
-
-    #[test]
-    fn memory_contents_compare_trimmed_and_lower_case() {
-        assert_eq!(normalize_memory_content("  Hallo Welt "), "hallo welt");
     }
 
     #[test]

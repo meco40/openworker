@@ -172,7 +172,7 @@ pub fn build(
     );
     // One World-Model pool, connected on first use, behind both the memory and the retrieval.
     let pg = Arc::new(PgHandle::new(&world_model));
-    let memory = Memory::new(&process_env, &world_model, transport.clone(), pg.clone());
+    let memory = Memory::new(&process_env, &world_model, pg.clone());
     let world = WorldRetrieval::new(world_model.clone(), pg.clone(), transport.clone());
     let bots = PersonaTelegramBotRegistry::open(&config.personas_db_path)
         .map_err(|error| BuildError::Telegram(error.to_string()))?;
@@ -387,7 +387,6 @@ pub fn build(
         session,
         state.clone(),
         summary_port,
-        recall,
         attachments,
     ));
 

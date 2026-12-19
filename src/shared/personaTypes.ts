@@ -1,14 +1,8 @@
 // ─── Persona Types ───────────────────────────────────────────
 
-/** Maximum combined character length for SOUL.md + AGENTS.md + USER.md system instruction */
-export const MAX_PERSONA_INSTRUCTION_CHARS = 4000;
-
 /** Memory strategy persona types — controls how knowledge extraction/recall is weighted */
 export type MemoryPersonaType = 'roleplay' | 'builder' | 'assistant' | 'general';
-
-/** Alias used by knowledge subsystem */
-export type PersonaType = MemoryPersonaType;
-export type SystemPersonaKey = 'master';
+type SystemPersonaKey = 'master';
 
 export const MEMORY_PERSONA_TYPES: readonly MemoryPersonaType[] = [
   'general',
@@ -28,15 +22,6 @@ export const MEMORY_PERSONA_TYPE_LABELS: Record<MemoryPersonaType, string> = {
 export type PersonaFileName =
   'SOUL.md' | 'IDENTITY.md' | 'AGENTS.md' | 'USER.md' | 'TOOLS.md' | 'HEARTBEAT.md';
 
-export const PERSONA_FILE_NAMES: PersonaFileName[] = [
-  'SOUL.md',
-  'IDENTITY.md',
-  'AGENTS.md',
-  'USER.md',
-  'TOOLS.md',
-  'HEARTBEAT.md',
-];
-
 /** Tab names for persona editor (includes file tabs and special tabs) */
 export type PersonaTabName = PersonaFileName | 'GATEWAY';
 
@@ -50,10 +35,7 @@ export const PERSONA_TAB_NAMES: PersonaTabName[] = [
   'GATEWAY',
 ];
 
-/** Files that compose the system instruction sent to the AI */
-export const PERSONA_INSTRUCTION_FILES: PersonaFileName[] = ['SOUL.md', 'AGENTS.md', 'USER.md'];
-
-export interface PersonaProfile {
+interface PersonaProfile {
   id: string;
   name: string;
   slug: string;
@@ -89,19 +71,4 @@ export interface PersonaSummary {
   maxToolCalls: number;
   allowedToolFunctionNames: string[];
   updatedAt: string;
-}
-
-export interface CreatePersonaInput {
-  name: string;
-  emoji: string;
-  vibe: string;
-  userId: string;
-  systemPersonaKey?: SystemPersonaKey | null;
-  preferredModelId?: string | null;
-  modelHubProfileId?: string | null;
-  memoryPersonaType?: MemoryPersonaType;
-  isAutonomous?: boolean;
-  maxToolCalls?: number;
-  allowedToolFunctionNames?: string[];
-  files?: Partial<Record<PersonaFileName, string>>;
 }

@@ -7,8 +7,9 @@ import {
   listSkillRuntimeConfigs,
   setSkillRuntimeConfig,
 } from '@/skills/runtime-config-client';
+import type { UseRuntimeConfigsReturn } from '@/skills/components/registry/types';
 
-export function useRuntimeConfigs(): import('@/skills/components/registry/types').UseRuntimeConfigsReturn {
+export function useRuntimeConfigs(): UseRuntimeConfigsReturn {
   const [configs, setConfigs] = useState<SkillRuntimeConfigStatus[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);

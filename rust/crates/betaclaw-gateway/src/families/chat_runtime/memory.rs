@@ -1,10 +1,9 @@
 //! The long-term memory of the chat: the `RecallMemory` source and the `MemoryWritePort`.
 //!
 //! Port of `src/server/memory/runtime.ts` (`getMemoryService`) as used by
-//! `recall/index.ts`, `recall/search/strict.ts`, `recall/learning/feedback.ts` and
-//! `handlers/memoryHandler.ts`. The provider selection follows `routes::memory`, the
-//! gateway's other memory composition: `MemoryRuntime::from_env` with a factory that
-//! builds the SQLite client, the Mem0 client over the gateway transport, or the
+//! `recall/index.ts`, `recall/search/strict.ts` and `handlers/memoryHandler.ts`. The
+//! provider selection follows `routes::memory`, the gateway's other memory composition:
+//! `MemoryRuntime::from_env` with a factory that builds the SQLite client or the
 //! PostgreSQL client over the World-Model pool (`world::PgHandle`).
 //!
 //! The runtime is built per call, as `routes::memory` builds it per request. Every
@@ -32,35 +31,26 @@ use betaclaw_core::knowledge::retrieval::types::{
 };
 use betaclaw_core::memory::errors::MemoryError;
 use betaclaw_core::memory::lifecycle::NoopLifecyclePublisher;
-use betaclaw_core::memory::mem0::create_mem0_client_from_env;
 use betaclaw_core::memory::runtime::{
     ConfiguredProvider, MemoryClientFactory, MemoryRuntime, MemoryRuntimeError,
 };
 use betaclaw_core::memory::service::{
-    Mem0PolicyConfig, MemoryPageRequest, MemoryServiceDependencies, MemoryStoreInput,
-    MemoryUpdateInput, RecallMode, RecallRequest,
+    MemoryPageRequest, MemoryServiceDependencies, MemoryStoreInput, MemoryUpdateInput, RecallMode,
+    RecallRequest,
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
-use betaclaw_core::memory::types::{
-    Mem0Client, MemoryFeedbackSignal, MemoryRecallResult, MemoryType,
-};
-use betaclaw_core::model_hub::http::HttpTransport;
+use betaclaw_core::memory::types::{Mem0Client, MemoryRecallResult, MemoryType};
 use betaclaw_core::world_model::config::WorldModelConfig;
 use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
 
 use super::failed;
 use super::world::PgHandle;
 
-/// `CLIENT_UNAVAILABLE_MESSAGE` of `runtime.ts:136-139`, as `routes::memory` words it.
-const CLIENT_UNAVAILABLE_MESSAGE: &str =
-    "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite.";
-
 /// The lifecycle events go nowhere: the chat has no subscriber for `memory.lifecycle.changed`.
 static NOOP_PUBLISHER: NoopLifecyclePublisher = NoopLifecyclePublisher;
 
 /// The provider factory of `resolveMemoryClient` (`runtime.ts:112-124`).
 struct ChatMemoryClientFactory<'a> {
-    transport: Arc<dyn HttpTransport>,
     pg: &'a PgHandle,
 }
 
@@ -68,21 +58,11 @@ impl MemoryClientFactory for ChatMemoryClientFactory<'_> {
     fn create(
         &self,
         provider: ConfiguredProvider,
-        env: &HashMap<String, String>,
     ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
                 .map(|client| Box::new(client) as Box<dyn Mem0Client>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
-            ConfiguredProvider::Mem0 => {
-                match create_mem0_client_from_env(env, self.transport.clone()) {
-                    Ok(Some(client)) => Ok(Box::new(client) as Box<dyn Mem0Client>),
-                    Ok(None) => Err(MemoryRuntimeError::Configuration(
-                        CLIENT_UNAVAILABLE_MESSAGE.to_string(),
-                    )),
-                    Err(error) => Err(MemoryRuntimeError::Configuration(error.to_string())),
-                }
-            }
             ConfiguredProvider::Postgres => {
                 let executor = self
                     .pg
@@ -100,9 +80,7 @@ impl MemoryClientFactory for ChatMemoryClientFactory<'_> {
 
 struct Inner {
     env: HashMap<String, String>,
-    transport: Arc<dyn HttpTransport>,
     pg: Arc<PgHandle>,
-    policy: Mem0PolicyConfig,
     factual_write_blocked: bool,
 }
 
@@ -113,23 +91,17 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// `env` is the process environment (`MEMORY_PROVIDER`, `MEM0_*`, ...). `world_model`
-    /// gives the Mem0 policy flags (`getWorldModelConfig()`, `mem0Policy.ts`).
+    /// `env` is the process environment (`MEMORY_PROVIDER`, ...). `world_model`
+    /// gives the factual-write block (`getWorldModelConfig()`, `mem0Policy.ts`).
     pub fn new(
         env: &HashMap<String, String>,
         world_model: &WorldModelConfig,
-        transport: Arc<dyn HttpTransport>,
         pg: Arc<PgHandle>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 env: env.clone(),
-                transport,
                 pg,
-                policy: Mem0PolicyConfig {
-                    mem0_preferences_only: world_model.mem0_preferences_only,
-                    mode_canonical: world_model.mode.is_canonical(),
-                },
                 factual_write_blocked: is_mem0_factual_write_blocked(world_model),
             }),
         }
@@ -143,14 +115,10 @@ impl Memory {
         ) -> Result<T, MemoryError>,
     ) -> Result<T, String> {
         let inner = &*self.inner;
-        let factory = ChatMemoryClientFactory {
-            transport: inner.transport.clone(),
-            pg: &inner.pg,
-        };
+        let factory = ChatMemoryClientFactory { pg: &inner.pg };
         let runtime = MemoryRuntime::from_env(&inner.env, &factory).map_err(|e| e.to_string())?;
         let dependencies = MemoryServiceDependencies {
             publisher: &NOOP_PUBLISHER,
-            policy: &inner.policy,
             counter: None,
         };
         let service = runtime
@@ -179,33 +147,6 @@ impl RecallMemory for Memory {
                     Some(options),
                 )
             })
-            .map_err(RecallSourceError);
-        ready(result)
-    }
-
-    fn register_feedback(
-        &self,
-        persona_id: &str,
-        node_ids: &[String],
-        signal: MemoryFeedbackSignal,
-        user_id: &str,
-    ) -> impl Future<Output = Result<(), RecallSourceError>> + Send {
-        let result = self
-            .with_service(|service| {
-                service.register_feedback(persona_id, node_ids, signal, Some(user_id), None)
-            })
-            .map(|_| ())
-            .map_err(RecallSourceError);
-        ready(result)
-    }
-
-    fn store_memory(
-        &self,
-        input: &MemoryStoreInput,
-    ) -> impl Future<Output = Result<(), RecallSourceError>> + Send {
-        let result = self
-            .with_service(|service| service.store_memory(input))
-            .map(|_| ())
             .map_err(RecallSourceError);
         ready(result)
     }

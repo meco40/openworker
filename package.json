@@ -52,9 +52,7 @@
     "analyze": "cross-env ANALYZE=true next build --webpack",
     "knip": "knip",
     "memory:reset": "node scripts/rust-scheduler-ops.mjs memory-reset",
-    "memory:cleanup-noise": "node scripts/rust-scheduler-ops.mjs memory-cleanup-noise",
     "memory:backfill-channel-scope": "node scripts/rust-scheduler-ops.mjs memory-backfill-channel-scope",
-    "memory:migrate-to-postgres": "node scripts/rust-scheduler-ops.mjs memory-migrate-to-postgres",
     "local:cleanup": "node --import tsx scripts/cleanup-local-artifacts.ts --apply",
     "local:cleanup:dry": "node --import tsx scripts/cleanup-local-artifacts.ts --dry-run",
     "test:artifacts:clean": "node --import tsx scripts/cleanup-test-artifacts.ts --apply",
@@ -75,19 +73,11 @@
     "avatar:sync-headaudio": "node scripts/avatar/sync-headaudio-assets.mjs",
     "avatar:sync-tracking": "node scripts/avatar/sync-tracking.mjs",
     "avatar:validate": "node scripts/avatar/validate-master-avatar.mjs",
-    "mem0:local:up": "docker compose --env-file .env.local -f docker-compose.mem0-local.yml up -d --build",
-    "mem0:local:down": "docker compose --env-file .env.local -f docker-compose.mem0-local.yml down",
-    "mem0:local:logs": "docker compose --env-file .env.local -f docker-compose.mem0-local.yml logs -f mem0-local mem0-postgres",
-    "mem0:local:ps": "docker compose --env-file .env.local -f docker-compose.mem0-local.yml ps",
     "graphiti:local:up": "docker compose --env-file .env.local -f docker-compose.graphiti.yml up -d",
     "graphiti:local:down": "docker compose --env-file .env.local -f docker-compose.graphiti.yml down",
     "graphiti:local:logs": "docker compose --env-file .env.local -f docker-compose.graphiti.yml logs -f graphiti graphiti-neo4j",
     "graphiti:local:ps": "docker compose --env-file .env.local -f docker-compose.graphiti.yml ps",
     "dev:stack": "pnpm run dev",
-    "speckit:help": "pwsh -File .specify/scripts/powershell/check-prerequisites.ps1 -Help",
-    "speckit:new": "pwsh -File .specify/scripts/powershell/create-new-feature.ps1",
-    "speckit:plan:init": "pwsh -File .specify/scripts/powershell/setup-plan.ps1 -Json",
-    "speckit:agent:update": "pwsh -File .specify/scripts/powershell/update-agent-context.ps1 -AgentType codex",
     "postinstall": "pnpm run avatar:sync-headaudio",
     "prepare": "husky"
   },
@@ -148,17 +138,27 @@
     "*.{json,md,css,scss,yml,yaml}": "prettier --write"
   },
   "knip": {
+    "entry": [
+      "scripts/avatar/**/*.{mjs,ts}",
+      "scripts/verify/parity/families/*.mjs",
+      "scripts/e2e/production-smoke.mjs",
+      "public/**/*.{js,mjs}"
+    ],
     "ignore": [
-      "backups/**",
-      "workspaces/**",
-      ".worktrees/**",
-      "demo/**",
-      ".tmp/**",
-      ".local/**",
-      ".next/**",
-      "dist/**",
-      ".specify/**",
-      ".codex/**"
+      "archive/**"
+    ],
+    "ignoreUnresolved": [
+      "/vendor/master-tracking/vision-local.mjs",
+      "/lamDetail.ts",
+      "/lamBust.ts",
+      "/lamRetarget.ts"
+    ],
+    "ignoreBinaries": [
+      "betaclaw-gateway",
+      "pwsh",
+      "ffmpeg",
+      "ffprobe",
+      "taskkill.exe"
     ]
   },
   "pnpm": {

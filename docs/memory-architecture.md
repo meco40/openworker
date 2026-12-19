@@ -4,7 +4,7 @@ This document describes the complete memory system architecture, covering the fu
 
 ## Overview
 
-The memory system is a multi-layered architecture that enables the AI assistant to maintain context across conversations and learn from interactions. PostgreSQL/pgvector in the World Model is the canonical system of record for memory items, structured facts, embeddings and history. Graphiti, Knowledge and Mem0 are derived or compatibility projections; SQLite remains a local legacy fallback.
+The memory system is a multi-layered architecture that enables the AI assistant to maintain context across conversations and learn from interactions. PostgreSQL/pgvector in the World Model is the canonical system of record for memory items, structured facts, embeddings and history. Graphiti and Knowledge are derived projections; SQLite is a local store for tests and experiments.
 
 ## Current canonical state
 
@@ -14,10 +14,7 @@ idempotency and semantic recall for generic memory nodes are persisted in
 worker stores versioned vectors in `world_model_embeddings` with
 `target_type=memory`, using the active Model-Hub embedding profile.
 
-Mem0 is not required for normal operation. The explicit migration command
-`pnpm run memory:migrate-to-postgres -- --scope all --apply` imports known Mem0
-scopes idempotently and writes a coverage report. Because Mem0 has no
-provider-wide list endpoint, a report must retain its scope-coverage limitation.
+The Mem0 provider and its migration command are removed.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -238,8 +235,7 @@ Persistent storage has one canonical store and optional projections:
 
 1. **PostgreSQL World Model**: Canonical memory items, structured truth, history and pgvector search
 2. **Knowledge Repository**: Derived/compatible episodic memory and meeting ledgers
-3. **Mem0**: Optional legacy compatibility projection and migration source
-4. **SQLite**: Durable local fallback for explicitly configured legacy/offline operation
+3. **SQLite**: Local store for an explicit `MEMORY_PROVIDER=sqlite` (tests, offline experiments)
 
 ---
 
@@ -544,55 +540,8 @@ The canonical tables are `world_model_memory_items` and
 `world_model_embeddings` by the World-Model embedding worker.
 
 The existing `MemoryService` keeps its public API stable while its default
-adapter is `PostgresMemoryClient`. The Mem0-shaped contract is retained only
-for source compatibility with older callers.
-
-### Mem0 Compatibility Projection (Optional)
-
-Mem0 is no longer authoritative and is not required by the PostgreSQL runtime.
-It may be started temporarily to migrate a known scope or to support an
-explicit legacy deployment. New application writes must use PostgreSQL.
-
-**Capabilities**:
-
-- Vector embedding storage
-- Approximate nearest neighbor (ANN) search
-- Multi-tenant isolation
-- REST API with automatic retry
-
-**Schema**:
-
-```typescript
-interface Mem0Memory {
-  id: string;
-  content: string;
-  user_id: string;
-  agent_id: string; // personaId
-  metadata: {
-    type: MemoryType;
-    importance: number;
-    confidence: number;
-    version: number;
-    source: string;
-    subject?: string;
-  };
-  created_at: string;
-  updated_at: string;
-}
-```
-
-**Client Configuration**:
-
-```typescript
-const mem0Client = new Mem0Client({
-  baseUrl: process.env.MEM0_BASE_URL,
-  apiKey: process.env.MEM0_API_KEY,
-  apiPath: '/v1',
-  timeoutMs: 5000,
-  maxRetries: 0, // retries disabled by default
-  retryBaseDelayMs: 500,
-});
-```
+adapter is `PostgresMemoryClient`. The client trait still carries its historic
+name `Mem0Client`.
 
 ### Knowledge Repository (Episodic Memory)
 
@@ -1124,7 +1073,7 @@ Retrieves structured knowledge context. Source: `src/server/knowledge/retrievalS
 
 #### `buildContext(input: KnowledgeRetrievalInput): Promise<KnowledgeRetrievalResult>`
 
-Builds comprehensive context from all available knowledge sources (episodes, ledgers, events, entity graph, Mem0 semantic search).
+Builds comprehensive context from all available knowledge sources (episodes, ledgers, events, entity graph, semantic memory search).
 
 ```typescript
 interface KnowledgeRetrievalInput {
@@ -1164,16 +1113,10 @@ const result = await knowledgeRetrieval.buildContext({
 
 #### Core Memory Settings
 
-| Variable                   | Description                                       | Required                      | Default                             |
-| -------------------------- | ------------------------------------------------- | ----------------------------- | ----------------------------------- |
-| `MEMORY_PROVIDER`          | Storage provider (`postgres`, `mem0` or `sqlite`) | Yes                           | `postgres` in the canonical example |
-| `CANONICAL_DATABASE_URL`   | PostgreSQL/pgvector connection URL                | If provider=postgres          | -                                   |
-| `MEM0_BASE_URL`            | Optional legacy Mem0 API base URL                 | If provider=mem0 or migration | -                                   |
-| `MEM0_API_KEY`             | Optional legacy Mem0 API token                    | If provider=mem0 or migration | -                                   |
-| `MEM0_API_PATH`            | API version path                                  | No                            | `/v1`                               |
-| `MEM0_TIMEOUT_MS`          | Request timeout in milliseconds                   | No                            | `5000`                              |
-| `MEM0_MAX_RETRIES`         | Number of retry attempts                          | No                            | `0`                                 |
-| `MEM0_RETRY_BASE_DELAY_MS` | Base delay for exponential backoff                | No                            | `500`                               |
+| Variable                 | Description                               | Required             | Default                             |
+| ------------------------ | ----------------------------------------- | -------------------- | ----------------------------------- |
+| `MEMORY_PROVIDER`        | Storage provider (`postgres` or `sqlite`) | Yes                  | `postgres` in the canonical example |
+| `CANONICAL_DATABASE_URL` | PostgreSQL/pgvector connection URL        | If provider=postgres | -                                   |
 
 #### SQLite Settings
 
@@ -1243,32 +1186,6 @@ Not-found conditions are **not** signaled by exceptions — affected methods ret
 | Error                        | Cause                                           | Handling                                                           |
 | ---------------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
 | `MemoryVersionConflictError` | `expectedVersion` doesn’t match current version | Thrown by `update()` and `restoreFromHistory()` — reload and retry |
-| `Mem0ConnectionError`        | Explicit legacy Mem0 is unavailable             | Abort legacy path; canonical PostgreSQL is unaffected              |
-| `Mem0TimeoutError`           | Explicit legacy request exceeded timeout        | Retry with exponential backoff                                     |
-| `Mem0AuthenticationError`    | Explicit legacy API key is invalid              | Log error and fail fast                                            |
-
-### Retry Logic
-
-The Mem0Client implements exponential backoff:
-
-```typescript
-// Base delay: retryBaseDelayMs (default 500 ms)
-// Retry 1: 500 ms, Retry 2: 1000 ms, Retry 3: 2000 ms, …
-// Default maxRetries=0 (retries disabled; set MEM0_MAX_RETRIES > 0 to enable)
-const delay = retryBaseDelayMs * Math.pow(2, attempt);
-```
-
-Retried errors:
-
-- Network timeouts
-- HTTP 5xx server errors
-- Rate limiting (HTTP 429)
-
-Non-retried errors:
-
-- HTTP 4xx client errors
-- Authentication failures
-- Invalid request payloads
 
 ---
 
@@ -1317,7 +1234,6 @@ const results = await memoryService.recall({
 
 - API keys stored server-side only
 - Never exposed to clients
-- HTTPS enforced for Mem0 communication
 
 ### Retention
 
@@ -1384,7 +1300,7 @@ describe('MemoryService', () => {
 
 ### Integration Tests
 
-Test the complete recall pipeline with real Mem0 instance (or mocked):
+Test the complete recall pipeline against PostgreSQL or the SQLite provider:
 
 ```typescript
 describe('Recall Pipeline', () => {

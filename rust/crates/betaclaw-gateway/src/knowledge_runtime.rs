@@ -36,11 +36,10 @@ use betaclaw_core::knowledge::sqlite_knowledge_repository::{
     default_knowledge_db_path, SqliteKnowledgeRepository,
 };
 use betaclaw_core::memory::lifecycle::MemoryLifecycleBus;
-use betaclaw_core::memory::mem0::{create_mem0_client_from_env, Mem0HttpClient};
 use betaclaw_core::memory::runtime::{configured_provider, ConfiguredProvider};
 use betaclaw_core::memory::service::{
-    Mem0PolicyConfig, MemoryPageRequest, MemoryService, MemoryServiceDependencies,
-    MemoryStoreInput, MemoryUpdateInput,
+    MemoryPageRequest, MemoryService, MemoryServiceDependencies, MemoryStoreInput,
+    MemoryUpdateInput,
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
 use betaclaw_core::memory::types::{Mem0Client, MemoryType};
@@ -333,8 +332,6 @@ async fn build_memory_adapter(
     world_model_config: &WorldModelConfig,
     executor: Option<Arc<dyn PgExecutor>>,
 ) -> Option<Arc<KnowledgeMemoryAdapter>> {
-    let transport: Arc<dyn betaclaw_core::model_hub::http::HttpTransport> =
-        Arc::new(ReqwestTransport::with_client(state.upstream.clone()));
     let client: Result<Box<dyn Mem0Client + Send>, String> = match configured_provider(env) {
         ConfiguredProvider::Postgres => {
             let executor = match executor {
@@ -348,12 +345,6 @@ async fn build_memory_adapter(
                 crate::model_hub_embedding::canonical_memory_client(executor),
             ))
         }
-        ConfiguredProvider::Mem0 => create_mem0_client_from_env(env, transport)
-            .map(|client| {
-                client.map(|client: Mem0HttpClient| Box::new(client) as Box<dyn Mem0Client + Send>)
-            })
-            .map_err(|error| error.to_string())
-            .and_then(|client| client.ok_or_else(|| "Mem0 provider is not configured".to_string())),
         ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
             .map(|client| Box::new(client) as Box<dyn Mem0Client + Send>)
             .map_err(|error| error.to_string()),
@@ -362,13 +353,6 @@ async fn build_memory_adapter(
         Ok(client) => Some(Arc::new(KnowledgeMemoryAdapter {
             client: Arc::new(Mutex::new(client)),
             lifecycle: state.memory_lifecycle_bus.clone(),
-            policy: if world_model_config.mode.is_canonical() {
-                Mem0PolicyConfig::canonical()
-            } else if world_model_config.mem0_preferences_only {
-                Mem0PolicyConfig::preferences_only()
-            } else {
-                Mem0PolicyConfig::legacy()
-            },
         })),
         Err(error) => unavailable_memory(error),
     }
@@ -424,18 +408,14 @@ impl MessageMemoryMarker for SyncMessagesStore {
 struct KnowledgeMemoryAdapter {
     client: Arc<Mutex<Box<dyn Mem0Client + Send>>>,
     lifecycle: MemoryLifecycleBus,
-    policy: Mem0PolicyConfig,
 }
 
 impl MemoryFactService for KnowledgeMemoryAdapter {
     async fn store_fact(&self, input: FactStoreInput) -> Result<Option<String>, MemoryFactError> {
         let client = Arc::clone(&self.client);
         let lifecycle = self.lifecycle.clone();
-        let policy = self.policy;
         tokio::task::spawn_blocking(move || {
-            let dependencies = MemoryServiceDependencies::for_test()
-                .with_publisher(&lifecycle)
-                .with_policy(&policy);
+            let dependencies = MemoryServiceDependencies::for_test().with_publisher(&lifecycle);
             let client = client
                 .lock()
                 .map_err(|_| MemoryFactError("memory client lock poisoned".to_string()))?;
@@ -465,13 +445,10 @@ impl MemoryFactService for KnowledgeMemoryAdapter {
     ) -> Result<Vec<ExistingFactNode>, MemoryFactError> {
         let client = Arc::clone(&self.client);
         let lifecycle = self.lifecycle.clone();
-        let policy = self.policy;
         let persona_id = persona_id.to_string();
         let user_id = user_id.to_string();
         tokio::task::spawn_blocking(move || {
-            let dependencies = MemoryServiceDependencies::for_test()
-                .with_publisher(&lifecycle)
-                .with_policy(&policy);
+            let dependencies = MemoryServiceDependencies::for_test().with_publisher(&lifecycle);
             let client = client
                 .lock()
                 .map_err(|_| MemoryFactError("memory client lock poisoned".to_string()))?;
@@ -513,14 +490,11 @@ impl MemoryFactService for KnowledgeMemoryAdapter {
     ) -> Result<(), MemoryFactError> {
         let client = Arc::clone(&self.client);
         let lifecycle = self.lifecycle.clone();
-        let policy = self.policy;
         let persona_id = persona_id.to_string();
         let memory_id = memory_id.to_string();
         let user_id = user_id.to_string();
         tokio::task::spawn_blocking(move || {
-            let dependencies = MemoryServiceDependencies::for_test()
-                .with_publisher(&lifecycle)
-                .with_policy(&policy);
+            let dependencies = MemoryServiceDependencies::for_test().with_publisher(&lifecycle);
             let client = client
                 .lock()
                 .map_err(|_| MemoryFactError("memory client lock poisoned".to_string()))?;
@@ -552,13 +526,10 @@ impl MemorySnapshot for KnowledgeMemoryAdapter {
     ) -> Result<Vec<SnapshotEntry>, MemoryFactError> {
         let client = Arc::clone(&self.client);
         let lifecycle = self.lifecycle.clone();
-        let policy = self.policy;
         let persona_id = persona_id.to_string();
         let user_id = user_id.to_string();
         tokio::task::spawn_blocking(move || {
-            let dependencies = MemoryServiceDependencies::for_test()
-                .with_publisher(&lifecycle)
-                .with_policy(&policy);
+            let dependencies = MemoryServiceDependencies::for_test().with_publisher(&lifecycle);
             let client = client
                 .lock()
                 .map_err(|_| MemoryFactError("memory client lock poisoned".to_string()))?;

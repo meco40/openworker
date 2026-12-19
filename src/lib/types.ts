@@ -1,6 +1,6 @@
 // Core types for Mission Control
 
-export type AgentStatus = 'standby' | 'working' | 'offline';
+type AgentStatus = 'standby' | 'working' | 'offline';
 
 export type TaskStatus =
   | 'pending_dispatch'
@@ -14,23 +14,9 @@ export type TaskStatus =
 
 export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
 
-export type MessageType = 'text' | 'system' | 'task_update' | 'file';
+type AgentSource = 'local' | 'gateway';
 
-export type ConversationType = 'direct' | 'group' | 'task';
-
-export type EventType =
-  | 'task_created'
-  | 'task_assigned'
-  | 'task_status_changed'
-  | 'task_completed'
-  | 'message_sent'
-  | 'agent_status_changed'
-  | 'agent_joined'
-  | 'system';
-
-export type AgentSource = 'local' | 'gateway';
-
-export interface Agent {
+interface Agent {
   id: string;
   name: string;
   role: string;
@@ -49,19 +35,7 @@ export interface Agent {
   updated_at: string;
 }
 
-// Agent discovered from the runtime registry (not yet imported)
-export interface DiscoveredAgent {
-  id: string;
-  name: string;
-  label?: string;
-  model?: string;
-  channel?: string;
-  status?: string;
-  already_imported: boolean;
-  existing_agent_id?: string;
-}
-
-export interface TaskAgentSummary {
+interface TaskAgentSummary {
   id: string;
   name: string | null;
   avatar_emoji: string | null;
@@ -85,96 +59,9 @@ export interface Task {
   created_by_agent?: TaskAgentSummary;
 }
 
-export interface Conversation {
-  id: string;
-  title?: string;
-  type: ConversationType;
-  task_id?: string;
-  created_at: string;
-  updated_at: string;
-  // Joined fields
-  participants?: Agent[];
-  last_message?: Message;
-}
+type ActivityType = 'spawned' | 'updated' | 'completed' | 'file_created' | 'status_changed';
 
-export interface Message {
-  id: string;
-  conversation_id: string;
-  sender_agent_id?: string;
-  content: string;
-  message_type: MessageType;
-  metadata?: string;
-  created_at: string;
-  // Joined fields
-  sender?: Agent;
-}
-
-export interface Event {
-  id: string;
-  type: EventType;
-  agent_id?: string;
-  task_id?: string;
-  message: string;
-  metadata?: string;
-  created_at: string;
-  // Joined fields
-  agent?: Agent;
-  task?: Task;
-}
-
-export interface Business {
-  id: string;
-  name: string;
-  description?: string;
-  created_at: string;
-}
-
-export interface Workspace {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string;
-  icon: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WorkspaceStats {
-  id: string;
-  name: string;
-  slug: string;
-  icon: string;
-  taskCounts: {
-    pending_dispatch: number;
-    planning: number;
-    inbox: number;
-    assigned: number;
-    in_progress: number;
-    testing: number;
-    review: number;
-    done: number;
-    total: number;
-  };
-  agentCount: number;
-}
-
-export interface BetaClawSession {
-  id: string;
-  agent_id: string | null;
-  workspace_id?: string | null;
-  betaclaw_session_id: string;
-  channel?: string;
-  status: string;
-  session_type: 'persistent' | 'subagent';
-  task_id?: string;
-  ended_at?: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export type ActivityType = 'spawned' | 'updated' | 'completed' | 'file_created' | 'status_changed';
-
-export interface TaskActivity {
+interface TaskActivity {
   id: string;
   task_id: string;
   agent_id?: string;
@@ -186,9 +73,9 @@ export interface TaskActivity {
   agent?: Agent;
 }
 
-export type DeliverableType = 'file' | 'url' | 'artifact';
+type DeliverableType = 'file' | 'url' | 'artifact';
 
-export interface TaskDeliverable {
+interface TaskDeliverable {
   id: string;
   task_id: string;
   deliverable_type: DeliverableType;
@@ -198,76 +85,8 @@ export interface TaskDeliverable {
   created_at: string;
 }
 
-// API request/response types
-export interface CreateAgentRequest {
-  name: string;
-  role: string;
-  description?: string;
-  avatar_emoji?: string;
-  is_master?: boolean;
-  soul_md?: string;
-  user_md?: string;
-  agents_md?: string;
-  model?: string;
-}
-
-export interface UpdateAgentRequest extends Partial<CreateAgentRequest> {
-  status?: AgentStatus;
-}
-
-export interface CreateTaskRequest {
-  title: string;
-  description?: string;
-  priority?: TaskPriority;
-  assigned_agent_id?: string | null;
-  created_by_agent_id?: string | null;
-  business_id?: string;
-  due_date?: string;
-}
-
-export interface UpdateTaskRequest extends Partial<CreateTaskRequest> {
-  status?: TaskStatus;
-}
-
-export interface SendMessageRequest {
-  conversation_id: string;
-  sender_agent_id: string;
-  content: string;
-  message_type?: MessageType;
-  metadata?: string;
-}
-
-// BetaClaw WebSocket message types
-export interface BetaClawMessage {
-  id?: number;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: unknown;
-  error?: { code: number; message: string };
-}
-
-export interface BetaClawSessionInfo {
-  id: string;
-  channel: string;
-  peer?: string;
-  model?: string;
-  status: string;
-}
-
-// BetaClaw history message format (from Gateway)
-export interface BetaClawHistoryMessage {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-  timestamp?: string;
-}
-
-// Agent with BetaClaw session info (extended for UI use)
-export interface AgentWithBetaClaw extends Agent {
-  betaclawSession?: BetaClawSession | null;
-}
-
 // Real-time SSE event types
-export type SSEEventType =
+type SSEEventType =
   | 'task_updated'
   | 'task_created'
   | 'task_deleted'

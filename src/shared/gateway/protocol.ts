@@ -9,7 +9,6 @@ export {
   type StreamFrame,
   type GatewayFrame,
   type ErrorCode,
-  type ErrorShape,
 } from '@/shared/gatewayTypes';
 
 // ─── Frame Parsing ───────────────────────────────────────────

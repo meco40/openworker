@@ -49,28 +49,6 @@ export interface MasterStep {
   updatedAt: string;
 }
 
-export interface MasterFeedback {
-  id: string;
-  runId: string;
-  userId: string;
-  workspaceId: string;
-  rating: number;
-  policy: 'safe' | 'balanced' | 'fast';
-  comment: string | null;
-  createdAt: string;
-}
-
-export interface MasterNote {
-  id: string;
-  userId: string;
-  workspaceId: string;
-  title: string;
-  content: string;
-  tags: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface MasterReminder {
   id: string;
   userId: string;

@@ -16,8 +16,6 @@ import {
   type TrainingState,
 } from './model';
 
-export type { Motion } from './model';
-
 type Props = {
   personaId: string;
   onMotion: (motion: Motion | undefined) => void;

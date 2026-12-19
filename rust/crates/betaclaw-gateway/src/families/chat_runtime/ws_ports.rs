@@ -25,7 +25,7 @@ use betaclaw_core::channels::messages::service::inbound::handle_inbound::{
     InboundParams, InboundResult,
 };
 use betaclaw_core::channels::messages::service::message_service::MessageService;
-use betaclaw_core::channels::messages::service::ports::{RecallPort, SummaryPort};
+use betaclaw_core::channels::messages::service::ports::SummaryPort;
 use betaclaw_core::channels::ws::helpers::HandlerError;
 use betaclaw_core::channels::ws::ports::{
     ChannelBinding, ChannelBindingWrite, ConversationView, IncomingAttachment,
@@ -115,7 +115,6 @@ pub struct WsMessages {
     session: Arc<SessionManager>,
     state: Arc<ServiceState>,
     summary: Arc<dyn SummaryPort>,
-    recall: Arc<dyn RecallPort>,
     attachments: Arc<super::super::channels_wire::attachments::AttachmentStore>,
 }
 
@@ -127,7 +126,6 @@ impl WsMessages {
         session: Arc<SessionManager>,
         state: Arc<ServiceState>,
         summary: Arc<dyn SummaryPort>,
-        recall: Arc<dyn RecallPort>,
         attachments: Arc<super::super::channels_wire::attachments::AttachmentStore>,
     ) -> Self {
         let inbound: Arc<dyn InboundPort> = Arc::new(WebUiInbound(service.clone()));
@@ -138,7 +136,6 @@ impl WsMessages {
             session,
             state,
             summary,
-            recall,
             attachments,
         }
     }
@@ -207,7 +204,6 @@ impl WsMessageService for WsMessages {
         // `deleteConversation` (`operations.ts:41-51`): abort, clear the caches, delete.
         self.abort_active(conversation_id);
         self.summary.clear_in_flight(conversation_id);
-        self.recall.clear_conversation_state(conversation_id);
         self.repo
             .run(|store| store.delete_conversation(conversation_id, user_id))
             .map_err(port_error)

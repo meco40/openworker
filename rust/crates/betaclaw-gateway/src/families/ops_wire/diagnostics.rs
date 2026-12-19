@@ -46,15 +46,13 @@ use betaclaw_core::logging::repository::{
 use betaclaw_core::logging::service::log as write_log;
 use betaclaw_core::memory::errors::MemoryError;
 use betaclaw_core::memory::lifecycle::NoopLifecyclePublisher;
-use betaclaw_core::memory::mem0::create_mem0_client_from_env;
 use betaclaw_core::memory::runtime::{
     configured_provider, ConfiguredProvider, MemoryClientFactory, MemoryRuntime, MemoryRuntimeError,
 };
-use betaclaw_core::memory::service::{Mem0PolicyConfig, MemoryService, MemoryServiceDependencies};
+use betaclaw_core::memory::service::{MemoryService, MemoryServiceDependencies};
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
 use betaclaw_core::memory::types::{Mem0Client, MemoryNode};
 use betaclaw_core::model_hub::env::EnvOverrides;
-use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::security::status::{
     build_security_status_snapshot, CommandPermission, SecurityStatusSnapshot, SnapshotInput,
 };
@@ -66,7 +64,6 @@ use serde_json::{json, Value};
 use super::ports::{DiagnosticsPort, PortError, PortFuture};
 use super::world_model_port::LazyPgExecutor;
 use super::BuildError;
-use crate::model_hub_transport::ReqwestTransport;
 
 /// The Node probe's `PROCESS_DISCOVERY_TIMEOUT_MS`.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(1_200);
@@ -75,7 +72,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(1_200);
 const MEMORY_CACHE_TTL: Duration = Duration::from_secs(5);
 /// Page size of the Linux `statm` counters (x86-64 and arm64 builds).
 const LINUX_PAGE_BYTES: u64 = 4_096;
-const MEMORY_CLIENT_UNAVAILABLE: &str = "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres, mem0, or sqlite.";
 /// `Get-CimInstance Win32_Process` for `node.exe`, as the Node probe runs it.
 const NODE_LISTING_SCRIPT: &str = r#"$items = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | ForEach-Object { [PSCustomObject]@{ pid = $_.ProcessId; rssBytes = [int64]$_.WorkingSetSize; privateBytes = [int64]$_.PrivatePageCount; command = $_.CommandLine } }; $items | ConvertTo-Json -Compress"#;
 
@@ -121,18 +117,9 @@ fn process_env() -> HashMap<String, String> {
     std::env::vars().collect()
 }
 
-fn memory_policy(env: &HashMap<String, String>) -> Mem0PolicyConfig {
-    let world_model = resolve_world_model_config(env);
-    Mem0PolicyConfig {
-        mem0_preferences_only: world_model.mem0_preferences_only,
-        mode_canonical: world_model.mode.is_canonical(),
-    }
-}
-
 /// The client constructor of the diagnostics memory runtime. Same rules as the
 /// factory of `routes/memory.rs`, which is private there.
 struct DiagnosticsMemoryFactory {
-    transport: Arc<dyn HttpTransport>,
     postgres: Option<Arc<dyn PgExecutor>>,
 }
 
@@ -140,21 +127,11 @@ impl MemoryClientFactory for DiagnosticsMemoryFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-        env: &HashMap<String, String>,
     ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
                 .map(|client| Box::new(client) as Box<dyn Mem0Client>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
-            ConfiguredProvider::Mem0 => {
-                match create_mem0_client_from_env(env, self.transport.clone()) {
-                    Ok(Some(client)) => Ok(Box::new(client) as Box<dyn Mem0Client>),
-                    Ok(None) => Err(MemoryRuntimeError::Configuration(
-                        MEMORY_CLIENT_UNAVAILABLE.to_string(),
-                    )),
-                    Err(error) => Err(MemoryRuntimeError::Configuration(error.to_string())),
-                }
-            }
             ConfiguredProvider::Postgres => self
                 .postgres
                 .as_ref()
@@ -213,22 +190,14 @@ impl RustDiagnostics {
     }
 
     fn memory_runtime(&self, env: &HashMap<String, String>) -> PortResult<MemoryRuntime> {
-        let transport: Arc<dyn HttpTransport> =
-            Arc::new(ReqwestTransport::with_client(self.http.clone()));
         let postgres = (configured_provider(env) == ConfiguredProvider::Postgres).then(|| {
             Arc::clone(self.memory_pg.get_or_init(|| {
                 Arc::new(LazyPgExecutor::new(&resolve_world_model_config(env)))
                     as Arc<dyn PgExecutor>
             }))
         });
-        MemoryRuntime::from_env(
-            env,
-            &DiagnosticsMemoryFactory {
-                transport,
-                postgres,
-            },
-        )
-        .map_err(|error| PortFailure::Failed(error.message()))
+        MemoryRuntime::from_env(env, &DiagnosticsMemoryFactory { postgres })
+            .map_err(|error| PortFailure::Failed(error.message()))
     }
 
     /// Runs one read on the memory service built from the current environment.
@@ -238,11 +207,9 @@ impl RustDiagnostics {
     ) -> PortResult<T> {
         let env = process_env();
         let runtime = self.memory_runtime(&env)?;
-        let policy = memory_policy(&env);
         let service = runtime
             .memory_service(MemoryServiceDependencies {
                 publisher: &NOOP_PUBLISHER,
-                policy: &policy,
                 counter: None,
             })
             .map_err(|error| PortFailure::Failed(error.message()))?;
@@ -655,23 +622,16 @@ mod tests {
         use betaclaw_core::memory::types::MemoryProviderKind;
         use betaclaw_core::world_model::db::UnconfiguredPgExecutor;
 
-        let transport: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
         let with_pool = DiagnosticsMemoryFactory {
-            transport: Arc::clone(&transport),
             postgres: Some(Arc::new(UnconfiguredPgExecutor)),
         };
         let client = with_pool
-            .create(ConfiguredProvider::Postgres, &HashMap::new())
+            .create(ConfiguredProvider::Postgres)
             .expect("a pool yields the canonical memory client");
         assert_eq!(client.provider(), Some(MemoryProviderKind::Postgres));
 
-        let without_pool = DiagnosticsMemoryFactory {
-            transport,
-            postgres: None,
-        };
-        assert!(without_pool
-            .create(ConfiguredProvider::Postgres, &HashMap::new())
-            .is_err());
+        let without_pool = DiagnosticsMemoryFactory { postgres: None };
+        assert!(without_pool.create(ConfiguredProvider::Postgres).is_err());
     }
 
     fn diagnostics_in(scratch: &ScratchDir) -> RustDiagnostics {

@@ -153,7 +153,6 @@ function buildIsolatedEnv(baseEnv, artifactDir, worktreeId) {
     HARNESS_WORKTREE_ID: worktreeId,
     PORT: String(basePort),
     PLAYWRIGHT_PORT: String(basePort + 1),
-    MEM0_MOCK_PORT: String(basePort + 2),
     DATABASE_PATH: resolve(dbRoot, 'mission-control.db'),
     MESSAGES_DB_PATH: resolve(dbRoot, 'messages.db'),
     PERSONAS_DB_PATH: resolve(dbRoot, 'personas.db'),
@@ -221,7 +220,7 @@ async function main() {
     const env = buildIsolatedEnv(process.env, artifactDir, runSummary.worktreeId);
     appendFileSync(
       logFile,
-      `[harness] isolated env configured (PORT=${env.PORT}, PLAYWRIGHT_PORT=${env.PLAYWRIGHT_PORT}, MEM0_MOCK_PORT=${env.MEM0_MOCK_PORT})\n`,
+      `[harness] isolated env configured (PORT=${env.PORT}, PLAYWRIGHT_PORT=${env.PLAYWRIGHT_PORT})\n`,
     );
 
     runSummary.commitSha = gitValue(workDir, 'rev-parse HEAD');

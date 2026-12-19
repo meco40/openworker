@@ -72,7 +72,7 @@ benötigen zusätzlich ein aktives kompatibles Modell im Profil `p1-embeddings`.
 Die Anmeldung ist eingeschaltet; Code-/Befehlsausführung benötigt eine Freigabe.
 Der kanonische Chat benötigt [Hindsight](docs/HINDSIGHT.md). Setze
 `HINDSIGHT_API_KEY` und `GRAPHITI_MODEL_HUB_TOKEN` auf unabhängige Zufallswerte.
-Die Extraktion nutzt das Model-Hub-Profil `p1-graphiti`. Der Graphiti-Dienst und Mem0 bleiben aus.
+Die Extraktion nutzt das Model-Hub-Profil `p1-graphiti`. Der Graphiti-Dienst bleibt aus.
 
 Für Ollama/LM Studio auf dem Docker-Host verwendet Compose
 `host.docker.internal`. Bei einem anderen Server setze `OLLAMA_BASE_URL`
@@ -205,16 +205,6 @@ eine lokale Datenbankverbindung. Für Produktion gelten die getrennten Rollen
 des Docker-Starts. Python/Browser-Tools bei nativer Entwicklung benötigen
 Python 3 bzw. `pnpm exec playwright install chromium`.
 
-### Optionaler Mem0-Kompatibilitätsbetrieb
-
-Der Standard-Memory-Provider ist PostgreSQL/canonical. Mem0 ist nur für einen
-ausdrücklich konfigurierten Kompatibilitäts-/Migrationslauf nötig. Setze dann
-`MEMORY_PROVIDER=mem0`, URL, API-Key und Pfad `/`. Vor einem Produktionsstart
-müssen sowohl `MEM0_LLM_*` als auch `MEM0_EMBEDDER_*` konfiguriert sein und
-`/health` HTTP 200 liefern; eine laufende, aber unkonfigurierte Mem0-API genügt
-nicht. In der Entwicklung darf der Gateway für die erste Model-Hub-Konfiguration
-degradiert starten. Der Standard-Compose-Pfad benötigt diesen Umweg nicht.
-
 ### Schlüssel und erster Login
 
 Erzeuge einen eigenen Model-Hub-Schlüssel und trage ihn in `.env.local` ein:
@@ -263,7 +253,7 @@ pnpm run start
 │       ├── betaclaw-model-hub/  # Provider, Pipeline, Account-Krypto, Embeddings
 │       ├── betaclaw-store/      # Stats, Personas, Messages-Store
 │       ├── betaclaw-world-model/# PostgreSQL-Repos, Retrieval, Projector, Outbox
-│       ├── betaclaw-memory/     # Memory-Provider (postgres, sqlite, mem0)
+│       ├── betaclaw-memory/     # Memory-Provider (postgres, sqlite)
 │       ├── betaclaw-knowledge/  # Ingestion, Retrieval, Repos
 │       ├── betaclaw-skills/     # Skill-Handler, Exec-Freigaben, Security, Net-Guard
 │       ├── betaclaw-channels/   # Chat-Dispatch, Recall, Pairing, Bridges, WS-Protokoll
@@ -371,7 +361,7 @@ pnpm run check
 
 Die Smoke- und die Browser-Lane testen das Rust-Backend, kein Node-Server läuft dabei.
 Beide starten `betaclaw-gateway` im Static-Modus (`BETACLAW_UI_MODE=static`) und
-`betaclaw-scheduler` daneben, mit Temp-Datenverzeichnis, mem0-Mock und den bisherigen
+`betaclaw-scheduler` daneben, mit Temp-Datenverzeichnis, SQLite-Memory und den bisherigen
 Auth- und Port-Vorgaben. `scripts/e2e/prepare-rust-gateway.mjs` baut die Binaries vorher,
 die Browser-Lane außerdem den UI-Export (`pnpm run build:export`) nach `out/`. Die
 gemeinsame Startlogik liegt in `tests/e2e/_shared/rustGateway.ts`.
@@ -493,14 +483,7 @@ Details: [Model Hub Provider Matrix](docs/architecture/model-hub-provider-matrix
 
 | Variable                               | Beschreibung                                                                                                                   |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `MEMORY_PROVIDER`                      | Memory-Provider (`mem0` oder `sqlite` lokal)                                                                                   |
-| `MEM0_BASE_URL`                        | Mem0 Base URL                                                                                                                  |
-| `MEM0_API_KEY`                         | Mem0 API Key                                                                                                                   |
-| `MEM0_API_PATH`                        | Mem0 API Pfad (Default `/v1`)                                                                                                  |
-| `MEM0_TIMEOUT_MS`                      | Mem0 Request-Timeout                                                                                                           |
-| `MEM0_MAX_RETRIES`                     | Mem0 Retry-Limit                                                                                                               |
-| `MEM0_RETRY_BASE_DELAY_MS`             | Mem0 Retry-Backoff-Basis                                                                                                       |
-| `MEM0_LLM_PROVIDER`                    | Optionales Bootstrap-LLM für mem0-local (ohne Hardcode)                                                                        |
+| `MEMORY_PROVIDER`                      | Memory-Provider (`postgres` canonical, `sqlite` lokal)                                                                         |
 | `MODEL_HUB_ENCRYPTION_KEY`             | Secret-Encryption-Key (in Entwicklung und Produktion erforderlich)                                                             |
 | `OPENAI_OAUTH_CLIENT_ID`               | Optional: eigene OpenAI Codex OAuth Client ID                                                                                  |
 | `OPENAI_OAUTH_CLIENT_SECRET`           | Optional: Client Secret für eigenen OAuth-Client                                                                               |

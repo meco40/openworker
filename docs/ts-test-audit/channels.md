@@ -1,6 +1,6 @@
 # Abgleich TS-Tests mit Rust-Tests: channels, telegram, top-level (Teil), summary
 
-Stand: 2026-11-01 · Plan: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md`, Abschnitt 1
+Stand: 2026-11-01 · Plan: TS-Backend-Entfernungsplan, Phase 2.3 · Methode: `docs/TS_TEST_COVERAGE_AUDIT.md`, Abschnitt 1
 
 Dieses Dokument deckt die Domänen ab, die dem Audit für `betaclaw-channels` zugewiesen sind:
 

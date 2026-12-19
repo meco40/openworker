@@ -1,4 +1,4 @@
-export interface OpsNodeChannelSummary {
+interface OpsNodeChannelSummary {
   channel: string;
   status: string;
   externalPeerId: string | null;

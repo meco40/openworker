@@ -43,14 +43,11 @@ use betaclaw_core::knowledge::runtime_loop::KnowledgeRuntimeLoop;
 use betaclaw_core::knowledge::sqlite_knowledge_repository::{
     default_knowledge_db_path, SqliteKnowledgeRepository,
 };
-use betaclaw_core::memory::mem0::{create_mem0_client_from_env, Mem0HttpClient};
 use betaclaw_core::memory::postgres::PostgresMemoryClient;
 use betaclaw_core::memory::runtime::{
     assert_memory_runtime_configuration, configured_provider, ConfiguredProvider,
 };
-use betaclaw_core::memory::service::{
-    Mem0PolicyConfig, MemoryService, MemoryServiceDependencies, MemoryStoreInput,
-};
+use betaclaw_core::memory::service::{MemoryService, MemoryServiceDependencies, MemoryStoreInput};
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
 use betaclaw_core::memory::types::{Mem0Client, MemoryType};
 use betaclaw_core::messages_store::types::{ChannelBinding, ChannelType, StoredMessage};
@@ -65,7 +62,6 @@ use betaclaw_core::world_model::embeddings::embedding_worker::{
 use betaclaw_core::world_model::embeddings::provider::configured_embedding_provider;
 use betaclaw_core::world_model::graphiti::client::{GraphitiClientConfig, GraphitiRestClient};
 use betaclaw_core::world_model::graphiti::projector::create_graphiti_projector_handler;
-use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
 use betaclaw_core::world_model::migrations::MigrationSettings;
 use betaclaw_core::world_model::outbox_dispatcher::{OutboxDispatcher, OutboxHandlerPorts};
 use betaclaw_core::world_model::production_guard::{
@@ -535,7 +531,6 @@ pub async fn start_scheduler_runtime(
                 let memory_sink: Arc<dyn MemoryFactSink> = Arc::new(SchedulerMemoryFactSink {
                     state: state.clone(),
                     env: env.clone(),
-                    world_model: world_model_config.clone(),
                     executor: executor.clone(),
                 });
                 let knowledge_sink: Arc<dyn KnowledgeRetrySink> =
@@ -740,48 +735,23 @@ fn build_outbox_handler_ports(
 struct SchedulerMemoryFactSink {
     state: SharedState,
     env: HashMap<String, String>,
-    world_model: WorldModelConfig,
     executor: Arc<dyn PgExecutor>,
 }
 
 impl MemoryFactSink for SchedulerMemoryFactSink {
-    fn factual_write_guard(&self) -> Result<(), String> {
-        if configured_provider(&self.env) == ConfiguredProvider::Mem0
-            && is_mem0_factual_write_blocked(&self.world_model)
-        {
-            return Err("Mem0 factual write is blocked by world-model policy".to_string());
-        }
-        Ok(())
-    }
-
     fn store_fact<'a>(&'a self, fact: RetryMemoryFact) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let transport: Arc<dyn HttpTransport> =
-                Arc::new(ReqwestTransport::with_client(self.state.upstream.clone()));
             let client: Box<dyn Mem0Client + Send> = match configured_provider(&self.env) {
                 ConfiguredProvider::Postgres => {
                     Box::new(PostgresMemoryClient::new(self.executor.clone()))
                 }
-                ConfiguredProvider::Mem0 => create_mem0_client_from_env(&self.env, transport)
-                    .map_err(|error| error.to_string())?
-                    .map(|client: Mem0HttpClient| Box::new(client) as Box<dyn Mem0Client + Send>)
-                    .ok_or_else(|| "Mem0 provider is not configured".to_string())?,
                 ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
                     .map(|client| Box::new(client) as Box<dyn Mem0Client + Send>)
                     .map_err(|error| error.to_string())?,
             };
             let lifecycle = self.state.memory_lifecycle_bus.clone();
-            let policy = if self.world_model.mode.is_canonical() {
-                Mem0PolicyConfig::canonical()
-            } else if self.world_model.mem0_preferences_only {
-                Mem0PolicyConfig::preferences_only()
-            } else {
-                Mem0PolicyConfig::legacy()
-            };
             tokio::task::spawn_blocking(move || {
-                let deps = MemoryServiceDependencies::for_test()
-                    .with_publisher(&lifecycle)
-                    .with_policy(&policy);
+                let deps = MemoryServiceDependencies::for_test().with_publisher(&lifecycle);
                 let service = MemoryService::new(client.as_ref(), deps);
                 service
                     .store_memory(&MemoryStoreInput {

@@ -4,7 +4,6 @@
 
 - Smoke: `pnpm run test:e2e:smoke`
 - Browser: `pnpm run test:e2e:browser`
-- Live: `pnpm run test:e2e:live`
 
 ## 2. Fast local reproduction
 
@@ -16,8 +15,7 @@
 - Runtime bootstrap failed (health endpoint not reachable)
 - Missing `MODEL_HUB_TEST_MODE=1` in E2E server bootstrap
 - Missing test selectors (`data-testid`) after UI refactor
-- Live lane env missing (`MEM0_BASE_URL`, `MEM0_API_KEY`)
-- Smoke and browser fixtures use mocked Mem0 and explicitly disable World Model mode,
+- Smoke and browser fixtures use the SQLite memory provider in a temp dir and explicitly disable World Model mode,
   its legacy enable flag, and ingestion bridge. Local canonical settings must not
   make these lanes connect to PostgreSQL. Run the PostgreSQL integration lane separately.
 - Keep `TEST_ARTIFACTS_ROOT` inside the workspace under `.local/test-artifacts`.
@@ -32,5 +30,4 @@
 ## 4. Decision
 
 - Deterministic bug: fix immediately and add/adjust regression test.
-- Environment-only issue in live lane: keep lane skipped until secrets/config are present.
 - Flaky behavior: stabilize timing/await points, then keep retries minimal.

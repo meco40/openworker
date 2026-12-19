@@ -1,8 +1,5 @@
 //! Port of `src/server/channels/messages/service/recall/constants.ts`.
 
-/// `MEM0_EMPTY_SCOPE_TTL_MS` (5 minutes), in milliseconds like `Date.now()`.
-pub const MEM0_EMPTY_SCOPE_TTL_MS: i64 = 5 * 60 * 1000;
-
 /// `RECALL_QUERY_STOP_WORDS`. Compared against normalized query tokens.
 pub const RECALL_QUERY_STOP_WORDS: &[&str] = &[
     "erinner",

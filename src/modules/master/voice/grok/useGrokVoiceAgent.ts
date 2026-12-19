@@ -14,7 +14,7 @@ import type {
   VoiceAgentStatus,
 } from './types';
 
-export type { UseGrokVoiceAgentOptions, UseGrokVoiceAgentResult, VoiceAgentStatus } from './types';
+export type { UseGrokVoiceAgentOptions, UseGrokVoiceAgentResult } from './types';
 
 function resolveVoiceCapabilities(): { sttSupported: boolean; ttsSupported: boolean } {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {

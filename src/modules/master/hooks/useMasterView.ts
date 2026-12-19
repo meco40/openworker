@@ -75,7 +75,7 @@ const STATUS_DISMISS_DELAY_MS = 5_000;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type LoadingAction =
+type LoadingAction =
   | 'creating'
   | 'starting'
   | 'exporting'
@@ -86,7 +86,7 @@ export type LoadingAction =
   | 'refreshing'
   | null;
 
-export type SubmitFeedbackResult = { ok: true } | { ok: false; error: string };
+type SubmitFeedbackResult = { ok: true } | { ok: false; error: string };
 
 export interface UseMasterViewResult {
   // Data

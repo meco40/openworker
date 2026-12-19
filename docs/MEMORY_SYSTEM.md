@@ -47,7 +47,8 @@ Im kanonischen `production`-Betrieb erzwingt der Runtime-Check:
 - `WORLD_MODEL_MODE=canonical`
 - erreichbares kanonisches PostgreSQL mit den World-Model-Runtime-Rollen
 
-Mem0 und SQLite sind nur in eigenständig konfigurierten Legacy-Modi verfügbar.
+SQLite (`MEMORY_PROVIDER=sqlite`) ist nur ein lokaler Store für Tests und Experimente.
+Der Mem0-Provider ist entfernt.
 
 Im `WORLD_MODEL_MODE=canonical`-Modus verwendet der Chat-Recall SQLite nicht.
 SQLite darf nur als wiederaufbaubare Episode-/Ledger-Projektion für bestehende
@@ -118,24 +119,10 @@ Quellen.
 
 ## 5. Konfiguration
 
-| Variable                   | Beschreibung                                       | Standard   |
-| -------------------------- | -------------------------------------------------- | ---------- |
-| `MEMORY_PROVIDER`          | Memory-Provider (`postgres`, `mem0` oder `sqlite`) | `postgres` |
-| `CANONICAL_DATABASE_URL`   | PostgreSQL/pgvector URL                            | -          |
-| `MEM0_BASE_URL`            | Mem0 Base URL                                      | -          |
-| `MEM0_API_PATH`            | API Prefix                                         | `/v1`      |
-| `MEM0_API_KEY`             | Mem0 API Key                                       | -          |
-| `MEM0_TIMEOUT_MS`          | Request Timeout                                    | `5000`     |
-| `MEM0_READ_TIMEOUT_MS`     | Timeout fuer Mem0-Read-Operationen                 | `5000`     |
-| `MEM0_WRITE_TIMEOUT_MS`    | Timeout fuer Mem0-Schreiboperationen               | `15000`    |
-| `MEM0_MAX_RETRIES`         | Retries bei transienten HTTP-Fehlern               | `3`        |
-| `MEM0_WRITE_MAX_RETRIES`   | Retries bei Mem0-Write-Timeouts                    | `1`        |
-| `MEM0_RETRY_BASE_DELAY_MS` | Exponential Backoff Basis (ms)                     | `500`      |
-
-Der lokale Legacy-Container unterstützt bei `MEM0_ALLOW_ADMIN_ENDPOINTS=true`
-den geschützten Audit-Endpunkt `GET /admin/memories?page=...&page_size=...`.
-Er ist nur für providerweite Migration/Audit-Inventur vorgesehen; der normale
-kanonische Runtime-Pfad nutzt ihn nicht.
+| Variable                 | Beschreibung                               | Standard   |
+| ------------------------ | ------------------------------------------ | ---------- |
+| `MEMORY_PROVIDER`        | Memory-Provider (`postgres` oder `sqlite`) | `postgres` |
+| `CANONICAL_DATABASE_URL` | PostgreSQL/pgvector URL                    | -          |
 
 ---
 

@@ -16,7 +16,7 @@ export interface ToolParameterProperty {
   items?: ToolParameterProperty;
 }
 
-export interface ToolParameters {
+interface ToolParameters {
   type: 'object';
   properties: Record<string, ToolParameterProperty>;
   required?: string[];

@@ -1,9 +1,4 @@
-export type {
-  ConfigResponse,
-  ConfigWarning,
-  StatusMessage,
-  StatusTone,
-} from '@/components/shared/configTypes';
+export type { ConfigWarning, StatusMessage, StatusTone } from '@/components/shared/configTypes';
 export type ConfigTab = 'overview' | 'network' | 'runtime' | 'ui' | 'advanced';
 
 export const TAB_ITEMS: Array<{ id: ConfigTab; label: string }> = [

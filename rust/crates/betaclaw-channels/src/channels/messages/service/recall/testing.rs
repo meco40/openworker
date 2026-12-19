@@ -2,11 +2,8 @@
 
 use std::sync::Mutex;
 
-use crate::memory::service::{MemoryStoreInput, RecallRequest};
-use crate::memory::types::{
-    MemoryFeedbackSignal, MemoryNode, MemoryProviderKind, MemoryRecallMatch, MemoryRecallResult,
-    MemoryType,
-};
+use crate::memory::service::RecallRequest;
+use crate::memory::types::{MemoryNode, MemoryRecallMatch, MemoryRecallResult, MemoryType};
 use crate::messages_store::{
     Conversation, MessageRepositoryError, SearchMessagesOptions, StoredMessage,
 };
@@ -75,9 +72,6 @@ pub fn settings() -> RecallSettings {
         knowledge_retrieval_enabled: false,
         knowledge_pre_ingest_on_recall: false,
         world_model_canonical: false,
-        memory_provider: MemoryProviderKind::Mem0,
-        mem0_preferences_only: false,
-        mem0_factual_write_blocked: false,
         strict_evidence_enabled: false,
         slow_threshold_ms: 1500,
     }
@@ -195,16 +189,10 @@ impl RecallKnowledge for FakeKnowledge {
     }
 }
 
-/// (persona id, node ids, signal, user id) of one feedback call.
-pub type FeedbackRecord = (String, Vec<String>, MemoryFeedbackSignal, String);
-
-/// Records recall requests, stored facts and feedback, and answers recall with
-/// a fixed result.
+/// Records recall requests and answers recall with a fixed result.
 pub struct FakeMemory {
     pub recall_result: Result<MemoryRecallResult, RecallSourceError>,
     pub requests: Mutex<Vec<RecallRequest>>,
-    pub stored: Mutex<Vec<MemoryStoreInput>>,
-    pub feedback: Mutex<Vec<FeedbackRecord>>,
 }
 
 impl FakeMemory {
@@ -212,8 +200,6 @@ impl FakeMemory {
         Self {
             recall_result: result,
             requests: Mutex::new(Vec::new()),
-            stored: Mutex::new(Vec::new()),
-            feedback: Mutex::new(Vec::new()),
         }
     }
 }
@@ -229,27 +215,6 @@ impl RecallMemory for FakeMemory {
     ) -> Result<MemoryRecallResult, RecallSourceError> {
         self.requests.lock().unwrap().push(options.clone());
         self.recall_result.clone()
-    }
-
-    async fn register_feedback(
-        &self,
-        persona_id: &str,
-        node_ids: &[String],
-        signal: MemoryFeedbackSignal,
-        user_id: &str,
-    ) -> Result<(), RecallSourceError> {
-        self.feedback.lock().unwrap().push((
-            persona_id.to_string(),
-            node_ids.to_vec(),
-            signal,
-            user_id.to_string(),
-        ));
-        Ok(())
-    }
-
-    async fn store_memory(&self, input: &MemoryStoreInput) -> Result<(), RecallSourceError> {
-        self.stored.lock().unwrap().push(input.clone());
-        Ok(())
     }
 }
 

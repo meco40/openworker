@@ -23,7 +23,6 @@ export default defineConfig({
     env: {
       PORT: String(port),
       PLAYWRIGHT_PORT: String(port),
-      MEM0_MOCK_PORT: '18010',
     },
   },
   projects: [

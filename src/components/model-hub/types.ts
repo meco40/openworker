@@ -1,9 +1,6 @@
 export type {
   FetchedModel,
-  ProviderAuthMethod,
-  ProviderCapability,
   ProviderCatalogEntry,
-  ProviderEndpointType,
   RateLimitSnapshot,
   RateLimitWindow,
 } from '@/shared/contracts/modelHub';

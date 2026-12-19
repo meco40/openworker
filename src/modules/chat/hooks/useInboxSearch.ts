@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Conversation } from '@/shared/domain/types';
 
-export type InboxMatch = Conversation & { readOnly?: boolean };
+type InboxMatch = Conversation & { readOnly?: boolean };
 
 interface SearchResponse {
   conversations: InboxMatch[];

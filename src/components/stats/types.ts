@@ -1,10 +1,10 @@
-export interface TokenTotal {
+interface TokenTotal {
   prompt: number;
   completion: number;
   total: number;
 }
 
-export interface ModelUsage {
+interface ModelUsage {
   provider: string;
   model: string;
   prompt: number;

@@ -8,7 +8,7 @@
 //! `betaclaw-scheduler migrate [--provision-roles] [--apply]` is a one-shot
 //! subcommand for the Compose `migrate` service. It replaces
 //! `scripts/world-model-migrate.ts` and `scripts/world-model-provision-roles.ts`
-//! (Phase 1 of `docs/TS_BACKEND_REMOVAL_PLAN.md`). It applies the World-Model
+//! (Phase 1 of the TS-backend removal). It applies the World-Model
 //! migrations, optionally provisions the runtime roles, and exits. Without a
 //! subcommand the binary runs the scheduler as before.
 //!
@@ -16,14 +16,13 @@
 //! in `betaclaw_gateway::world_model_ops`: `provision-roles [--apply]`, `verify-rls`,
 //! `reconcile`, `rebuild-projections`, `backfill`, `workspaces-cleanup`,
 //! `attachments-consistency`, `knowledge-ingest`, `memory-reset`,
-//! `memory-cleanup-noise`, `memory-backfill-channel-scope`,
-//! `memory-migrate-to-postgres`, `graphiti-evaluate` and `drill`. `drill-lease-child` is
+//! `memory-backfill-channel-scope`, `graphiti-evaluate` and `drill`. `drill-lease-child` is
 //! the child process of the `drill` restart scenario and not meant for operators.
 //! `scripts/rust-scheduler-ops.mjs` runs them with `.env.local` loaded, as the
 //! `pnpm run` commands do.
 
 /// The subcommands, for the message of an unknown one.
-const USAGE: &str = "usage: betaclaw-scheduler [migrate [--provision-roles] [--apply] | provision-roles [--apply] | verify-rls | reconcile [flags] | rebuild-projections [flags] | backfill [flags] | workspaces-cleanup [--json] | attachments-consistency [flags] | knowledge-ingest [flags] | memory-reset | memory-cleanup-noise [flags] | memory-backfill-channel-scope | memory-migrate-to-postgres [flags] | graphiti-evaluate [flags] | drill [--scenario <name>]]";
+const USAGE: &str = "usage: betaclaw-scheduler [migrate [--provision-roles] [--apply] | provision-roles [--apply] | verify-rls | reconcile [flags] | rebuild-projections [flags] | backfill [flags] | workspaces-cleanup [--json] | attachments-consistency [flags] | knowledge-ingest [flags] | memory-reset | memory-backfill-channel-scope | graphiti-evaluate [flags] | drill [--scenario <name>]]";
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -80,14 +79,8 @@ async fn main() {
             std::process::exit(world_model_ops::knowledge_ingest::run(rest).await)
         }
         Some("memory-reset") => std::process::exit(world_model_ops::memory_reset::run(rest).await),
-        Some("memory-cleanup-noise") => {
-            std::process::exit(world_model_ops::memory_cleanup_noise::run(rest).await)
-        }
         Some("memory-backfill-channel-scope") => {
             std::process::exit(world_model_ops::memory_backfill_channel_scope::run(rest).await)
-        }
-        Some("memory-migrate-to-postgres") => {
-            std::process::exit(world_model_ops::memory_migrate_to_postgres::run(rest).await)
         }
         Some("graphiti-evaluate") => {
             std::process::exit(world_model_ops::graphiti_evaluate::run(rest).await)

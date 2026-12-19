@@ -1,28 +1,23 @@
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { RustBackend, findFreePort, startMem0MockServer } from './rustGateway';
+import { RustBackend, findFreePort } from './rustGateway';
 
 /**
  * One Rust gateway (static UI mode) and scheduler per test file, on a free port, with
- * a temp data dir and the mem0 mock. See `rustGateway.ts` for the environment.
+ * a temp data dir. See `rustGateway.ts` for the environment.
  */
 export class ManagedServer {
   private backend: RustBackend | null = null;
   private port = 0;
-  private mem0Mock: http.Server | null = null;
   private tempDir: string | null = null;
 
   async start(): Promise<void> {
     this.port = await findFreePort();
-    const mem0Port = await findFreePort();
-    this.mem0Mock = await startMem0MockServer(mem0Port);
     this.tempDir = await mkdtemp(path.join(os.tmpdir(), 'openworker-e2e-'));
     try {
       this.backend = await RustBackend.start({
         port: this.port,
-        mem0Port,
         dataDir: this.tempDir,
       });
     } catch (error) {
@@ -36,12 +31,6 @@ export class ManagedServer {
       const backend = this.backend;
       this.backend = null;
       await backend.stop();
-    }
-
-    if (this.mem0Mock) {
-      const server = this.mem0Mock;
-      this.mem0Mock = null;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
     if (this.tempDir) {

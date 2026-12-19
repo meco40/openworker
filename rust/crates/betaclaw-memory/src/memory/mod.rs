@@ -12,8 +12,6 @@
 //! | [`formatters`] | `formatters/contextFormatter.ts` |
 //! | [`lifecycle`] | `lifecycle.ts` |
 //! | [`mappers`] | `mappers/nodeMappers.ts` |
-//! | [`mem0`] | `mem0/client.ts`, `mem0/index.ts`, `mem0/operations/*`, `mem0/utils/*`, `mem0/sync.ts`, `mem0/constants.ts` |
-//! | [`mem0_embedder_sync`] | `mem0EmbedderSync.ts` |
 //! | [`poisoning`] | `security/memoryPoisoningGuard.ts` |
 //! | [`postgres`] | `postgresMemoryClient.ts` + `world-model/retrieval/vector.ts` |
 //! | [`repository`] | `repository.ts` (the provider contract) |
@@ -52,8 +50,6 @@ pub mod errors;
 pub mod formatters;
 pub mod lifecycle;
 pub mod mappers;
-pub mod mem0;
-pub mod mem0_embedder_sync;
 pub mod poisoning;
 pub mod postgres;
 pub mod repository;

@@ -39,7 +39,7 @@ graph TD
       DB2[SQLite Stats]
       DB3[SQLite Automation]
       DB4[SQLite Knowledge]
-      MEM0[Mem0 / Vectors]
+      PG[PostgreSQL / pgvector]
     end
 
     subgraph Models [Model Hub]
@@ -77,8 +77,8 @@ graph TD
     DBG --> DB1
     DBG --> DB2
     KB --> DB4
-    KB --> MEM0
-    MEM --> MEM0
+    KB --> PG
+    MEM --> PG
     AUTO --> DB3
     MSG --> DB2
 
@@ -100,7 +100,7 @@ graph TD
 | Core Runtime  | Message runtime, knowledge, memory, automation, debug replay | `src/server/channels/messages/`, `src/server/knowledge/`, `src/server/memory/`, `src/server/automation/`, `src/server/debug/` |
 | Eventing      | Typed in-process event bus and proactive subscribers         | `src/server/events/`, `src/server/proactive/`                                                                                 |
 | Model Hub     | Multi-provider gateway and provider adapters                 | `src/server/model-hub/`                                                                                                       |
-| Persistence   | SQLite repos, Mem0/vector storage                            | `src/server/**/repository*`, `src/server/memory/`                                                                             |
+| Persistence   | SQLite repos, PostgreSQL/pgvector storage                    | `src/server/**/repository*`, `src/server/memory/`                                                                             |
 
 ---
 
@@ -128,7 +128,7 @@ src/server/
 |- events/          Typed internal event bus
 |- gateway/         WebSocket gateway and method registry
 |- knowledge/       Ingestion/retrieval runtime
-|- memory/          Mem0 integration and recall
+|- memory/          Memory providers (postgres, sqlite) and recall
 |- model-hub/       Multi-provider model gateway
 |- personas/        Persona repository and management
 |- proactive/       Event-driven proactive subscribers

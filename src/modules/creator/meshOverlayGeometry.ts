@@ -2,7 +2,7 @@ import { surfaceEdges } from '../master/training/surfaceEdges';
 import { faceCount, nativeCount, total, type Point } from '../master/training/surface';
 import { inFrame, visible, type Frame } from './scan';
 
-export type FaceLayer = 'contour' | 'mesh' | 'points';
+type FaceLayer = 'contour' | 'mesh' | 'points';
 export type ReferenceLayers = {
   face: FaceLayer;
   extras: boolean;

@@ -7,7 +7,7 @@ import type { Item } from './media';
 import type { TrainingReceipt } from './trainingReceipt';
 import s from './AvatarTrainingWorkbench.module.css';
 
-export const studioTabs = [
+const studioTabs = [
   ['source', 'Quelle'],
   ['review', 'Kontrolle'],
   ['export', 'Export'],

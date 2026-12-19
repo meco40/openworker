@@ -41,7 +41,7 @@ async function parseOkJson<T>(response: Response): Promise<T> {
 
 const FALLBACK_WORKSPACE: WorkspaceSummary = { id: 'main', name: 'Main', slug: 'main' };
 
-export class MasterSystemPersonaDisabledError extends Error {
+class MasterSystemPersonaDisabledError extends Error {
   constructor(message = 'Master system persona is disabled.') {
     super(message);
     this.name = 'MasterSystemPersonaDisabledError';
@@ -437,18 +437,6 @@ export async function fetchSubagentSessions(
   return payload.sessions ?? [];
 }
 
-export async function fetchSubagentSession(
-  sessionId: string,
-  workspaceId: string,
-  personaId?: string | null,
-): Promise<MasterSubagentSession | null> {
-  const params = buildScopeParams(workspaceId, personaId);
-  const payload = await parseOkJson<{ session?: MasterSubagentSession }>(
-    await fetch(`/api/master/subagents/${sessionId}?${params.toString()}`, { cache: 'no-store' }),
-  );
-  return payload.session ?? null;
-}
-
 // ─── Reminders ────────────────────────────────────────────────────────────────
 
 export async function fetchReminders(
@@ -460,18 +448,6 @@ export async function fetchReminders(
     await fetch(`/api/master/reminders?${params.toString()}`, { cache: 'no-store' }),
   );
   return payload.reminders ?? [];
-}
-
-export async function fetchReminder(
-  reminderId: string,
-  workspaceId: string,
-  personaId?: string | null,
-): Promise<MasterReminder | null> {
-  const params = buildScopeParams(workspaceId, personaId);
-  const payload = await parseOkJson<{ reminder?: MasterReminder }>(
-    await fetch(`/api/master/reminders/${reminderId}?${params.toString()}`, { cache: 'no-store' }),
-  );
-  return payload.reminder ?? null;
 }
 
 // ─── Events ───────────────────────────────────────────────────────────────────

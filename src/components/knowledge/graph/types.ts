@@ -10,7 +10,7 @@ export type KnowledgeGraphApiNode = {
   aliasCount: number;
 };
 
-export type KnowledgeGraphApiEdge = {
+type KnowledgeGraphApiEdge = {
   id: string;
   source: string;
   target: string;

@@ -174,13 +174,10 @@ pub struct RetryMemoryFact {
 }
 
 /// The memory port of `retryMem0Facts` (S5, `memory/runtime.ts`).
+///
+/// The source's guard (`:93-95`) refused the write only for the removed Mem0
+/// provider, so the port has no guard.
 pub trait MemoryFactSink: Send + Sync {
-    /// `getMemoryProviderKind() === 'mem0' && isMem0FactualWriteBlocked()` throws
-    /// (`:93-95`). `Err` carries the source's message. The default allows the write.
-    fn factual_write_guard(&self) -> Result<(), String> {
-        Ok(())
-    }
-
     /// `memoryService.storeMemory({...})`, or `store(...)` (`:107-124`).
     fn store_fact<'a>(&'a self, fact: RetryMemoryFact) -> BoxFuture<'a, Result<(), String>>;
 }
@@ -496,7 +493,6 @@ async fn retry_mem0_facts(
     memory: &dyn MemoryFactSink,
     record: &ProjectionPendingRecord,
 ) -> Result<(), String> {
-    memory.factual_write_guard()?;
     let facts = record
         .payload
         .get("facts")
@@ -1023,19 +1019,10 @@ mod tests {
 
     #[derive(Default)]
     struct FakeMemory {
-        blocked: bool,
         stored: std::sync::Mutex<Vec<String>>,
     }
 
     impl MemoryFactSink for FakeMemory {
-        fn factual_write_guard(&self) -> Result<(), String> {
-            if self.blocked {
-                Err("Mem0 factual projection is disabled in canonical mode".to_string())
-            } else {
-                Ok(())
-            }
-        }
-
         fn store_fact<'a>(&'a self, fact: RetryMemoryFact) -> BoxFuture<'a, Result<(), String>> {
             self.stored.lock().expect("stored").push(fact.content);
             Box::pin(async { Ok(()) })
@@ -1073,23 +1060,6 @@ mod tests {
             created_at: "2026-10-11T12:00:00.000Z".to_string(),
             updated_at: "2026-10-11T12:00:00.000Z".to_string(),
         }
-    }
-
-    #[test]
-    fn the_mem0_retry_stops_at_the_factual_write_guard() {
-        let memory = FakeMemory {
-            blocked: true,
-            ..Default::default()
-        };
-        let record = retry_record("mem0_fact", json!({ "facts": ["Mira moved to Berlin"] }));
-        let error = drive_sync(retry_mem0_facts(&memory, &record))
-            .expect("bridge")
-            .expect_err("guarded");
-        assert_eq!(
-            error,
-            "Mem0 factual projection is disabled in canonical mode"
-        );
-        assert!(memory.stored.lock().expect("stored").is_empty());
     }
 
     #[test]

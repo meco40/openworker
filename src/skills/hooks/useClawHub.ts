@@ -12,9 +12,12 @@ import {
   updateClawHubSkill,
 } from '@/skills/clawhub-client';
 import { emitClawHubChanged } from '@/skills/clawhub-events';
-import { normalizeInstalledSkills } from '@/skills/components/registry/types';
+import {
+  normalizeInstalledSkills,
+  type UseClawHubReturn,
+} from '@/skills/components/registry/types';
 
-export function useClawHub(): import('@/skills/components/registry/types').UseClawHubReturn {
+export function useClawHub(): UseClawHubReturn {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ClawHubSearchItem[]>([]);
   const [searchWarnings, setSearchWarnings] = useState<string[]>([]);

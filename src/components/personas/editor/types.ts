@@ -69,19 +69,6 @@ export interface FormHeaderProps {
   deletePersona: () => void;
 }
 
-export interface BasicInfoSectionProps {
-  editingMeta: boolean;
-  setEditingMeta: (value: boolean) => void;
-  metaName: string;
-  setMetaName: (value: string) => void;
-  metaEmoji: string;
-  setMetaEmoji: (value: string) => void;
-  metaVibe: string;
-  setMetaVibe: (value: string) => void;
-  saveMeta: () => void;
-  saving: boolean;
-}
-
 export interface ModelConfigSectionProps {
   pipelineModels: PipelineModel[];
   preferredModelId: string | null;

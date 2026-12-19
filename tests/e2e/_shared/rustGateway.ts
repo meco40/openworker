@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
-import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { waitForHealth } from './waitForHealth';
@@ -12,11 +11,11 @@ import { waitForHealth } from './waitForHealth';
  *
  * Starts `betaclaw-gateway` in static UI mode (UI from `out/`, built by
  * `pnpm run build:export`) and `betaclaw-scheduler` with the same environment. All
- * stores live in a temp data dir, and the mem0 mock answers the memory provider.
+ * stores live in a temp data dir, memory included (SQLite provider).
  * The binaries come from `rust/target/debug`, built by `scripts/e2e/prepare-rust-gateway.mjs`.
  */
 
-export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 export const UI_EXPORT_DIR = path.join(REPO_ROOT, 'out');
 
 const LOG_TAIL_LINES = 40;
@@ -44,83 +43,6 @@ export function findFreePort(): Promise<number> {
   });
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}
-
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  res.statusCode = status;
-  res.setHeader('content-type', 'application/json');
-  res.end(JSON.stringify(payload));
-}
-
-export async function startMem0MockServer(port: number): Promise<http.Server> {
-  const server = http.createServer(async (req, res) => {
-    const method = req.method || 'GET';
-    const url = req.url || '/';
-
-    if (url.startsWith('/v2/memories/search') && method === 'POST') {
-      sendJson(res, 200, { memories: [] });
-      return;
-    }
-
-    if (url.startsWith('/v2/memories') && method === 'POST') {
-      sendJson(res, 200, { memories: [], total: 0, page: 1, page_size: 1 });
-      return;
-    }
-
-    if (url.startsWith('/v1/search') && method === 'POST') {
-      sendJson(res, 200, { memories: [] });
-      return;
-    }
-
-    if (url.startsWith('/v1/memories') && method === 'GET') {
-      sendJson(res, 200, { memories: [] });
-      return;
-    }
-
-    if (url === '/v1/memories' && method === 'POST') {
-      await readBody(req).catch(() => '');
-      sendJson(res, 200, [{ id: `mem-${Date.now()}` }]);
-      return;
-    }
-
-    if (url.startsWith('/v1/memories/') && method === 'GET' && url.endsWith('/history')) {
-      sendJson(res, 200, { history: [] });
-      return;
-    }
-
-    if (url.startsWith('/v1/memories/') && method === 'GET') {
-      sendJson(res, 200, { id: 'mem-any', memory: 'fixture memory', metadata: {} });
-      return;
-    }
-
-    if (url.startsWith('/v1/memories/') && (method === 'PUT' || method === 'DELETE')) {
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-
-    if (url === '/v1/memories' && method === 'DELETE') {
-      sendJson(res, 200, { deleted: 0 });
-      return;
-    }
-
-    sendJson(res, 200, { ok: true });
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.listen(port, '127.0.0.1', () => resolve());
-    server.on('error', reject);
-  });
-
-  return server;
-}
-
 export function rustBinaryPath(name: 'betaclaw-gateway' | 'betaclaw-scheduler'): string {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
   return path.join(REPO_ROOT, 'rust', 'target', 'debug', exe);
@@ -128,7 +50,6 @@ export function rustBinaryPath(name: 'betaclaw-gateway' | 'betaclaw-scheduler'):
 
 export interface RustBackendOptions {
   port: number;
-  mem0Port: number;
   /** Temp dir that holds every store of this run. The caller creates and removes it. */
   dataDir: string;
   /** Mirror child output to this process's stderr, for Playwright's web server log. */
@@ -137,11 +58,11 @@ export interface RustBackendOptions {
 
 /**
  * The environment of both Rust processes. The E2E contract from the former Node server
- * stays: anonymous loopback auth, exec approvals off, mem0 mock, world model off. The
+ * stays: anonymous loopback auth, exec approvals off, SQLite memory, world model off. The
  * background jobs run in Rust: the scheduler runs automation.
  */
-export function buildRustBackendEnv(options: RustBackendOptions): NodeJS.ProcessEnv {
-  const { port, mem0Port, dataDir } = options;
+function buildRustBackendEnv(options: RustBackendOptions): NodeJS.ProcessEnv {
+  const { port, dataDir } = options;
   const store = (file: string) => path.join(dataDir, file);
   return {
     ...process.env,
@@ -155,13 +76,10 @@ export function buildRustBackendEnv(options: RustBackendOptions): NodeJS.Process
     BETACLAW_UI_MODE: 'static',
     UI_STATIC_DIR: UI_EXPORT_DIR,
     RUST_LOG: process.env.RUST_LOG || 'info',
-    MEMORY_PROVIDER: 'mem0',
+    MEMORY_PROVIDER: 'sqlite',
     WORLD_MODEL_MODE: 'off',
     WORLD_MODEL_ENABLED: 'false',
     WORLD_MODEL_INGESTION_BRIDGE: 'false',
-    MEM0_BASE_URL: `http://127.0.0.1:${mem0Port}`,
-    MEM0_API_KEY: process.env.MEM0_API_KEY || 'test-mem0-key',
-    MEM0_API_PATH: '/v1',
     MODEL_HUB_TEST_MODE: '1',
     MODEL_HUB_ENCRYPTION_KEY:
       process.env.MODEL_HUB_ENCRYPTION_KEY || randomBytes(32).toString('hex'),

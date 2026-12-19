@@ -133,13 +133,3 @@ export const UpdateAgentSchema = z.object({
   agents_md: z.string().max(20000).optional().nullable(),
   model: z.string().max(400).optional().nullable(),
 });
-
-// Type exports for use in routes
-export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;
-export type UpdateTaskInput = z.infer<typeof UpdateTaskSchema>;
-export type CreateActivityInput = z.infer<typeof CreateActivitySchema>;
-export type CreateDeliverableInput = z.infer<typeof CreateDeliverableSchema>;
-export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceSchema>;
-export type UpdateWorkspaceInput = z.infer<typeof UpdateWorkspaceSchema>;
-export type CreateAgentInput = z.infer<typeof CreateAgentSchema>;
-export type UpdateAgentInput = z.infer<typeof UpdateAgentSchema>;

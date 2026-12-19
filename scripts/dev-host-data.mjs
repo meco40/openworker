@@ -11,9 +11,9 @@ import { createRequire } from 'node:module';
  */
 const require = createRequire(import.meta.url);
 
-export const RUST_DEV_DATA_SUBDIR = path.join('.local', 'rust-dev');
+const RUST_DEV_DATA_SUBDIR = path.join('.local', 'rust-dev');
 
-export const HOST_DATA_FILES = {
+const HOST_DATA_FILES = {
   AUTH_DB_PATH: 'auth.db',
   AUTOMATION_DB_PATH: 'automation.db',
   CLAWHUB_DB_PATH: 'clawhub.db',

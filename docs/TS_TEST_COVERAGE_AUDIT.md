@@ -1,6 +1,6 @@
 # Abgleich TS-Tests mit Rust-Tests (Schritt 2.3)
 
-Stand: 2026-10-31 · Plan: `docs/TS_BACKEND_REMOVAL_PLAN.md`, Phase 2.3
+Stand: 2026-10-31 · Plan: TS-Backend-Entfernungsplan, Phase 2.3
 
 Dieses Dokument ist der Nachweis, mit dem Phase 5 die Vitest-Dateien löscht, die `@/server`
 oder `src/server` importieren. Es ist **kein vollständiger Abgleich**. Die Tabelle nennt
@@ -376,7 +376,7 @@ stehen in eigenen Dateien:
 | Datei                                                                            | Domänen                                                            |    TS-Fälle | abgedeckt | neu | nicht portiert |    offen |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------: | --------: | --: | -------------: | -------: |
 | [`ts-test-audit/channels.md`](ts-test-audit/channels.md)                         | channels, telegram, top-level, summary                             |         419 |       170 |  45 |              1 |      203 |
-| [`ts-test-audit/memory-knowledge.md`](ts-test-audit/memory-knowledge.md)         | knowledge, memory                                                  |         691 |       569 |  68 |             11 |       43 |
+| [`ts-test-audit/memory-knowledge.md`](ts-test-audit/memory-knowledge.md)         | knowledge, memory                                                  |         691 |       491 |  67 |            100 |       33 |
 | [`ts-test-audit/model-hub-master.md`](ts-test-audit/model-hub-master.md)         | model-hub, master, mission-control                                 |         221 |       158 |  30 |              9 |       24 |
 | [`ts-test-audit/features.md`](ts-test-audit/features.md)                         | agent-room, agents, automation, clawhub, agent-v2, tasks, refactor |         387 |       123 | 153 |            102 |        9 |
 | [`ts-test-audit/store-skills-gateway.md`](ts-test-audit/store-skills-gateway.md) | stats, personas, gateway (Teil), Reste aus 4.1–4.4, Skill-Dateien  | siehe Datei |           |  38 |                | ca. 330¹ |

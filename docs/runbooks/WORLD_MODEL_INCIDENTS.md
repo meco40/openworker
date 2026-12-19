@@ -160,5 +160,5 @@ Bei nicht behebbaren Fehlern im `canonical`-Modus:
 
 1. `WORLD_MODEL_MODE=shadow` in `.env.local` setzen
 2. Scheduler und Web neu starten
-3. Alle Altprojektionen (Mem0, SQLite Knowledge) bleiben lesbar
+3. Alle Altprojektionen (SQLite Knowledge) bleiben lesbar
 4. Nach Ursachenbehebung: Reconcile ausführen, dann Modus wieder heraufsetzen

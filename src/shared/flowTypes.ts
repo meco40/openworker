@@ -17,14 +17,14 @@ export interface FlowNodeData {
   [key: string]: unknown;
 }
 
-export interface FlowNode {
+interface FlowNode {
   id: string;
   type: FlowNodeType;
   position: { x: number; y: number };
   data: FlowNodeData;
 }
 
-export interface FlowEdge {
+interface FlowEdge {
   id: string;
   source: string; // FlowNode.id
   target: string; // FlowNode.id

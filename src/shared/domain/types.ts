@@ -7,13 +7,6 @@ export enum ChannelType {
   IMESSAGE = 'iMessage',
 }
 
-export interface Peer {
-  id: string;
-  username: string;
-  avatar?: string;
-  platform: ChannelType;
-}
-
 export interface MessageAttachment {
   name: string;
   type: string;
@@ -55,7 +48,7 @@ export interface ChatStreamDebugState {
   activeToolCall?: string | null;
 }
 
-export interface InboxLastMessage {
+interface InboxLastMessage {
   id: string;
   role: 'user' | 'agent' | 'system';
   content: string;
@@ -227,42 +220,6 @@ export interface CoupledChannel {
   status: 'idle' | 'pairing' | 'awaiting_code' | 'connected';
   peerName?: string;
   connectedAt?: string;
-}
-
-export interface AIProvider {
-  id: string;
-  name: string;
-  authType: 'none' | 'api_key' | 'oauth';
-  authMethods?: Array<'none' | 'api_key' | 'oauth'>;
-  endpointType?:
-    | 'gemini-native'
-    | 'openai-compatible'
-    | 'openai-native'
-    | 'anthropic-native'
-    | 'xai-native'
-    | 'mistral-native'
-    | 'cohere-native'
-    | 'copilot-native'
-    | 'github-native';
-  capabilities?: Array<'chat' | 'tools' | 'vision' | 'audio' | 'embeddings' | 'code_pairing'>;
-  icon: string;
-  availableModels: string[];
-}
-
-export interface ConfiguredModel {
-  id: string;
-  accountId?: string;
-  providerId: string;
-  name: string;
-  priority: number;
-  status: 'active' | 'rate-limited' | 'offline';
-}
-
-export interface ModelProfile {
-  id: string;
-  name: string;
-  description: string;
-  stack: ConfiguredModel[];
 }
 
 export interface Skill {
