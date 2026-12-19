@@ -1,0 +1,5 @@
+*
+!*.py
+!*.schema.json
+!fetch-vision.ps1
+!Dockerfile

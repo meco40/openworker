@@ -1,10 +1,10 @@
 """Regression checks for the local voice worker, using synthetic signals only."""
 import struct
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
-
-from sarah import RATE, align
+from sarah import RATE, align, generate
 
 
 def tone(hz):
@@ -18,6 +18,20 @@ def guide(audio):
 
 
 class SarahTests(unittest.TestCase):
+    def test_german_voice_and_bounded_chunks(self):
+        model = Mock()
+        model.synthesize.return_value = np.ones(10)
+        line = "Guten Morgen! " + "Grüße " * 50
+        audio = generate(model, line)
+        calls = model.synthesize.call_args_list
+        self.assertEqual(len(audio), len(calls) * 10)
+        self.assertEqual(" ".join(c.args[0] for c in calls), line.strip())
+        for call in calls:
+            self.assertLessEqual(len(call.args[0]), 180)
+            self.assertEqual(call.kwargs, {"voice": "s05"})
+        with self.assertRaises(ValueError):
+            generate(model, "...")
+
     def test_longer_internal_pause_and_trimming(self):
         source = np.r_[tone(270), np.zeros(2400), tone(750)]
         target = np.r_[np.zeros(12000), tone(270), np.zeros(9600), tone(750), np.zeros(12000)]

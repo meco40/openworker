@@ -9,7 +9,7 @@ import {
   Message,
   MessageAttachment,
 } from '@/shared/domain/types';
-import { NavigateView } from './navigation';
+import { NavigateView, useViewNavigation } from './navigation';
 import Sidebar, { shellLanguage } from '@/components/Sidebar';
 import { buildInitialShellState } from '@/modules/app-shell/useAppShellState';
 import {
@@ -46,25 +46,11 @@ interface AppProps {
 
 const App: React.FC<AppProps> = ({ initialView }) => {
   const confirm = useConfirmDialog();
-  const [currentView, setCurrentView] = useState<View>(
-    () => buildInitialShellState(initialView).currentView,
-  );
+  const { currentView, navigate } = useViewNavigation(initialView);
   const [isServerResponding, setIsServerResponding] = useState(false);
   const [chatStreamDebug, setChatStreamDebug] =
     useState<ChatStreamDebugState>(DEFAULT_CHAT_STREAM_DEBUG);
   const { activePersonaId, setDataEnabled, setActivePersonaDetailsEnabled } = usePersona();
-  const navigate = useCallback((view: View, studio?: 'avatar') => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('avatar');
-    url.searchParams.delete('studio');
-    if (view === View.MASTER && studio) url.searchParams.set('studio', studio);
-    if (view === View.CREATOR || view === View.MASTER) {
-      url.searchParams.set('view', view);
-    } else url.searchParams.delete('view');
-    if (url.href !== window.location.href)
-      window.history.replaceState(window.history.state, '', url);
-    setCurrentView(view);
-  }, []);
   const shouldEnableChatData = currentView === View.CHAT;
   const shouldEnableAgentRuntime = currentView === View.CHAT || currentView === View.CHANNELS;
   const shouldEnableChannelStateSync = currentView === View.CHAT || currentView === View.CHANNELS;

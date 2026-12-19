@@ -3,7 +3,7 @@ services:
     build:
       args:
         BASE: pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel
-        RUNTIME: onnxruntime-gpu
+        TORCH: installed
     gpus: all
     command: ['CUDA']
     environment:

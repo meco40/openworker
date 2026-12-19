@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { View } from '@/shared/domain/types';
 import {
   ALLOWED_UI_DEFAULT_VIEWS,
   ALLOWED_UI_DENSITIES,
@@ -65,7 +66,7 @@ export const UITab: React.FC<ConfigTabProps> = ({
               }}
               className={fieldClass(simpleModeDisabled)}
             >
-              {ALLOWED_UI_DEFAULT_VIEWS.map((value) => (
+              {ALLOWED_UI_DEFAULT_VIEWS.filter((value) => value !== View.CREATOR).map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>

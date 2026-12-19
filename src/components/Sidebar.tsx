@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from '@/shared/domain/types';
+import { CreatorPreview } from '@/modules/app-shell/navigation';
 import ConnectionStatus from '@/components/ConnectionStatus';
 import type { ConnectionState } from '@/modules/gateway/ws-client';
 
@@ -137,6 +138,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   gatewayConnectionState = 'disconnected',
 }) => {
   const lang = shellLanguage(activeView);
+  const creatorPreview = React.useContext(CreatorPreview);
   const german = lang === 'de';
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
@@ -221,6 +223,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       className="space-y-1"
     >
       {SIDEBAR_ITEMS.map((item) => {
+        if (item.id === View.CREATOR && !creatorPreview) return null;
         const label = german && item.de ? item.de : item.label;
         return (
           <button

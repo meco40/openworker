@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useMasterConversation } from '../hooks/useMasterConversation';
 import { ChatApprovalCard, approvalToken } from './ChatApprovalCard';
 import { useMasterSpeech } from '../hooks/useMasterSpeech';
@@ -10,7 +10,7 @@ import type { Motion } from '../training/model';
 import MasterFaceCanvasThree, { type FaceState } from './MasterFaceCanvasThree';
 import MasterHybrid from './MasterHybrid';
 import LiveMotionStudio from './LiveMotionStudio';
-import { NavigateView } from '@/modules/app-shell/navigation';
+import { CreatorPreview, NavigateView, useMasterPreview } from '@/modules/app-shell/navigation';
 import { View } from '@/shared/domain/types';
 import { modeKey, preferAvatar, useActivePortrait } from '../avatar/personalPortrait';
 import { CreatorPortrait, CreatorScope } from '../../creator/creatorContext';
@@ -63,6 +63,14 @@ const models = {
 };
 type AvatarMode = keyof typeof models;
 
+function consumeHybridRequest() {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('avatar') !== 'hybrid') return false;
+  url.searchParams.delete('avatar', 'hybrid');
+  window.history.replaceState(window.history.state, '', url);
+  return true;
+}
+
 export function Stage({
   personal,
   openStudio,
@@ -71,7 +79,7 @@ export function Stage({
   personaId,
   outputAudioStream,
   motion,
-  preview = false,
+  preview: previewRequested = false,
   onReady,
   replyReady,
   awaitingApproval,
@@ -90,6 +98,9 @@ export function Stage({
   outputAudioStream?: MasterAvatarAudioStream | null;
   motion?: Motion;
 }) {
+  const creatorPreview = useContext(CreatorPreview);
+  const navigate = useContext(NavigateView);
+  const preview = creatorPreview && previewRequested;
   const preference = modeKey(personaId ?? '');
   const portrait = personal?.portrait;
   const box = useRef<HTMLDivElement>(null);
@@ -130,8 +141,7 @@ export function Stage({
       } catch {
         /* Optional local preference. */
       }
-      if (trained && new URLSearchParams(location.search).get('avatar') === 'hybrid')
-        next = 'hybrid';
+      if (consumeHybridRequest() && trained) next = 'hybrid';
       setHybrid(trained);
       setAvailable(found);
       setCalibrated(found && result?.headers.get('x-master-expression') === 'smile');
@@ -143,6 +153,7 @@ export function Stage({
     return () => request.abort();
   }, [preview, preference]);
   function choose(next: AvatarMode) {
+    consumeHybridRequest();
     setUnavailable('');
     setChoice({ source: personal, mode: next });
     if (personaId) preferAvatar(personaId, next);
@@ -304,15 +315,11 @@ export function Stage({
                 <option value="smile">Lächeln</option>
               </select>
             </label>
-            <NavigateView.Consumer>
-              {(navigate) =>
-                navigate && (
-                  <button type="button" onClick={() => navigate(View.CREATOR)}>
-                    Creator
-                  </button>
-                )
-              }
-            </NavigateView.Consumer>
+            {creatorPreview && navigate && (
+              <button type="button" onClick={() => navigate(View.CREATOR)}>
+                Creator
+              </button>
+            )}
             {(selected === 'hybrid' || selected === 'portrait') && openStudio && (
               <button type="button" disabled={state !== 'idle'} onClick={openStudio}>
                 Live-Studio
@@ -402,10 +409,7 @@ export function MasterConversation({
 }: Props) {
   const chat = useMasterConversation(showApprovals, onApprovalCount);
   const personal = useActivePortrait(personaId);
-  const preview =
-    !companion &&
-    process.env.NODE_ENV === 'development' &&
-    process.env.NEXT_PUBLIC_MASTER_PREVIEW === 'lam';
+  const preview = useMasterPreview() && !companion;
   const speech = useMasterSpeech(
     active,
     (text) => chat.setDraft((previous) => [previous.trim(), text].filter(Boolean).join(' ')),

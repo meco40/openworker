@@ -1,6 +1,10 @@
 # Avatar-Werkzeuge
 
-## Standardweg für ein eigenes Porträt
+Für Creator 2.0 siehe [Offline-Versuch](../../avatar-engine/ehm-3dgs/README.md). Die folgenden Werkzeuge gehören zur bisherigen Vorschau.
+
+## Eigenes Porträt in der lokalen Vorschau
+
+Creator erfordert die Entwicklungsoberfläche unter `http://betaclaw.localhost:<port>` und die Freigabe des lokalen Gateways. Im Demo-Modus, mit Authentifizierung und in Produktion bleibt Creator gesperrt.
 
 Öffne **Creator → Profilwerkstatt → Porträt auswählen**. Prüfe das Foto und wähle **Korrekturen → Profil in Master anwenden**. Öffne anschließend **Master**. Im Gespräch heißt die Auswahl **Mein Porträt**. Für diesen Weg brauchst du WebGL 2 und lokalen Browserspeicher, kein Skript und keine Demo-Dateien. Die [Anleitung für Master](../../docs/MASTER_PAGE_GUIDE.md#creator) erklärt Entwurf, Aktivierung und Sprechtest.
 
@@ -47,9 +51,11 @@ node scripts/avatar/creator-dataset.mjs extract "$bewegung" "$lauf/quellen" &&
 | Zweck                 | Einstieg und Grenzen                                                                                                                                                                                                                                                                                          |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RGB und Mehransichten | [RGB-Testlauf](CREATOR_NEURAL_RENDERER.md#separater-rgb-testlauf-für-eine-festgelegte-zielperson) mit Zielpaket, `--appearance` und `creator_neural_renderer.py`. Bewegungspakete sind dafür ungeeignet.                                                                                                      |
-| Entwickler-Demos      | `*lam*`, `*flashhead*`, `*hybrid*` und `*personal-renderer*` sind getrennte Versuche mit eigenen Daten und Modellpfaden. [Vorschau](../../docs/MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) nur isoliert mit geprüften Quellen verwenden. Vor einem Lauf Downloads, Dateifreigaben und Docker-Mounts prüfen. |
+| Entwickler-Demos      | `*lam*`, `*flashhead*` und `*hybrid*` sind getrennte Versuche im Entwicklungsbetrieb mit eigenen Daten und Modellpfaden. [Vorschau](../../docs/MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) nur isoliert mit geprüften Quellen verwenden. Vor einem Lauf Downloads, Dateifreigaben und Docker-Mounts prüfen. |
 | Stimmen und Diktat    | `start-sarah.ps1` und `windows-voice.ps1` dienen der Sprachausgabe. `node scripts/avatar/benchmark-speech.mjs --cases .local/speech-cases --check` prüft lokale Diktatdaten ohne Transkription.                                                                                                               |
 | Rust und Messnetz     | [`train_face`](../../docs/MASTER_PAGE_GUIDE.md#lokales-gesichtstraining) schätzt Gesichtspunkte. [Mesh-QA](creator-mesh-qa/README.md) prüft die Videoanalyse.                                                                                                                                                 |
+
+Die LivePortrait-Skripte, `probe-lam.mjs` und `compare-flashhead.ps1` liegen byteidentisch im [Archiv](../../archive/creator-legacy/INDEX.md). Ihre relativen Pfade funktionieren erst nach der Wiederherstellung unter `scripts/avatar/` im Projektstamm.
 
 ## Wartung der mitgelieferten Modelle
 

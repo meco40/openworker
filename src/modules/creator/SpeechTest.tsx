@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { MouthSetup } from '../master/avatar/mouthModel';
 import { windowsSpeech } from '../master/voice/windowsSpeech';
+import { CreatorPreview } from '../app-shell/navigation';
 import { readSpeechModel, speechStorageKey, type SpeechModel } from '../master/avatar/speechModel';
 import { channels, type Corrections } from '../master/avatar/corrections';
 import MasterHybrid from '../master/components/MasterHybrid';
@@ -97,12 +106,7 @@ function ScopedSpeechTest({
   const [voice, setVoice] = useState<Voice>('sarah');
   const [preview, setPreview] = useState<Voice>();
   const canProbe =
-    process.env.NODE_ENV === 'development' &&
-    process.env.NEXT_PUBLIC_MASTER_PREVIEW === 'lam' &&
-    typeof location !== 'undefined' &&
-    location.protocol === 'http:' &&
-    location.hostname === 'betaclaw.localhost' &&
-    /Windows NT|Win32|Win64/i.test(navigator.userAgent);
+    useContext(CreatorPreview) && /Windows NT|Win32|Win64/i.test(navigator.userAgent);
   const fallback: Voice =
     voice !== 'sarah' && preview === 'sarah' ? 'sarah' : voice === 'de' ? 'en' : 'de';
   const english = voice === 'en';
@@ -342,7 +346,7 @@ function ScopedSpeechTest({
       const line = text.trim();
       let speech = prepared;
       if (!speech) {
-        if (!preview) throw Error('Keine Aufnahme gewählt.');
+        if (!canProbe || !preview) throw Error('Keine Aufnahme gewählt.');
         try {
           speech = { voice, line, ...(await windowsSpeech(voice, line, signal)) };
           signal.throwIfAborted();

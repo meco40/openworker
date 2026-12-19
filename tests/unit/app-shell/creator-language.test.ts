@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Sidebar, { shellLanguage } from '@/components/Sidebar';
+import { CreatorPreview } from '@/modules/app-shell/navigation';
 import AppShellHeader from '@/modules/app-shell/components/AppShellHeader';
 import { View } from '@/shared/domain/types';
 
@@ -26,7 +27,10 @@ describe('Creator and Master shell language', () => {
           onViewChange,
           gatewayConnectionState: 'reconnecting',
         });
-      const ui = render(sidebar(activeView));
+      const ui = render(sidebar(activeView), {
+        wrapper: ({ children }) =>
+          createElement(CreatorPreview.Provider, { value: true }, children),
+      });
       const menu = ui.getByRole('navigation', { name: 'BetaClaw-Bereiche' });
       expect(menu.closest<HTMLElement>('[lang]')?.lang).toBe('de');
       expect(menu.querySelector('[aria-current="page"]')?.getAttribute('data-view')).toBe(

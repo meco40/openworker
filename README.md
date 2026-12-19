@@ -12,7 +12,7 @@ BetaClaw Gateway ist eine **Next.js-basierte Multi-Channel-KI-Plattform** mit Un
 - **Omnichannel-Messaging** (Telegram, WhatsApp, Discord, iMessage, Slack, WebChat)
 - **Persistente Chat-Konversationen** mit Persona-Bindung und Streaming-Tool-Loop
 - **[Master](docs/MASTER_PAGE_GUIDE.md)** mit persönlichen, projektbezogenen und privaten Gesprächen, bestätigten Erinnerungen, Modellwahl pro Rolle, Sprache und austauschbarem 3D-Avatar. [Umsetzungsplan](docs/MASTER_2_0.md)
-- **[Creator](docs/MASTER_PAGE_GUIDE.md#creator)** für eigene Foto-Avatare, Korrekturen und Sprachtraining. Die Entwürfe bleiben im Browser je Master-Persona. Entwicklung und Build prüfen die lokalen Tracking-Modelle und laden fehlende Dateien einmalig herunter.
+- **[Creator](docs/MASTER_PAGE_GUIDE.md#creator)** ist eine lokale Entwicklungsvorschau für Foto-Avatare, Korrekturen und Sprachtraining. Sie erfordert die Freigabe des Gateways unter `http://betaclaw.localhost:<port>` und bleibt im Demo-Modus, bei aktivierter Authentifizierung und in Produktion ausgeblendet. Entwürfe bleiben im Browser je Master-Persona. Entwicklung und Build prüfen die lokalen Tracking-Modelle und laden fehlende Dateien einmalig herunter.
 - **Automation- und Ops-Steuerung** über Scheduler, Ops-API und Runtime-Health
 - **Skill-basiertes Tool-System** mit 34 Built-in Skills (11 Default + 23 opt-in/compat) + ClawHub-Erweiterungen
 - **Konzeptuelles Memory** mit Embedding-basierter Ähnlichkeitssuche

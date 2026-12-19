@@ -131,6 +131,10 @@ class CreatorRendererTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         prepared = appearance(path, "synth")
         self.assertEqual((len(prepared.train), prepared.heldout.role), (4, "test"))
+        self.assertEqual(prepared.heldout.evaluation_coverage(), {
+            "sampled": None, "accepted": None, "evaluated": 16,
+            "longestIntervalWithoutEvaluationUs": [0, 40_000], "scanBoundsKnown": False,
+        })
         with self.assertRaisesRegex(ValueError, "subject"):
             appearance(path, "other")
         other = copy.deepcopy(data)
@@ -181,7 +185,24 @@ class CreatorRendererTests(unittest.TestCase):
             (self.base / name).write_bytes(bytes([n * 55]) * (128 * 128 * 3 * count))
             data["clips"].append({"role": role, "rgb": name, "rows": rows(count),
                                   "sourceSha256": hashlib.sha256(bytes([n])).hexdigest()})
+        heldout = data["clips"][1]
+        for row in heldout["rows"][6:]:
+            row["ptsUs"] += 960_000
+        heldout["evaluationScan"] = {
+            "sampled": 44, "accepted": 19, "firstSampledUs": 0, "lastSampledUs": 1_680_000,
+        }
         path = self.base / "frames.json"
+        for bad in (None, {"sampled": 10, "accepted": 8, "firstSampledUs": 0, "lastSampledUs": 1_680_000}):
+            invalid = copy.deepcopy(data)
+            invalid["clips"][1]["evaluationScan"] = bad
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Invalid evaluation scan coverage"):
+                appearance(path, "synth")
+        invalid = copy.deepcopy(data)
+        invalid["clips"][0]["evaluationScan"] = heldout["evaluationScan"]
+        path.write_text(json.dumps(invalid), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid evaluation scan coverage"):
+            appearance(path, "synth")
         path.write_text(json.dumps(data), encoding="utf-8")
         args = argparse.Namespace(manifest=path, subject="synth", output=self.base / "model",
                                   steps=None, epochs=2, batch_size=8, seed=321, lr=0.002,
@@ -197,6 +218,12 @@ class CreatorRendererTests(unittest.TestCase):
         self.assertTrue(report["allTrainFramesUsed"])
         self.assertTrue(report["weightsChanged"])
         self.assertEqual(report["heldoutFrames"], 18)
+        self.assertEqual(report["heldoutCoverage"], {
+            "sampled": 44, "accepted": 19, "evaluated": 18,
+            "longestIntervalWithoutEvaluationUs": [200_000, 1_200_000],
+            "scanBoundsKnown": True,
+        })
+        self.assertEqual(report["temporalEvaluationPairs"], 16)
         self.assertFalse(report["heldoutUsedForFit"])
         self.assertFalse(report["masterActivation"])
         review = self.base / "review.json"
@@ -205,7 +232,7 @@ class CreatorRendererTests(unittest.TestCase):
         self.assertNotIn("comparison", report)
         self.assertEqual(len(pairs), 8)
         for pair in pairs:
-            self.assertEqual(pair["ptsUs"], pair["index"] * 40000)
+            self.assertEqual(pair["ptsUs"], heldout["rows"][pair["index"]]["ptsUs"])
             self.assertEqual(base64.b64decode(pair["original"]), bytes([110]) * (128 * 128 * 3))
         (args.output / "holdout-generated.rgb").write_bytes(b"partial")
         with self.assertRaisesRegex(ValueError, "Incomplete generated preview"):

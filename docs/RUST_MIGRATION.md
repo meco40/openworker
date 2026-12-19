@@ -240,11 +240,19 @@ Quellen und Auswirkungen stehen in [MODEL_HUB_SYSTEM.md](MODEL_HUB_SYSTEM.md#pro
 
 ### Creator und Master-Vorschau
 
+Der Router setzt die optionale Freigabe `capabilities.creatorPreview` in
+`GET /api/config` ausschließlich zusammen mit der lokalen Vorschau-Route.
+Der Test `creator_preview_matches_the_mounted_route` prüft die Kombinationen
+einschließlich Auth, Demo und Produktion. Die Creator-Ansicht im Frontend
+benötigt zusätzlich den Entwicklungsbuild unter `http://betaclaw.localhost`.
+Die Offline-Engine für [Creator 2.0](../avatar-engine/ehm-3dgs/README.md)
+hat bis zur Abnahme des unabhängigen Prüfclips keine Gateway-Anbindung.
+
 Der Gateway prüft für den lokalen Vorschau-Redirect und für die Vorschau-Anfragen
 denselben externen Port aus `BETACLAW_DEV_GATEWAY_PORT`. Zwei zusätzliche Rust-Tests
 decken die Portabweichung ab. Die Entwicklungsroute behält ihre Zugriffsprüfungen.
 Eigene Porträts liest Master aus dem lokalen, nach Persona getrennten Browserspeicher.
-Der statische Creator braucht dafür keine Vorschau-Route. Die CI prüft auch die
+Die Wiedergabe gespeicherter Porträts bleibt unabhängig von der Erstellungsansicht. Die CI prüft auch die
 beiden Tests im Gateway-Beispiel `train_face`. Siehe [Creator](MASTER_PAGE_GUIDE.md#creator).
 
 ### S7 – Wiederholungen und eingeschränkte Aussagen

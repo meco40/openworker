@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LivePoseFrame v1",
+  "description": "Complete pose, never a delta. Left and right belong to the avatar. Right-handed axes in neutral pose: +X left, +Y up, +Z forward. Stand upright looking forward, arms down, palms forward, fingers straight, thumbs outward. All numbers must be finite. validate_pose additionally checks rotation norms.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "timestampUs",
+    "expression",
+    "head",
+    "gaze",
+    "eyelids",
+    "torso",
+    "arms",
+    "conversationState"
+  ],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "timestampUs": {
+      "description": "Whole microseconds from sequence origin, not wall time. Strictly increasing within each sequence, gaps allowed. Maximum exact interoperable JSON integer.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expression": {
+      "description": "Independent unitless activations from neutral (0) to full (1). mouthClose seals the lips independently of jaw opening.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jawOpen",
+        "mouthClose",
+        "mouthPucker",
+        "mouthFunnel",
+        "mouthSmileLeft",
+        "mouthSmileRight",
+        "browInnerUp",
+        "browDownLeft",
+        "browDownRight"
+      ],
+      "properties": {
+        "jawOpen": { "$ref": "#/$defs/weight" },
+        "mouthClose": { "$ref": "#/$defs/weight" },
+        "mouthPucker": { "$ref": "#/$defs/weight" },
+        "mouthFunnel": { "$ref": "#/$defs/weight" },
+        "mouthSmileLeft": { "$ref": "#/$defs/weight" },
+        "mouthSmileRight": { "$ref": "#/$defs/weight" },
+        "browInnerUp": { "$ref": "#/$defs/weight" },
+        "browDownLeft": { "$ref": "#/$defs/weight" },
+        "browDownRight": { "$ref": "#/$defs/weight" }
+      }
+    },
+    "head": {
+      "description": "Head relative to torso.",
+      "$ref": "#/$defs/rotation"
+    },
+    "gaze": {
+      "description": "Shared eye direction relative to head in degrees. Zero faces forward. Positive yaw looks left, positive pitch looks up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["yawDeg", "pitchDeg"],
+      "properties": {
+        "yawDeg": { "type": "number", "minimum": -45, "maximum": 45 },
+        "pitchDeg": { "type": "number", "minimum": -35, "maximum": 35 }
+      }
+    },
+    "eyelids": {
+      "description": "Unitless closure per eye, 0 fully open and 1 fully closed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {
+        "left": { "$ref": "#/$defs/weight" },
+        "right": { "$ref": "#/$defs/weight" }
+      }
+    },
+    "torso": {
+      "description": "Root rotation relative to the neutral frame.",
+      "$ref": "#/$defs/rotation"
+    },
+    "arms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {
+        "left": { "$ref": "#/$defs/arm" },
+        "right": { "$ref": "#/$defs/arm" }
+      }
+    },
+    "conversationState": {
+      "type": "string",
+      "enum": ["idle", "listening", "thinking", "speaking"]
+    }
+  },
+  "$defs": {
+    "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+    "rotation": {
+      "description": "Unitless active Hamilton quaternion [x,y,z,w] in parent axes, neutral [0,0,0,1]. Compose parent times local. Absolute Euclidean norm error must not exceed x-unitNormTolerance.",
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": -1, "maximum": 1 },
+      "x-unitNormTolerance": 0.000001
+    },
+    "arm": {
+      "description": "Local rotations along torso, upper arm (shoulder), forearm (elbow), hand (wrist).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["upperArm", "forearm", "hand"],
+      "properties": {
+        "upperArm": { "$ref": "#/$defs/rotation" },
+        "forearm": { "$ref": "#/$defs/rotation" },
+        "hand": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wrist", "thumb", "index", "middle", "ring", "little"],
+          "properties": {
+            "wrist": { "$ref": "#/$defs/rotation" },
+            "thumb": { "$ref": "#/$defs/finger" },
+            "index": { "$ref": "#/$defs/finger" },
+            "middle": { "$ref": "#/$defs/finger" },
+            "ring": { "$ref": "#/$defs/finger" },
+            "little": { "$ref": "#/$defs/finger" }
+          }
+        }
+      }
+    },
+    "finger": {
+      "description": "Three local rotations from base to tip, first relative to hand, then to preceding segment. Thumb CMC/MCP/IP, other fingers MCP/PIP/DIP.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/rotation" }
+    }
+  }
+}

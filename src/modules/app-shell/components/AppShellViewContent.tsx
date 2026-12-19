@@ -16,6 +16,7 @@ import {
   View,
 } from '@/shared/domain/types';
 import ViewErrorBoundary from '@/components/ViewErrorBoundary';
+import { CreatorPreview } from '../navigation';
 
 const ViewLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
   <output
@@ -151,7 +152,8 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
   onSimulateIncoming,
 }) => {
   const [pinned, setPinned] = React.useState(false);
-  const creating = currentView === View.CREATOR;
+  const creatorPreview = React.useContext(CreatorPreview);
+  const creating = creatorPreview && currentView === View.CREATOR;
   const [visited, setVisited] = React.useState(creating);
   if (creating && !visited) setVisited(true);
   return (
@@ -162,7 +164,7 @@ const AppShellViewContent: React.FC<AppShellViewContentProps> = ({
           : 'min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6'
       }
     >
-      {(creating || visited) && (
+      {creatorPreview && (creating || visited) && (
         <div hidden={!creating} className="h-full">
           <ViewErrorBoundary key="creator" label="Creator">
             <Creator active={creating} />

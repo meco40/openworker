@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AvatarPackage v1",
+  "description": "manifest.json and exactly the five named payloads as regular files. Hashes cover raw file bytes. Model provenance is declared by the generator. Integrity alone grants no approval for use or publication.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "personaId", "rig", "generatorVersion", "models", "files", "limits"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "personaId": {
+      "description": "Opaque, case-sensitive identifier. Never a path.",
+      "$ref": "#/$defs/id"
+    },
+    "rig": { "$ref": "#/$defs/id" },
+    "generatorVersion": { "$ref": "#/$defs/revision" },
+    "models": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "sha256", "license"],
+        "properties": {
+          "version": { "$ref": "#/$defs/revision" },
+          "sha256": {
+            "description": "SHA-256 of the source model weights.",
+            "$ref": "#/$defs/sha256"
+          },
+          "license": { "enum": ["private", "commercial-cleared"] }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": [
+        "gaussians.safetensors",
+        "refiner.safetensors",
+        "gestures.json",
+        "calibration.json",
+        "report.json"
+      ],
+      "maxProperties": 5,
+      "additionalProperties": { "$ref": "#/$defs/sha256" }
+    },
+    "limits": {
+      "description": "Fixed per-file ceilings. JSON depth counts the root object as one. UTF-8 objects only, with unique keys and finite numbers, including tensor headers. The worker checks payload semantics.",
+      "const": {
+        "maxManifestBytes": 65536,
+        "maxJsonBytes": 4194304,
+        "maxJsonDepth": 32,
+        "maxTensorHeaderBytes": 1048576,
+        "maxTensorBytes": 4294967296
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}(?![\\s\\S])" },
+    "revision": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(?![\\s\\S])" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])" }
+  }
+}

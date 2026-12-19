@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { liveSession, type LiveSession, type LiveStatus } from '../training/liveSession';
 import type { LivePose } from '../training/liveMotion';
 import { liveDurationMs } from '../training/pairedCapture';
@@ -6,6 +6,7 @@ import { motionReplay, type MotionReplay } from '../training/motionReplay';
 import MotionReview from './MotionReview';
 import MasterHybrid from './MasterHybrid';
 import { useCreatorPortrait } from '../../creator/creatorContext';
+import { CreatorPreview, useMasterPreview } from '../../app-shell/navigation';
 import styles from './LiveMotionStudio.module.css';
 
 const hints = {
@@ -17,6 +18,8 @@ const hints = {
 
 export default function LiveMotionStudio({ onClose }: { onClose: () => void }) {
   const portrait = useCreatorPortrait();
+  const creatorPreview = useContext(CreatorPreview);
+  const preview = useMasterPreview();
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const live = useRef<LivePose | undefined>(undefined);
@@ -179,7 +182,7 @@ export default function LiveMotionStudio({ onClose }: { onClose: () => void }) {
                   <strong>Deine Mimik auf dem Porträt</strong>
                   <p>
                     Die Kamera bleibt lokal. Die JSON-Datei enthält nur Messwerte für die Wiedergabe
-                    hier. Nutze Originalvideos für das Training im Creator.
+                    hier.{creatorPreview && ' Nutze Originalvideos für das Training im Creator.'}
                   </p>
                   <button
                     type="button"
@@ -215,11 +218,7 @@ export default function LiveMotionStudio({ onClose }: { onClose: () => void }) {
         </div>
         <div className={styles.target}>
           <MasterHybrid
-            developmentPreview={
-              !portrait &&
-              process.env.NODE_ENV === 'development' &&
-              process.env.NEXT_PUBLIC_MASTER_PREVIEW === 'lam'
-            }
+            developmentPreview={preview && !portrait}
             live={live}
             showMesh={mesh}
             state="idle"

@@ -196,6 +196,15 @@ bindet es an die exakt gewählte Referenz. Auch Gewichte mit erlernten Eigenscha
 behandeln. Keine Medien in den Gewichten; `--render-holdout` speichert nur auf Wunsch
 generierte Bilder des Prüfclips als RGB24 plus PTS-Datei.
 
+Der Abschnitt heldoutCoverage trennt versuchte Stichproben (sampled),
+nutzbare Tracking-Ergebnisse (accepted) und ausgewertete Bilder (evaluated).
+Das sind keine Anteile aller Videobilder. Das laengste Intervall ohne Messung
+wird als Zeitpaar in Mikrosekunden angegeben, einschliesslich der Raender des
+gescannten Bereichs, wenn diese bekannt sind. Bei aelteren Paketen fehlen
+Versuchszahl und Scan-Raender; das Zeitpaar liegt dann zwischen bewerteten
+Bildern. Die Fehlerwerte gelten nur fuer bewertete Bilder; die Abdeckung
+veraendert weder Training noch Modellfreigabe.
+
 ## Optionaler Bildvergleich im Creator
 
 Nach einem Lauf mit `--render-holdout` erzeugt dieser separate Schritt eine

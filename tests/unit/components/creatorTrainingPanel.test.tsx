@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TrainingPanel } from '@/modules/creator/TrainingPanel';
 import * as project from '@/modules/creator/project';
 import { SpeechTest } from '@/modules/creator/SpeechTest';
+import { CreatorPreview } from '@/modules/app-shell/navigation';
 import { CreatorPortrait } from '@/modules/creator/creatorContext';
 import {
   defaultTrainingSettings,
@@ -92,7 +93,9 @@ async function openVoicePreview(candidate?: SpeechModel) {
         height: 512,
       }}
     >
-      <SpeechTest profile={neutral} candidate={candidate} close={vi.fn<() => void>()} />
+      <CreatorPreview.Provider value={true}>
+        <SpeechTest profile={neutral} candidate={candidate} close={vi.fn<() => void>()} />
+      </CreatorPreview.Provider>
     </CreatorPortrait.Provider>,
   );
   await act(async () => {

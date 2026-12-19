@@ -3,6 +3,7 @@ import { useEffect, type ComponentProps, type ReactElement, type ReactNode } fro
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SpeechTest } from '@/modules/creator/SpeechTest';
+import { CreatorPreview } from '@/modules/app-shell/navigation';
 import { CreatorPortrait, CreatorScope, CreatorVisible } from '@/modules/creator/creatorContext';
 import * as storage from '@/modules/creator/creatorStorage';
 import { restoreProtocol, speechProtocol } from '@/modules/creator/SpeechTestReview';
@@ -169,7 +170,13 @@ function Portrait({ children }: { children: ReactNode }) {
 }
 
 async function renderPreview(view: ReactElement) {
-  const panel = render(view, { wrapper: Portrait });
+  const panel = render(view, {
+    wrapper: ({ children }) => (
+      <CreatorPreview.Provider value={true}>
+        <Portrait>{children}</Portrait>
+      </CreatorPreview.Provider>
+    ),
+  });
   await click('Windows-Stimmen prüfen');
   return panel;
 }
@@ -544,6 +551,25 @@ describe('Creator · Sprechtest', () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+
+  it('probes Windows voices with the Creator capability even without LAM assets', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '');
+    const { speech } = fixture();
+    await renderPreview(<SpeechTest profile={neutral} close={close} />);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/__rust/master-preview/voice-sarah',
+      expect.objectContaining({ method: 'HEAD' }),
+    );
+    expect(speech).not.toHaveBeenCalled();
+  });
+
+  it('keeps local audio but offers no voice probe without the gateway capability', () => {
+    fixture();
+    render(<SpeechTest profile={neutral} close={close} />, { wrapper: Portrait });
+    expect(screen.queryByText('Windows-Stimmen prüfen')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Eigene Audiodatei')).toBeEnabled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it('does not mount a hybrid renderer or probe voices without a portrait', () => {
     fixture();

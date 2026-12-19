@@ -1,13 +1,14 @@
-"""Local Supertonic 3 worker. Only the socket client reads and writes speech on stdio."""
+"""Local Kartoffel-TinyVoca v0.4 worker. Only the socket client reads and writes speech on stdio."""
+import re
 import socket
 import struct
 import sys
+import textwrap
 from pathlib import Path
 
 SOCKET = "/tmp/sarah.sock"
 RATE = 24000
 LIMIT = 120 * RATE
-QUALITY_STEPS = 16  # Maximum of the Supertonic 3 demo's Quality slider.
 
 
 def receive(stream):
@@ -33,7 +34,6 @@ if __name__ == "__main__" and sys.argv[1:] == ["request"]:
 
 import numpy as np
 from scipy.fft import dct
-from scipy.signal import resample_poly
 from scipy.spatial.distance import cdist
 
 HOP = 360  # 15 ms
@@ -114,31 +114,36 @@ def align(reference, audio):
     return struct.pack("<I", count) + marks.tobytes() + pcm.tobytes()
 
 
+def generate(model, text):
+    # Bound attention memory for long replies, retaining punctuation and word boundaries.
+    audio = []
+    size = 0
+    parts = (part for sentence in re.split(r"(?<=[.!?])\s+", text)
+             for part in textwrap.wrap(sentence, width=180, break_on_hyphens=False))
+    for part in parts:
+        if not any(c.isalnum() for c in part):
+            continue
+        wav = model.synthesize(part, voice="s05")
+        size += len(wav)
+        if size > LIMIT:
+            raise ValueError("Invalid duration")
+        audio.append(wav)
+    if not audio:
+        raise ValueError("Empty speech")
+    return np.concatenate(audio)
+
+
 def serve(device):
-    from supertonic import TTS, loader
-    provider = device + "ExecutionProvider"
-    loader.DEFAULT_ONNX_PROVIDERS = [provider]
-    tts = TTS(model_dir="/model", auto_download=False, intra_op_num_threads=6 if device == "CPU" else 1,
-              inter_op_num_threads=1)
-    for session in (tts.model.dp_ort, tts.model.text_enc_ort, tts.model.vector_est_ort, tts.model.vocoder_ort):
-        if session.get_providers()[0] != provider:
-            raise RuntimeError("Requested speech device unavailable")
-    voice = tts.get_voice_style("F1")
-
-    def generate(text):
-        _, unsupported = tts.model.text_processor.validate_text(text)
-        text = text.translate(dict.fromkeys(map(ord, unsupported), " ")).strip()
-        if not text:
-            raise ValueError("Empty speech")
-        wav, _ = tts.synthesize(text, voice, lang="de", total_steps=QUALITY_STEPS, speed=1.)
-        return resample_poly(wav[0], RATE, tts.sample_rate)
-
-    generate("Guten Tag.")
+    from kartoffel_tinyvoca_v4 import KartoffelTinyVocaV4
+    model = KartoffelTinyVocaV4.from_pretrained("/model", device=device.lower(), frontend="own")
+    if model.cfg.sample_rate != RATE:
+        raise RuntimeError("Unexpected sample rate")
+    generate(model, "Guten Tag.")
     with socket.socket(socket.AF_UNIX) as server:
         Path(SOCKET).unlink(missing_ok=True)
         server.bind(SOCKET)
         server.listen(1)
-        print("Sarah F1 ready", provider, f"steps={QUALITY_STEPS}", flush=True)
+        print("Kartoffel-TinyVoca v0.4 s05 ready", device, flush=True)
         while True:
             client, _ = server.accept()
             with client:
@@ -147,8 +152,8 @@ def serve(device):
                     payload = receive(client)
                     length, = struct.unpack_from("<I", payload)
                     text = payload[4:4+length].decode("utf-8")
-                    client.sendall(align(payload[4+length:], generate(text)))
-                except Exception as exc:
+                    client.sendall(align(payload[4+length:], generate(model, text)))
+                except Exception as exc:  # noqa: BLE001 - isolate each request without logging private text
                     # Never log spoken text, reference audio or the client payload.
                     print("Synthesis failed", type(exc).__name__, flush=True)
 

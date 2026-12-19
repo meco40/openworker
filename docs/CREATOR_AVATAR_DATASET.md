@@ -1,5 +1,10 @@
 # Creator: Quelldatensätze für Avatar-Training
 
+Diese Anleitung gilt für die [lokale Creator-Vorschau](MASTER_PAGE_GUIDE.md#creator) unter
+`http://betaclaw.localhost:<port>` mit Freigabe durch den Dev-Gateway. Im Demo-Modus, mit
+Authentifizierung und in Produktion ist Creator nicht verfügbar. Für Creator 2.0 gilt die
+[Anleitung zum Offline-Versuch](../avatar-engine/ehm-3dgs/README.md).
+
 Unter **Creator → Avatar-Training** stellst du Originalaufnahmen für lokale Trainer zusammen. Der
 Export startet kein Training und ändert Master nicht. Ein eigenes Porträt kannst du schon in der
 [Profilwerkstatt](CREATOR_TRAINING.md) aktivieren und ein Sprachprofil trainieren.

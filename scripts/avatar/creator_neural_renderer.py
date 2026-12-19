@@ -385,6 +385,7 @@ def train(args):
                "trainPhotoDraws": draws[n:], "referenceOrigin": origin,
                "heldoutSha256": data.heldout.source_hash,
                "heldoutFrames": len(data.heldout.times), "heldoutMedianGapMs": float(np.median(gaps) / 1000),
+               "heldoutCoverage": data.heldout.evaluation_coverage(),
                "temporalEvaluationPairs": pairs, "matchingEvaluationFrames": duplicate_frames,
                "evaluationSeconds": seconds,
                "weightsChanged": True, "initialWeightsSha256": before, "trainedWeightsSha256": after,

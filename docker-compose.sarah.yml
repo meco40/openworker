@@ -10,7 +10,7 @@ services:
     security_opt: ['no-new-privileges:true']
     tmpfs: ['/tmp']
     volumes:
-      - ./.local/lam-test/sarah/supertonic-3:/model:ro
+      - ./.local/lam-test/sarah/tinyvoca-v0.4:/model:ro
       - ./scripts/avatar/sarah.py:/sarah.py:ro
     restart: unless-stopped
     healthcheck:

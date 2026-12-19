@@ -1,0 +1,19 @@
+FROM mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c AS ffmpeg
+FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libllvm15 libgomp1 && rm -rf /var/lib/apt/lists/*
+# Google distributes Prediction via the git tree. Pin its complete source archive.
+ADD --checksum=sha256:75df2c0c08c5a79fb359b32bc05557e5f31d6a8388900ddf0765ec0729cc4a3c https://codeload.github.com/google/GNM/tar.gz/b475959770e04718e20ac921ddc32a434e017ba5 /tmp/gnm.tar.gz
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install --retries 4 --timeout 150 \
+    'google-gnm[predict,mitsuba] @ file:///tmp/gnm.tar.gz' 'jax[cuda12]' huggingface-hub safetensors \
+    && python -m pip check
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
+# Dr.Jit loads libatomic on import, including for CPU-only overlays.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
+ENV HOME=/tmp MPLCONFIGDIR=/tmp/mpl PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 \
+    XLA_PYTHON_CLIENT_PREALLOCATE=false TF_FORCE_GPU_ALLOW_GROWTH=true OMP_NUM_THREADS=2
+WORKDIR /engine
+USER 65532:65532
+RUN --network=none python -c "import cv2,jax,mitsuba,ai_edge_litert;from gnm.prediction.predictors import gmr, landmarks;from gnm.prediction.fitter import first_order_fitter"
+COPY *.py ./
+ENTRYPOINT ["python","-Bu"]

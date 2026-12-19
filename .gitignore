@@ -93,3 +93,14 @@ rust/**/target/
 /public/models/hologram-female.glb
 /public/models/hologram-female-face.gltf
 /public/vendor/master-tracking/
+
+# Private avatar inputs, model weights and generated packages
+/avatar-engine/**/models/
+/avatar-engine/**/runs/
+/avatar-engine/**/capture/
+*.safetensors
+*.bcgs
+*.bcdataset
+*.bcavatar
+*.bcvoice
+*.bcmouth

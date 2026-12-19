@@ -4,6 +4,10 @@ Stand 2026-12-17 · **Lokale Master-Vorschau aktiv, Freigabe offen** · Ergänzu
 
 ## Creator in der App
 
+Die [Creator-Vorschau](MASTER_PAGE_GUIDE.md#creator) setzt die Entwicklungsoberfläche unter `http://betaclaw.localhost:<port>` und einen an `127.0.0.1` gebundenen Debug-Gateway im Proxy-Modus voraus. Nur wenn `GET /api/config` neben `config` die Freigabe `capabilities.creatorPreview: true` liefert, ist Creator verfügbar. Im Demo-Modus, mit Authentifizierung oder in Produktion fehlt diese Freigabe. Weder URL noch `ui.defaultView` können sie erteilen.
+
+Creator 2.0 wird separat im [Offline-Versuch](../avatar-engine/ehm-3dgs/README.md) geprüft. Die folgenden Abschnitte beschreiben die bisherige Vorschau und ihre Vorversuche. Für archivierte Skripte gilt die [Anleitung zur Wiederherstellung](../archive/creator-legacy/INDEX.md#wiederherstellung).
+
 Der [Creator](MASTER_PAGE_GUIDE.md#creator) verbindet die lokale Referenzanalyse mit dem Hybrid-Renderer von Bild 6. Messdaten aus einer Quelle steuern die Vergleichsvorschau. Manuelle Korrekturen können als lokales Profil in Master übernommen werden. Die OBJ-Ausgabe repräsentiert die geschätzte Gesichtsoberfläche einer einzelnen Messung. Für ein frei drehbares Modell fehlen weiterhin kalibrierte Mehransichten, ein gemeinsames Körper- und Halsrig, räumliche Haare und eine separate Mundhöhle. Die Bewegungsauswertung liefert keine Geometrie für unsichtbare Bereiche.
 
 ### Lokales Tonprofil
@@ -52,18 +56,18 @@ Neue v2-Dateien enthalten in `camera.calibration` die Kalibrierung zu Beginn der
 
 ### Sarah in Master
 
-Die lokale Windows-Vorschau bietet [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) mit der [Demostimme Sarah](https://huggingface.co/spaces/Supertone/supertonic-3) an. Das Preset F1 spricht Deutsch mit Tempo 1,0 und 16 Syntheseschritten. Das ist die höchste Qualitätsstufe der Demo. Die Gewichte bleiben lokal und unterliegen der [OpenRAIL-M-Lizenz](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). Das Startskript prüft die SHA-256-Werte der benötigten Dateien. Der Container hat zur Laufzeit keinen Netzwerkzugang. Er hält die Stimme geladen und wärmt sie vor dem ersten Gespräch auf.
+Unter dem bisherigen Namen **Sarah** nutzen Master, Creator und die GNM-Textvorschau [Kartoffel-TinyVoca v0.4 von SebastianBodza](https://huggingface.co/SebastianBodza/Kartoffel-TinyVoca-v0.4) mit der deutschen Stimme `s05` ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Das Startskript prüft die SHA-256-Werte der benötigten Dateien. Der Container hat zur Laufzeit keinen Netzwerkzugang. Er hält die Stimme geladen und wärmt sie vor dem ersten Gespräch auf.
 
 ```powershell
-# Mit NVIDIA-GPU in Docker Desktop. Für CPU-Betrieb -Gpu weglassen.
-pwsh -File scripts/avatar/start-sarah.ps1 -Gpu
+# Standard auf der CPU. Optional mit NVIDIA-GPU über -Gpu.
+pwsh -File scripts/avatar/start-sarah.ps1
 docker logs --tail 1 betaclaw-sarah
 Get-Content scripts/avatar/test_sarah.py -Raw | docker exec -i -w / betaclaw-sarah python -B -
 ```
 
 Bei der ersten CUDA-Initialisierung kann der Start etwa eine Minute dauern. Docker speichert den CUDA-Cache in einem eigenen Volume. Der Dienst startet nach einem Docker-Neustart wieder, sofern er nicht mit `docker stop betaclaw-sarah` gestoppt wurde. In Master die Seite neu laden und unter **Stimme** die Auswahl prüfen. Für eine Probe einen Entwurf schreiben und **Entwurf sprechen** anklicken. Ohne laufenden Dienst bleibt Hedda die deutsche Vorgabe.
 
-Der Gateway prüft über HEAD auf `/__rust/master-preview/voice-sarah` die lokale Verfügbarkeit. POST verwendet dieselbe Herkunftsprüfung, Textgrenze und Sperre wie die Windows-Stimmen. Hedda liefert intern eine Referenz mit Lautzeiten. Der Worker ordnet die Zeitpunkte über den spektralen Verlauf beider Aufnahmen neu zu, entfernt längere Randpausen und gibt nur Sarahs Ton mit angepassten Marken zurück. Das Format bleibt Mono-PCM mit 24 kHz. Die Zeitpunkte sind geschätzt. Supertonic selbst liefert hier keine einzelnen Viseme.
+Der Gateway prüft über HEAD auf `/__rust/master-preview/voice-sarah` die lokale Verfügbarkeit. POST verwendet dieselbe Herkunftsprüfung, Textgrenze und Sperre wie die Windows-Stimmen. Hedda liefert intern eine Referenz mit Lautzeiten. Der Worker ordnet die Zeitpunkte über den spektralen Verlauf beider Aufnahmen neu zu, entfernt längere Randpausen und gibt nur Sarahs Ton mit angepassten Marken zurück. Das Format bleibt Mono-PCM mit 24 kHz. Die Zeitpunkte sind geschätzt. TinyVoca selbst liefert hier keine einzelnen Viseme.
 
 Am 16.12.2026 benötigte der 4,69-Sekunden-Testsatz mit der früheren Einstellung von acht Syntheseschritten bei warmem Modell im Mittel von vier Wiederholungen 0,17 s auf der RTX 5060 Ti und 0,92 s auf der CPU. Die reine Synthese schließt die Zuordnung der Lautzeiten und den Start des Players aus. Im lokalen Hybrid-Test für Neutral und Lächeln lagen zwischen Start des Testablaufs und Einplanung des Tons etwa 0,92 bis 1,17 s. Beide Durchläufe erreichten 30 Bilder/s und je neun Lippenschlüsse bei M/B/P. Diese Prüfung misst die Bewegung relativ zu den übertragenen Marken. Sie ist keine unabhängige phonetische Auswertung.
 
@@ -407,7 +411,7 @@ Nach jedem Versuch hier einen datierten Eintrag ergänzen. Auch Verschlechterung
 
 > **Datum · Laufkennung · Arbeitspaket** — Vergleichslauf und genau eine Änderung. Szene, Versionen, Eingaben und Messmethode. Ergebnis vorher → nachher mit Einheit und Stichprobengröße. Sichtbarer Fehler mit Zeitstelle oder Nutzerurteil. Entscheidung mit Grund, Nachweisort, Kosten und nächster Prüfschritt.
 
-Die privaten Eingaben, Zwischenstände, Versionsdaten und Ergebnisse liegen lokal unter `.local/lam-test`. Zum Wiederholen des [Browsertests](../scripts/avatar/probe-lam.mjs) mit dem bereits erzeugten Modell aus dem Projektverzeichnis ausführen.
+Für den historischen [LAM-Browsertest](../archive/creator-legacy/scripts/avatar/probe-lam.mjs) zuerst das Skript [wiederherstellen](../archive/creator-legacy/INDEX.md#wiederherstellung). Der Aufruf mit dem vorhandenen Modell setzt den Projektstamm als Arbeitsverzeichnis voraus.
 
 ```powershell
 node scripts/avatar/probe-lam.mjs .local/lam-test/avatarz/dist-browser .local/lam-test/result/Master.zip .local/lam-test/replay
@@ -505,11 +509,11 @@ MediaPipe-Abstände in Einheiten eines auf 96 normierten Irisabstands. Die Fehle
 
 Lokale Belege liegen unter `.local/lam-test/history/2026-12-16-renderer-01/`. `Vergleich.mp4` zeigt Vorlage, persönliche Ausgabe und FlashHead Pro. `Training.mp4` isoliert die Erweiterung mit identischer Steuerung. `personal.mp4` und `base.mp4` sind die Einzelvideos. Messungen und Gewichte liegen in `motion-report.json`, `render/timing.json`, `fit/training.json` und `fit/head.pt`.
 
-Für die Wiederholung mit PowerShell 7 benötigt [personal-renderer.ps1](../scripts/avatar/personal-renderer.ps1) einen eigenen Arbeitsordner (`-Run`). Lege dort vorab den geprüften LivePortrait-Checkout unter `LP` und die vier im Skript aufgeführten Gewichtsdateien ab. Das Skript prüft Commit und Prüfsummen lokal. Die GPU-Container laufen ohne Netzwerk.
+Vor der Wiederholung mit PowerShell 7 die [LivePortrait-Gruppe wiederherstellen](../archive/creator-legacy/INDEX.md#wiederherstellung). [personal-renderer.ps1](../archive/creator-legacy/scripts/avatar/personal-renderer.ps1) benötigt einen eigenen Arbeitsordner (`-Run`). Lege dort vorab den geprüften LivePortrait-Checkout unter `LP` und die vier im Skript aufgeführten Gewichtsdateien ab. Das Skript prüft Commit und Prüfsummen lokal. Die GPU-Container laufen ohne Netzwerk.
 
 1. Übergib bei `prepare` das Trainingsmanifest (`-Training`), das Zielporträt (`-Portrait`), den zurückgehaltenen Prüfclip (`-Source`) und die passenden Ausschnitte (`-PortraitCrop`, `-SourceCrop`). Das Manifest ist eine JSON-Liste mit genau drei Einträgen mit `video`, `landmarks`, `crop` und `trackCrop`. Videos und Landmarken müssen neben dem Manifest liegen. Gib die Ausschnitte jeweils als `Größe:x:y` in Quellpixeln an.
 2. Führe nacheinander `train`, `extract` und `render` mit demselben `-Run` aus. Bei `export` werden zusätzlich `-Source`, `-SourceCrop`, `-Pro` und `-ProCrop` für den Vergleich benötigt.
-3. Übergib [measure-personal-renderer.ps1](../scripts/avatar/measure-personal-renderer.ps1) den Arbeitsordner, denselben Prüfclip mit Ausschnitt und die Landmarken des Pro-Vergleichs über `-Run`, `-Source`, `-SourceCrop` und `-ProMarks`.
+3. Übergib [measure-personal-renderer.ps1](../archive/creator-legacy/scripts/avatar/measure-personal-renderer.ps1) den Arbeitsordner, denselben Prüfclip mit Ausschnitt und die Landmarken des Pro-Vergleichs über `-Run`, `-Source`, `-SourceCrop` und `-ProMarks`.
 
 **FlashHead Pro mit leichtem Lächeln · Qualitätslauf vom 16.12.2026**
 

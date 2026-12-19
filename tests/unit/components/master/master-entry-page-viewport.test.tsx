@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MasterConversation } from '@/modules/master/components/MasterConversation';
+import { MasterConversation, Stage } from '@/modules/master/components/MasterConversation';
+import { CreatorPreview, NavigateView } from '@/modules/app-shell/navigation';
+import { AvatarStudio } from '@/modules/master/avatar/AvatarStudio';
+import { neutral } from '@/modules/master/avatar/corrections';
+import { View } from '@/shared/domain/types';
 import { quietAt } from '@/modules/master/components/CompanionPreferences';
 
 const gateway = vi.hoisted(() => ({
@@ -44,9 +48,75 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe('Master conversation', () => {
+  it.each([true, false])(
+    'consumes the one-time Hybrid link with asset available = %s',
+    async (trained) => {
+      vi.stubEnv('NODE_ENV', 'development');
+      api.mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(
+        new Response(null, {
+          status: trained ? 200 : 404,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      );
+      const url = location.href;
+      const state = history.state;
+      history.replaceState({ entry: 1 }, '', '/?view=master&avatar=hybrid&studio=avatar#chat');
+      try {
+        render(
+          <CreatorPreview.Provider value={true}>
+            <Stage
+              state="idle"
+              active={false}
+              preview
+              outputAudioStream={{ subscribe: () => () => {}, observePcm: () => () => {} }}
+            />
+          </CreatorPreview.Provider>,
+        );
+        await screen.findByRole('button', { name: trained ? 'Hybrid' : 'LAM 3D', pressed: true });
+        expect(location.search + location.hash).toBe('?view=master&studio=avatar#chat');
+        expect(history.state).toEqual({ entry: 1 });
+        history.replaceState(null, '', '/?view=master&avatar=hybrid');
+        fireEvent.click(screen.getByRole('button', { name: '3D-Avatar' }));
+        expect(location.search).toBe('?view=master');
+      } finally {
+        history.replaceState(state, '', url);
+      }
+    },
+  );
+
+  it('keeps personal portraits and gates both Creator links independently of LAM assets', async () => {
+    const navigate = vi.fn<(view: View) => void>();
+    const portrait = {
+      file: new File(['mock'], 'portrait.jpg'),
+      width: 512,
+      height: 512,
+      face: [],
+      sha256: 'a'.repeat(64),
+      profile: neutral,
+    };
+    const studio = (allowed: boolean) => (
+      <CreatorPreview.Provider value={allowed}>
+        <NavigateView.Provider value={navigate}>
+          <Stage state="idle" active={false} personal={{ scope: 'p1', portrait }} />
+          <AvatarStudio personaId="p1" />
+        </NavigateView.Provider>
+      </CreatorPreview.Provider>
+    );
+    const ui = render(studio(false));
+    expect(screen.getByText('Mein Porträt')).toBeVisible();
+    expect(screen.queryByText(/Creator/)).toBeNull();
+    await act(async () => ui.rerender(studio(true)));
+    fireEvent.click(screen.getByRole('button', { name: 'Creator' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Creator öffnen' }));
+    expect(navigate.mock.calls).toEqual([[View.CREATOR], [View.CREATOR]]);
+  });
+
   it.each([
     ['Einmal erlauben', true, false],
     ['Immer erlauben', true, true],
@@ -206,6 +276,9 @@ describe('Master conversation', () => {
   });
 
   it('keeps the compact avatar, draft and chat mounted across navigation', async () => {
+    // Local assets alone must not trigger preview model or voice requests.
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', 'lam');
     api.mockImplementationOnce(() => response(session));
     const { rerender } = render(<MasterConversation {...props} />);
     await waitFor(() => expect(draft()).not.toHaveAttribute('readonly'));
@@ -217,6 +290,7 @@ describe('Master conversation', () => {
     rerender(<MasterConversation {...props} />);
     expect(draft()).toHaveValue('Privater Text');
     expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0][0]).toBe('/api/master/conversations');
   });
 
   it('creates a personal conversation on first send and saves the preference before sending text', async () => {

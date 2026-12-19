@@ -1,0 +1,7 @@
+FROM betaclaw-ehm:local AS splats
+FROM betaclaw-ehm:tracker
+COPY --from=splats /opt/conda/lib/python3.11/site-packages/gsplat/ /opt/conda/lib/python3.11/site-packages/gsplat/
+COPY --from=splats /opt/conda/lib/python3.11/site-packages/jaxtyping/ /opt/conda/lib/python3.11/site-packages/jaxtyping/
+COPY --from=splats /opt/conda/lib/python3.11/site-packages/wadler_lindig/ /opt/conda/lib/python3.11/site-packages/wadler_lindig/
+RUN python -c "import cv2, torch, gsplat.csrc, mediapipe; from torchvision.models.optical_flow import raft_large"
+ENTRYPOINT ["python", "-Bu"]

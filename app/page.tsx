@@ -2,34 +2,58 @@
 
 import { useEffect, useState } from 'react';
 import AppShell from '@/modules/app-shell/AppShell';
-import { View } from '@/shared/domain/types';
-import { resolveDefaultViewFromConfig } from '@/shared/config/uiRuntimeConfig';
+import { loadConfigFromApi } from '@/components/config/apiClient';
+import { CreatorPreview } from '@/modules/app-shell/navigation';
+import { getGatewayClient } from '@/modules/gateway/ws-client';
+import { resolveInitialNavigation } from '@/shared/config/uiRuntimeConfig';
 
 export default function HomePage() {
-  const [initialView, setInitialView] = useState<View | null>(null);
+  const [navigation, setNavigation] = useState<ReturnType<typeof resolveInitialNavigation>>();
 
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get('view');
-    const preview = requested === View.CREATOR || requested === View.MASTER ? requested : null;
-    let cancelled = false;
-    fetch('/api/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled) {
-          setInitialView(preview ?? resolveDefaultViewFromConfig(data?.config));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInitialView(preview ?? View.DASHBOARD);
+    let generation = 0;
+    let needsRecheck = false;
+    let expiry: number | undefined;
+
+    function applyConfig(payload: unknown) {
+      window.clearTimeout(expiry);
+      expiry = undefined;
+      const next = resolveInitialNavigation(requested, payload);
+      setNavigation((previous) =>
+        previous ? { ...previous, creatorPreview: next.creatorPreview } : next,
+      );
+    }
+
+    async function refresh() {
+      const current = generation;
+      const result = await loadConfigFromApi().catch(() => null);
+      if (current === generation) applyConfig(result?.response.ok ? result.payload : null);
+    }
+
+    void refresh();
+    const unsubscribe =
+      process.env.NODE_ENV === 'development' &&
+      getGatewayClient().onStateChange((state) => {
+        if (state === 'reconnecting' || state === 'disconnected') {
+          generation++;
+          needsRecheck = true;
+          if (state === 'disconnected') applyConfig(null);
+          // Keep the mounted Creator only briefly while the gateway revalidates access.
+          else expiry ??= window.setTimeout(() => applyConfig(null), 5000);
+        } else if (state === 'connected' && needsRecheck) {
+          needsRecheck = false;
+          void refresh();
         }
       });
     return () => {
-      cancelled = true;
+      generation++;
+      window.clearTimeout(expiry);
+      if (unsubscribe) unsubscribe();
     };
   }, []);
 
-  if (initialView === null) {
+  if (!navigation) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] text-zinc-400">
         <div className="text-sm">Lade Konfiguration...</div>
@@ -37,5 +61,9 @@ export default function HomePage() {
     );
   }
 
-  return <AppShell initialView={initialView} />;
+  return (
+    <CreatorPreview.Provider value={navigation.creatorPreview}>
+      <AppShell initialView={navigation.initialView} />
+    </CreatorPreview.Provider>
+  );
 }

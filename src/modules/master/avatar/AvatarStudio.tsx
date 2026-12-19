@@ -2,7 +2,7 @@
 
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useConfirmDialog } from '@/components/shared/ConfirmDialogProvider';
-import { NavigateView } from '../../app-shell/navigation';
+import { CreatorPreview, NavigateView } from '../../app-shell/navigation';
 import { View } from '@/shared/domain/types';
 import { forgetPortrait, preferAvatar, useActivePortrait } from './personalPortrait';
 import {
@@ -88,6 +88,7 @@ function ModelDetails({ model }: { model: AvatarModel }) {
 
 function Studio({ personaId }: { personaId: string }) {
   const navigate = useContext(NavigateView);
+  const creatorPreview = useContext(CreatorPreview);
   const confirm = useConfirmDialog();
   const personal = useActivePortrait(personaId);
   const portrait = personal?.portrait;
@@ -229,10 +230,12 @@ function Studio({ personaId }: { personaId: string }) {
           {portrait
             ? portrait.file.name +
               (personal.mode === 'standard' ? ' · gespeichert' : ' · im Gespräch aktiv')
-            : 'Erstelle im Creator ein bewegliches Porträt aus deinem Foto.'}
+            : creatorPreview
+              ? 'Erstelle im Creator ein bewegliches Porträt aus deinem Foto.'
+              : 'Kein Porträt gespeichert.'}
         </p>
         <div className="flex flex-wrap gap-2">
-          {navigate && (
+          {creatorPreview && navigate && (
             <button className={button} type="button" onClick={() => navigate(View.CREATOR)}>
               Creator öffnen
             </button>
@@ -255,8 +258,9 @@ function Studio({ personaId }: { personaId: string }) {
                   if (
                     await confirm({
                       title: 'Aktiviertes Porträt entfernen?',
-                      description:
-                        'Master verwendet danach den 3D-Avatar. Der Creator-Entwurf bleibt erhalten.',
+                      description: creatorPreview
+                        ? 'Master verwendet danach den 3D-Avatar. Der Creator-Entwurf bleibt erhalten.'
+                        : 'Master verwendet danach den 3D-Avatar.',
                       tone: 'danger',
                       confirmLabel: 'Entfernen',
                       cancelLabel: 'Abbrechen',

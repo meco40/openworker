@@ -4,10 +4,10 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-
 
 LANDMARKS = [33, 133, 362, 263, 159, 145, 386, 374, 1, 6, 10, 152, 234, 454,
              61, 291, 13, 14, 0, 17, 468, 473]
@@ -101,6 +101,20 @@ class Clip:
     xy: np.ndarray
     side: int
     excluded_us: list = field(default_factory=list)
+    evaluation_scan: dict | None = None
+
+    def evaluation_coverage(self):
+        begin = self.evaluation_scan["firstSampledUs"] if self.evaluation_scan else self.times[0]
+        end = self.evaluation_scan["lastSampledUs"] if self.evaluation_scan else self.times[-1]
+        bounds = (begin, *self.times, end)
+        left, right = max(pairwise(bounds), key=lambda pair: pair[1] - pair[0])
+        return {
+            "sampled": self.evaluation_scan["sampled"] if self.evaluation_scan else None,
+            "accepted": self.evaluation_scan["accepted"] if self.evaluation_scan else None,
+            "evaluated": len(self.times),
+            "longestIntervalWithoutEvaluationUs": [left, right],
+            "scanBoundsKnown": self.evaluation_scan is not None,
+        }
 
     def pixels(self):
         return np.memmap(self.rgb, dtype=np.uint8, mode="r",
@@ -136,7 +150,10 @@ def appearance(manifest, subject, *, fit_only=False):
     seen = set()
     for i, record in enumerate(source, 1):
         require(same_fields(record, "role rgb sourceSha256 rows") or
-                (not fit_only and same_fields(record, "role rgb sourceSha256 rows excludedUs")),
+                (not fit_only and (
+                    same_fields(record, "role rgb sourceSha256 rows excludedUs") or
+                    same_fields(record, "role rgb sourceSha256 rows evaluationScan")
+                )),
                 "Unexpected appearance clip fields")
         role, name, digest = record["role"], record["rgb"], record["sourceSha256"]
         require(role in (("train",) if fit_only else ("train", "test")) and
@@ -156,7 +173,16 @@ def appearance(manifest, subject, *, fit_only=False):
                     all(type(x) is int for x in pair) and previous_end <= pair[0] < pair[1] <= 180_000_000 and
                     not any(pair[0] <= t < pair[1] for t in times), "Invalid or ignored training exclusion")
             previous_end = pair[1]
-        (train if role == "train" else test).append(Clip(role, path, digest, times, xy, side, exclusions))
+        scan = record.get("evaluationScan")
+        if "evaluationScan" in record:
+            require(role == "test" and same_fields(scan, "sampled accepted firstSampledUs lastSampledUs") and
+                    all(type(v) is int for v in scan.values()) and
+                    len(times) <= scan["accepted"] <= scan["sampled"] <= 180 and
+                    0 <= scan["firstSampledUs"] <= times[0] < times[-1] <= scan["lastSampledUs"] <= 180_000_000 and
+                    (scan["accepted"] < scan["sampled"] or
+                     (scan["firstSampledUs"] == times[0] and scan["lastSampledUs"] == times[-1])),
+                    "Invalid evaluation scan coverage")
+        (train if role == "train" else test).append(Clip(role, path, digest, times, xy, side, exclusions, scan))
     if fit_only:
         return Appearance(subject, side, train, None)
     require(1 <= len(train) <= 5 and len(test) == 1, "Need separate target fitting and evaluation clips")

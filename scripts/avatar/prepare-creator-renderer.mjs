@@ -297,6 +297,14 @@ async function prepare(kind, { subject, clips, photos }, output, size, maxRows, 
             excludedUs: clip.exclusions.ranges.map((r) => [r.startUs, r.endUs]),
           }),
           sourceSha256,
+          ...(clip.role === 'target-eval' && {
+            evaluationScan: {
+              sampled: candidates.length,
+              accepted: accepted.length,
+              firstSampledUs: candidates[0].ptsUs,
+              lastSampledUs: candidates.at(-1).ptsUs,
+            },
+          }),
           rows: final.map(({ ptsUs, xy }) => ({ ptsUs, xy })),
         });
       } else {

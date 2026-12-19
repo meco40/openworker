@@ -56,11 +56,27 @@ const HOP_BY_HOP: &[&str] = &[
 const PROXY_MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn build_router(state: SharedState) -> Router {
-    let local_proxy = state.config.hostname == "127.0.0.1"
-        && std::env::var("BETACLAW_UI_MODE").as_deref() == Ok("proxy");
-    let dev_port = development_port(
+    build_router_with_env(
+        state,
+        std::env::var("BETACLAW_UI_MODE").ok().as_deref(),
         std::env::var("NODE_ENV").as_deref() == Ok("production"),
         std::env::var_os("BETACLAW_DEV_GATEWAY_PORT").as_deref(),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct CreatorPreview;
+
+pub(crate) fn build_router_with_env(
+    state: SharedState,
+    ui_mode: Option<&str>,
+    production: bool,
+    published: Option<&std::ffi::OsStr>,
+) -> Router {
+    let local_proxy = state.config.hostname == "127.0.0.1" && ui_mode == Some("proxy");
+    let dev_port = development_port(
+        production,
+        published,
         local_proxy.then_some(state.config.port),
     );
     // Fallback for families that are switched to the proxy. The cutover gate reads it
@@ -91,10 +107,12 @@ pub fn build_router(state: SharedState) -> Router {
     let router = if let Some(port) =
         dev_port.filter(|_| local_proxy && !state.config.require_auth && !state.config.demo_mode)
     {
-        router.route(
-            "/__rust/master-preview/{asset}",
-            avatar_preview::routes(port),
-        )
+        router
+            .route(
+                "/__rust/master-preview/{asset}",
+                avatar_preview::routes(port),
+            )
+            .layer(Extension(CreatorPreview))
     } else {
         router
     };

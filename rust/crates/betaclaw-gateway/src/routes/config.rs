@@ -11,14 +11,14 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use betaclaw_core::gateway_config::{
     redact_gateway_config_secrets, to_gateway_config_display_path, GatewayConfigError,
 };
 use serde_json::{json, Value};
 
 use crate::auth_gate::{unauthorized_response, user_id_from_headers};
-use crate::proxy::proxy_to_upstream;
+use crate::proxy::{proxy_to_upstream, CreatorPreview};
 use crate::state::SharedState;
 
 const INVALID_BODY: &str = "Invalid JSON body. Expected object.";
@@ -31,7 +31,11 @@ pub fn router() -> Router<SharedState> {
 }
 
 /// `GET /api/config`
-async fn get_config(State(state): State<SharedState>, headers: HeaderMap) -> Response {
+async fn get_config(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    preview: Option<Extension<CreatorPreview>>,
+) -> Response {
     let Some(user_id) = user_id_from_headers(&headers) else {
         return unauthorized_response();
     };
@@ -45,15 +49,18 @@ async fn get_config(State(state): State<SharedState>, headers: HeaderMap) -> Res
                 revision = %loaded.revision,
                 "gateway config loaded"
             );
-            Json(json!({
+            let mut body = json!({
                 "ok": true,
                 "config": redact_gateway_config_secrets(&loaded.config),
                 "source": loaded.source.as_str(),
                 "displayPath": to_gateway_config_display_path(&loaded.path),
                 "warnings": loaded.warnings,
                 "revision": loaded.revision,
-            }))
-            .into_response()
+            });
+            if preview.is_some() {
+                body["capabilities"] = json!({"creatorPreview": true});
+            }
+            Json(body).into_response()
         }
         Err(error) => {
             let (status, body) = failure(&error, "Unable to load config.");
@@ -202,6 +209,71 @@ mod tests {
             "__REDACTED__"
         );
         assert_eq!(body["revision"].as_str().map(str::len), Some(16));
+    }
+
+    #[tokio::test]
+    async fn creator_preview_matches_the_mounted_route() {
+        use axum::body::{to_bytes, Body};
+        use axum::extract::ConnectInfo;
+        use axum::http::Request;
+        use std::net::SocketAddr;
+        use std::sync::Arc;
+        use tower::ServiceExt;
+
+        let scratch = ScratchDir::new();
+        let mut state = state_with(&scratch, |config| {
+            config.mc_api_token = Some("test-token".into());
+        });
+        let original = load(&state).await;
+        let local = "127.0.0.1";
+        for (host, mode, production, auth, demo, enabled) in [
+            (local, "proxy", false, false, false, cfg!(debug_assertions)),
+            (local, "proxy", true, false, false, false),
+            (local, "proxy", false, true, false, false),
+            (local, "proxy", false, false, true, false),
+            (local, "static", false, false, false, false),
+            ("0.0.0.0", "proxy", false, false, false, false),
+        ] {
+            let config = &mut Arc::get_mut(&mut state).unwrap().config;
+            config.hostname = host.into();
+            config.require_auth = auth;
+            config.demo_mode = demo;
+            let mut expected = original.clone();
+            if enabled {
+                expected["capabilities"] = json!({"creatorPreview": true});
+            }
+            // A published dev port alone must never enable the preview.
+            let app = crate::proxy::build_router_with_env(
+                state.clone(),
+                Some(mode),
+                production,
+                Some("3002".as_ref()),
+            )
+            .reset_fallback();
+            let request = |path: &str| {
+                Request::get(path)
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4000))))
+                    .header("host", "betaclaw.localhost:3002")
+                    .header("sec-fetch-site", "same-origin")
+                    .header("authorization", "Bearer test-token")
+                    .body(Body::empty())
+                    .unwrap()
+            };
+            let preview = app
+                .clone()
+                .oneshot(request("/__rust/master-preview/motion.json"))
+                .await
+                .unwrap();
+            assert_eq!(preview.status().as_u16(), if enabled { 200 } else { 404 });
+            let response = app
+                .oneshot(request("/api/config?creatorPreview=true"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            assert_eq!(bytes, serde_json::to_vec(&expected).unwrap());
+        }
     }
 
     #[tokio::test]
