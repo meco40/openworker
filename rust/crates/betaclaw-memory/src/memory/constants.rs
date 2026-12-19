@@ -12,8 +12,8 @@ pub const MAX_IMPORTANCE: f64 = 5.0;
 pub const FORGET_NEGATIVE_FEEDBACK_THRESHOLD: f64 = 3.0;
 /// `FORGET_CONFIDENCE_THRESHOLD` from `constants.ts:6`.
 pub const FORGET_CONFIDENCE_THRESHOLD: f64 = 0.15;
-/// `MEM0_SCORE_THRESHOLD` from `constants.ts:7`.
-pub const MEM0_SCORE_THRESHOLD: f64 = 0.3;
+/// `MEMORY_SCORE_THRESHOLD` from `constants.ts:7`.
+pub const MEMORY_SCORE_THRESHOLD: f64 = 0.3;
 
 #[cfg(test)]
 mod tests {
@@ -29,6 +29,6 @@ mod tests {
         assert_eq!(MAX_IMPORTANCE, 5.0);
         assert_eq!(FORGET_NEGATIVE_FEEDBACK_THRESHOLD, 3.0);
         assert_eq!(FORGET_CONFIDENCE_THRESHOLD, 0.15);
-        assert_eq!(MEM0_SCORE_THRESHOLD, 0.3);
+        assert_eq!(MEMORY_SCORE_THRESHOLD, 0.3);
     }
 }

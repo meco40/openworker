@@ -6,7 +6,7 @@
 //! - `AutomationRuntime` (15 s default tick + SQLite lease in `automation_scheduler_lease`)
 //! - `KnowledgeRuntimeLoop` (`build_knowledge_runtime_loop`)
 //! - World-Model workers (`OutboxDispatcher`, `run_prospective_runtime_once`,
-//!   `EmbeddingWorker`, `ProjectionRetryWorker`)
+//!   the Hindsight sync worker, `ProjectionRetryWorker`)
 //! - Ordered graceful shutdown on `SIGTERM` / `SIGINT`.
 
 use std::collections::HashMap;
@@ -49,19 +49,13 @@ use betaclaw_core::memory::runtime::{
 };
 use betaclaw_core::memory::service::{MemoryService, MemoryServiceDependencies, MemoryStoreInput};
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
-use betaclaw_core::memory::types::{Mem0Client, MemoryType};
+use betaclaw_core::memory::types::{MemoryClient, MemoryType};
 use betaclaw_core::messages_store::types::{ChannelBinding, ChannelType, StoredMessage};
 use betaclaw_core::messages_store::MessagesStore;
 use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::personas::telegram_bots::PersonaTelegramBotRegistry;
 use betaclaw_core::world_model::config::{resolve_world_model_config, WorldModelConfig};
 use betaclaw_core::world_model::db::{BoxFuture, PgExecutor};
-use betaclaw_core::world_model::embeddings::embedding_worker::{
-    EmbeddingWorker, EmbeddingWorkerDeps, EmbeddingWorkerHandle, ScopeProvider,
-};
-use betaclaw_core::world_model::embeddings::provider::configured_embedding_provider;
-use betaclaw_core::world_model::graphiti::client::{GraphitiClientConfig, GraphitiRestClient};
-use betaclaw_core::world_model::graphiti::projector::create_graphiti_projector_handler;
 use betaclaw_core::world_model::migrations::MigrationSettings;
 use betaclaw_core::world_model::outbox_dispatcher::{OutboxDispatcher, OutboxHandlerPorts};
 use betaclaw_core::world_model::production_guard::{
@@ -99,7 +93,7 @@ pub const DEFAULT_AUTOMATION_MAX_ATTEMPTS: i64 = 3;
 pub const DEFAULT_AUTOMATION_AUTO_PAUSE_FAILURES: i64 = 10;
 /// Default retry backoff schedule (`src/server/automation/runtime.ts:34`).
 pub const DEFAULT_AUTOMATION_RETRY_BACKOFF_MS: [u64; 3] = [30_000, 120_000, 600_000];
-/// Default interval for the World-Model embedding and projection retry workers (`scheduler.ts:92-94`).
+/// Default interval of the World-Model projection retry worker (`scheduler.ts:92-94`).
 pub const DEFAULT_WORLD_MODEL_WORKER_INTERVAL_MS: u64 = 30_000;
 
 /// Options of [`AutomationRuntime`], mirroring `AutomationRuntimeOptions` in
@@ -344,7 +338,6 @@ pub struct SchedulerRuntime {
     pub knowledge_loop: KnowledgeRuntimeLoop,
     outbox_dispatcher: Option<Arc<OutboxDispatcher>>,
     prospective_timer: Mutex<Option<BackgroundTask>>,
-    embedding_worker: Option<EmbeddingWorkerHandle>,
     hindsight: Option<BackgroundTask>,
     projection_retry_worker: Option<ProjectionRetryWorkerHandle>,
     workspace_cleanup: Option<crate::workspace_cleanup::WorkspaceCleanupHandle>,
@@ -370,9 +363,6 @@ impl SchedulerRuntime {
             .take();
         if let Some(task) = prospective {
             task.stop().await;
-        }
-        if let Some(worker) = &self.embedding_worker {
-            worker.stop();
         }
         if let Some(worker) = &self.projection_retry_worker {
             worker.stop();
@@ -407,11 +397,10 @@ pub async fn start_scheduler_runtime(
     let world_model_config = resolve_world_model_config(&env);
     let mut outbox_dispatcher = None;
     let mut prospective_timer = None;
-    let mut embedding_worker = None;
     let mut hindsight = None;
     let mut projection_retry_worker = None;
 
-    if world_model_config.enabled || world_model_config.e2e_enabled {
+    if world_model_config.enabled {
         match state.get_world_model_pg_executor(&world_model_config).await {
             Ok(executor) => {
                 let transport: Arc<dyn HttpTransport> =
@@ -482,50 +471,24 @@ pub async fn start_scheduler_runtime(
                     task: prospective_task,
                 });
 
-                // 3. EmbeddingWorker (`scheduler.ts:91-93`).
-                // Without EMBEDDING_* settings the Model Hub embeds (`provider.ts:95`).
-                let model_hub_http = state.upstream.clone();
-                let model_hub_fallback = move || {
-                    crate::model_hub_embedding::model_hub_embedding_provider(model_hub_http.clone())
-                };
-                let embedding_env = env.clone();
-                let embedding_transport = transport.clone();
-                let resolve_provider = Arc::new(move || {
-                    configured_embedding_provider(
-                        &embedding_env,
-                        embedding_transport.clone(),
-                        Some(&model_hub_fallback),
-                    )
-                });
+                // 3. Hindsight sync worker over every runtime scope.
                 let scope_exec = executor.clone();
                 let scope_env = env.clone();
                 let scope_role = world_model_config.runtime_role;
-                let scope_provider: ScopeProvider = Arc::new(move || {
-                    let exec = Arc::clone(&scope_exec);
-                    let env = scope_env.clone();
-                    Box::pin(async move {
-                        list_runtime_world_model_scopes(&env, Some(exec.as_ref()), scope_role).await
-                    })
-                });
-                if world_model_config.mode.is_canonical() {
-                    hindsight = Some(crate::hindsight::start(
-                        executor.clone(),
-                        scope_provider,
-                        world_model_config.database_url.clone(),
-                    ));
-                } else {
-                    let emb_worker = Arc::new(EmbeddingWorker::new(
-                        executor.clone(),
-                        world_model_config.clone(),
-                        env.clone(),
-                        resolve_provider,
-                        EmbeddingWorkerDeps::default(),
-                        Some(scope_provider),
-                    ));
-                    embedding_worker =
-                        Some(emb_worker.start(DEFAULT_WORLD_MODEL_WORKER_INTERVAL_MS));
-                    tracing::info!("[automation-scheduler] world-model embedding worker started");
-                }
+                let scope_provider: betaclaw_core::world_model::scope::ScopeProvider =
+                    Arc::new(move || {
+                        let exec = Arc::clone(&scope_exec);
+                        let env = scope_env.clone();
+                        Box::pin(async move {
+                            list_runtime_world_model_scopes(&env, Some(exec.as_ref()), scope_role)
+                                .await
+                        })
+                    });
+                hindsight = Some(crate::hindsight::start(
+                    executor.clone(),
+                    scope_provider,
+                    world_model_config.database_url.clone(),
+                ));
 
                 // 4. ProjectionRetryWorker (`scheduler.ts:94-95`).
                 let memory_sink: Arc<dyn MemoryFactSink> = Arc::new(SchedulerMemoryFactSink {
@@ -584,7 +547,6 @@ pub async fn start_scheduler_runtime(
         knowledge_loop,
         outbox_dispatcher,
         prospective_timer: Mutex::new(prospective_timer),
-        embedding_worker,
         hindsight,
         projection_retry_worker,
         workspace_cleanup,
@@ -598,12 +560,6 @@ fn build_outbox_handler_ports(
     env: &HashMap<String, String>,
     transport: Arc<dyn HttpTransport>,
 ) -> Result<OutboxHandlerPorts, String> {
-    let graphiti_client = Arc::new(GraphitiRestClient::new(
-        GraphitiClientConfig::from_env(),
-        transport.clone(),
-    ));
-    let graphiti_projector = create_graphiti_projector_handler(graphiti_client);
-
     let messages_db_path = state.config.messages_db_path.clone();
     let list_bindings: ListChannelBindings =
         Arc::new(move |user_id: &str| -> Vec<ChannelBinding> {
@@ -726,7 +682,6 @@ fn build_outbox_handler_ports(
     );
 
     Ok(OutboxHandlerPorts {
-        graphiti_projector,
         proactive_question,
         proactive_intent_fired,
     })
@@ -741,12 +696,12 @@ struct SchedulerMemoryFactSink {
 impl MemoryFactSink for SchedulerMemoryFactSink {
     fn store_fact<'a>(&'a self, fact: RetryMemoryFact) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let client: Box<dyn Mem0Client + Send> = match configured_provider(&self.env) {
+            let client: Box<dyn MemoryClient + Send> = match configured_provider(&self.env) {
                 ConfiguredProvider::Postgres => {
                     Box::new(PostgresMemoryClient::new(self.executor.clone()))
                 }
                 ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
-                    .map(|client| Box::new(client) as Box<dyn Mem0Client + Send>)
+                    .map(|client| Box::new(client) as Box<dyn MemoryClient + Send>)
                     .map_err(|error| error.to_string())?,
             };
             let lifecycle = self.state.memory_lifecycle_bus.clone();
@@ -958,6 +913,7 @@ fn parse_retry_extraction(
         facts: str_vec(raw.get("facts")),
         fact_evidence: serde_json::from_value(raw["factEvidence"].clone()).unwrap_or_default(),
         fact_subjects: serde_json::from_value(raw["factSubjects"].clone()).unwrap_or_default(),
+        fact_keys: serde_json::from_value(raw["factKeys"].clone()).unwrap_or_default(),
         teaser: raw
             .get("teaser")
             .and_then(Value::as_str)

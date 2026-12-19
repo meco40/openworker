@@ -52,7 +52,7 @@ use betaclaw_core::memory::service::{
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
 use betaclaw_core::memory::types::{
-    js_number, Mem0Client, MemoryMetadata, MemoryType, LEGACY_LOCAL_USER_ID,
+    js_number, MemoryClient, MemoryMetadata, MemoryType, LEGACY_LOCAL_USER_ID,
 };
 use betaclaw_core::messages_store::types::Conversation;
 use betaclaw_core::world_model::config::resolve_world_model_config;
@@ -145,17 +145,17 @@ impl MemoryClientFactory for GatewayMemoryClientFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-    ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
+    ) -> Result<Box<dyn MemoryClient>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
-                .map(|client| Box::new(client) as Box<dyn Mem0Client>)
+                .map(|client| Box::new(client) as Box<dyn MemoryClient>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
             ConfiguredProvider::Postgres => self
                 .postgres_executor
                 .as_ref()
                 .map(|executor| {
-                    Box::new(crate::model_hub_embedding::canonical_memory_client(Arc::clone(executor)))
-                        as Box<dyn Mem0Client>
+                    Box::new(betaclaw_core::memory::postgres::PostgresMemoryClient::new(Arc::clone(executor)))
+                        as Box<dyn MemoryClient>
                 })
                 .ok_or_else(|| {
                     MemoryRuntimeError::Configuration(
@@ -917,7 +917,7 @@ async fn handle_post(
                 workspace_id: parsed.workspace_id.unwrap_or_default(),
             };
             let result = async {
-                let client = crate::hindsight::Hindsight::configured()?;
+                let client = crate::hindsight::Hindsight::shared()?;
                 let db = state
                     .get_world_model_pg_executor(&config)
                     .await
@@ -959,20 +959,7 @@ async fn handle_post(
             Ok(parsed) => parsed,
             Err(error) => return error_response(error),
         };
-        let mut metadata = empty_metadata();
-        if args.get("purpose").and_then(Value::as_str) == Some("goal")
-            && parsed.node_type == MemoryType::Fact
-        {
-            metadata.insert("purpose".into(), json!("goal"));
-        }
-        if let Some(key) = args
-            .get("factKey")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|k| !k.is_empty() && k.len() <= 100)
-        {
-            metadata.insert("factKey".into(), json!(key));
-        }
+        let metadata = store_metadata(&args, parsed.node_type == MemoryType::Fact);
         let node = match service.store_memory(&MemoryStoreInput {
             persona_id: parsed.persona_id,
             workspace_id: parsed.workspace_id,
@@ -1223,6 +1210,23 @@ pub fn router() -> Router<SharedState> {
     )
 }
 
+/// The metadata a `core_memory_store` call may set: a goal purpose for facts and a
+/// fact key of the closed vocabulary. Any other key is ignored.
+fn store_metadata(args: &Map<String, Value>, fact: bool) -> Map<String, Value> {
+    let mut metadata = empty_metadata();
+    if fact && args.get("purpose").and_then(Value::as_str) == Some("goal") {
+        metadata.insert("purpose".into(), json!("goal"));
+    }
+    if let Some(key) = args
+        .get("factKey")
+        .and_then(Value::as_str)
+        .and_then(betaclaw_core::world_model::vocabulary::fact_key)
+    {
+        metadata.insert("factKey".into(), json!(key));
+    }
+    metadata
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
@@ -1235,6 +1239,21 @@ mod tests {
     use betaclaw_core::world_model::db::UnconfiguredPgExecutor;
 
     static MEMORY_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[test]
+    fn store_metadata_keeps_only_vocabulary_fact_keys() {
+        let keyed = store_metadata(
+            &object_or_empty(Some(&json!({"factKey":" Wohnort ","purpose":"goal"}))),
+            true,
+        );
+        assert_eq!(keyed["factKey"], "wohnort");
+        assert_eq!(keyed["purpose"], "goal");
+        let other = store_metadata(
+            &object_or_empty(Some(&json!({"factKey":"hobby","purpose":"goal"}))),
+            false,
+        );
+        assert!(other.get("factKey").is_none() && other.get("purpose").is_none());
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "Run separately with disposable PostgreSQL app URL and canonical mode"]

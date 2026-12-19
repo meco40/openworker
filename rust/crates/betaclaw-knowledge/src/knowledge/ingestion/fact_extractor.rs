@@ -9,7 +9,7 @@
 //! | `processMeetingLedger` (`:90-124`) | [`process_meeting_ledger`] |
 //! | `storeFacts` (`:129-359`) | [`store_facts`] |
 //! | `MemoryServiceLike` / `KnowledgeRepositoryLike` arguments | [`MemoryFactService`], [`WorldModelPort`] |
-//! | `isMem0FactualWriteBlocked()` (`:24`) | [`WorldModelPort::is_mem0_factual_write_blocked`] |
+//! | `isMem0FactualWriteBlocked()` (`:24`) | [`WorldModelPort::is_factual_memory_write_blocked`] |
 //!
 //! # Deviations
 //!
@@ -31,7 +31,7 @@ use crate::knowledge::correction_detector::{detect_correction, CorrectionType};
 use crate::knowledge::emotion_tracker::EmotionalState;
 use crate::knowledge::extractor::{detect_fact_subject, FactSubject, KnowledgeExtractionResult};
 use crate::knowledge::ingestion::constants::{
-    DEFAULT_TOPIC_KEY, MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW, MEM0_STORE_FACT_TIMEOUT_MS,
+    DEFAULT_TOPIC_KEY, MEM0_STORE_FACT_TIMEOUT_MS, MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW,
 };
 use crate::knowledge::ingestion::quality_checks::{
     collect_user_rule_evidence_texts, infer_source_end, infer_source_start,
@@ -370,7 +370,7 @@ where
     // ── Phase 2: store sequentially with a per-window circuit breaker ──────
     // In canonical mode factual facts are not written to Mem0; PostgreSQL is the
     // source of truth. The window counts as projected so the checkpoint advances.
-    if world_model.is_mem0_factual_write_blocked() {
+    if world_model.is_factual_memory_write_blocked() {
         let blocked_count = prepared.len();
         info!(
             blocked_count,
@@ -392,7 +392,7 @@ where
 
     for index in 0..prepared.len() {
         // Per-window circuit breaker.
-        if consecutive_failures >= MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW {
+        if consecutive_failures >= MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW {
             let remaining = prepared.len() - index;
             warn!(
                 consecutive_failures,
@@ -502,6 +502,7 @@ mod tests {
         KnowledgeExtractionResult {
             fact_evidence: Default::default(),
             fact_subjects: Default::default(),
+            fact_keys: Default::default(),
             facts: vec![],
             teaser: String::new(),
             episode: String::new(),
@@ -794,7 +795,7 @@ mod tests {
         .await;
         assert_eq!(
             memory.calls.load(std::sync::atomic::Ordering::SeqCst),
-            MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW
+            MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW
         );
         assert_eq!(result.fail_count, 2);
         assert_eq!(result.pending_count, 3);

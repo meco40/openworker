@@ -7,7 +7,7 @@
 //! | (`migrate()` of the repository)                | [`migrations`]           |
 //!
 //! The repository owns the two tables `memory_nodes` and `memory_node_history`;
-//! the client wraps it in the provider contract (`Mem0Client`) that the memory
+//! the client wraps it in the provider contract (`MemoryClient`) that the memory
 //! service consumes. Splitting the two is deliberate: the repository has no
 //! provider semantics, and the client is where the tenant scope and the
 //! workspace matching live.

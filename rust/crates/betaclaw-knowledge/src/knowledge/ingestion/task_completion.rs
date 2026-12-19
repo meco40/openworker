@@ -11,14 +11,14 @@
 //!
 //! * `new Date().toISOString()` is read once per call, not once per action item.
 //!   The value only fills `createdAt` of a tracked task that is matched in memory.
-//! * `setTimeout(MEM0_RATE_LIMIT_DELAY_MS)` becomes [`tokio::time::sleep`].
+//! * `setTimeout(MEMORY_RATE_LIMIT_DELAY_MS)` becomes [`tokio::time::sleep`].
 
 use std::time::Duration;
 
 use serde_json::{json, Map};
 use tracing::debug;
 
-use crate::knowledge::ingestion::constants::{DEFAULT_TOPIC_KEY, MEM0_RATE_LIMIT_DELAY_MS};
+use crate::knowledge::ingestion::constants::{DEFAULT_TOPIC_KEY, MEMORY_RATE_LIMIT_DELAY_MS};
 use crate::knowledge::ingestion::types::{FactStoreInput, MemoryFactService};
 use crate::knowledge::ingestion::world_model_port::WorldModelPort;
 use crate::knowledge::ingestion_cursor::IngestionWindow;
@@ -70,7 +70,7 @@ where
     }
     // In canonical mode a task completion is a canonical task transition, not a
     // factual Mem0 entry.
-    if world_model.is_mem0_factual_write_blocked() {
+    if world_model.is_factual_memory_write_blocked() {
         return Vec::new();
     }
 
@@ -117,7 +117,7 @@ where
         };
 
         // Rate limit between Mem0 store calls.
-        tokio::time::sleep(Duration::from_millis(MEM0_RATE_LIMIT_DELAY_MS)).await;
+        tokio::time::sleep(Duration::from_millis(MEMORY_RATE_LIMIT_DELAY_MS)).await;
         let content = format!("Aufgabe erledigt: {}", completion.task.title);
         let mut metadata = Map::new();
         metadata.insert("topicKey".into(), json!(topic_key));

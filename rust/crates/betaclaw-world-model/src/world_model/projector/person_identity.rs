@@ -61,6 +61,12 @@ fn matches_known(known: &ProjectedEntity, incoming: &ProjectedEntity) -> bool {
         || (known.owner == incoming.owner
             && family_role(&name).is_none()
             && known.aliases.iter().any(|a| key(a) == name))
+        // A lone first name refers to the full name of the same owner that starts
+        // with it. Several such names leave more than one candidate, so no merge.
+        || (known.owner == incoming.owner
+            && family_role(&name).is_none()
+            && !name.contains(' ')
+            && known_name.split_once(' ').is_some_and(|(first, _)| first == name))
 }
 
 fn reconcile(known: &mut Vec<ProjectedEntity>, incoming: &mut ProjectedEntity) {
@@ -460,6 +466,27 @@ mod tests {
         assert_eq!(known.len(), 1);
         assert_eq!(incoming.owner, "user");
         assert_eq!(incoming.aliases, ["Herr Sommer"]);
+    }
+
+    #[test]
+    fn a_first_name_joins_the_one_full_name_of_the_same_owner() {
+        let mut known = vec![person("Ada Lovelace", "user")];
+        let mut ada = person("Ada", "user");
+        reconcile(&mut known, &mut ada);
+        assert_eq!(ada.canonical_name, "Ada Lovelace");
+        assert_eq!(ada.aliases, ["Ada"]);
+        assert_eq!(known.len(), 1);
+
+        known.push(person("Ada Meier", "user"));
+        let mut unclear = person("Ada", "user");
+        reconcile(&mut known, &mut unclear);
+        assert_eq!(
+            unclear.canonical_name, "Ada",
+            "two full names share the first name"
+        );
+        let mut other_owner = person("Bo", "persona");
+        reconcile(&mut vec![person("Bo Berg", "user")], &mut other_owner);
+        assert_eq!(other_owner.canonical_name, "Bo");
     }
 
     #[test]

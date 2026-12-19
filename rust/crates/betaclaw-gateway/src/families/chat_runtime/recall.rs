@@ -1,15 +1,17 @@
 //! Chat recall: the `RecallPort`.
 //!
-//! Canonical chats use Hindsight exclusively. For other modes the core `RecallService`
-//! runs the recall, and this adapter supplies its four sources. The chat source searches the
-//! real messages store, the memory source is [`Memory`], the world-model source is
-//! [`WorldRetrieval`], and Knowledge retrieval uses the shared SQLite repositories. Inline
+//! Canonical chats use Hindsight exclusively. In the `off` mode the core `RecallService`
+//! runs the recall over the local stores, and this adapter supplies its three sources. The
+//! chat source searches the real messages store, the memory source is [`Memory`], and
+//! Knowledge retrieval uses the shared SQLite repositories. Inline
 //! Knowledge pre-ingest still reports its missing S7 runtime composition through the source
 //! error path.
 
 use std::collections::HashMap;
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex};
+
+use betaclaw_core::knowledge::ingestion::types::IngestConversationWindowInput;
 
 use betaclaw_core::channels::messages::service::conversation::ports::MessageRepositoryPort;
 use betaclaw_core::channels::messages::service::core::project_management::{
@@ -39,7 +41,6 @@ use betaclaw_core::knowledge::ingestion_cursor::{
     KnowledgeIngestionCursor, KnowledgeIngestionCursorOptions,
 };
 use betaclaw_core::knowledge::inline_ingestion_policy::is_knowledge_pre_ingest_on_recall_enabled;
-use betaclaw_core::knowledge::repository::KnowledgeRepository;
 use betaclaw_core::knowledge::retrieval::service::knowledge_retrieval_service::KnowledgeRetrievalService;
 use betaclaw_core::knowledge::retrieval::types::{
     KnowledgeRetrievalInput, KnowledgeRetrievalServiceOptions, MessageLookupRepository,
@@ -56,13 +57,13 @@ use betaclaw_core::messages_store::types::Conversation;
 use betaclaw_core::messages_store::{MessageRepositoryError, SearchMessagesOptions, StoredMessage};
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::world_model::config::WorldModelConfig;
-use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
+use betaclaw_core::world_model::memory_policy::is_factual_memory_write_blocked;
 
 use super::memory::Memory;
 use super::model::{ModelHubGateway, SharedModelHub};
 use super::persona::PersonaStore;
 use super::repo::{MessagesRepo, SharedMessagesRepo};
-use super::world::{PgHandle, WorldRetrieval};
+use super::world::PgHandle;
 
 /// Knowledge retrieval and inline pre-ingest over the shared SQLite store.
 pub struct Knowledge {
@@ -100,6 +101,60 @@ impl Knowledge {
             pg,
             max_context_tokens,
         }
+    }
+
+    /// Ingests one window of a conversation into the knowledge layer and the World Model.
+    /// Shared by the pre-ingest of the recall and the inline ingestion after a summary.
+    pub async fn ingest_window(&self, input: IngestConversationWindowInput) -> Result<(), String> {
+        let cursor_repo = SqliteKnowledgeRepository::open(&self.database_path)
+            .map_err(|error| error.to_string())?;
+        let knowledge_repo = SqliteKnowledgeRepository::open(&self.database_path)
+            .map_err(|error| error.to_string())?;
+        let cursor = KnowledgeIngestionCursor::new(
+            self.messages.as_ref(),
+            &cursor_repo,
+            KnowledgeIngestionCursorOptions {
+                min_messages_per_batch: Some(1.0),
+            },
+        );
+        // An enabled World Model without a pool is an error, not a silent skip.
+        let world_model = if self.world_model.enabled {
+            let executor = self.pg.executor().map_err(|error| error.to_string())?;
+            RecallIngestionWorldModel::Postgres(PgWorldModelPort::new(executor))
+        } else {
+            RecallIngestionWorldModel::Disabled(self.world_model.clone())
+        };
+        let personas = self.personas.clone();
+        let resolve_persona_name: Option<PersonaNameResolver> = Some(Box::new(move |id: &str| {
+            personas
+                .run(|repo| repo.get_persona(id))
+                .ok()
+                .flatten()
+                .map(|p| p.name)
+        }));
+        let service = KnowledgeIngestionService::new(
+            KnowledgeIngestionDeps {
+                cursor,
+                extractor: KnowledgeExtractor::with_model(SharedModelHub {
+                    model: self.model.clone(),
+                    canonical: self.world_model.mode.is_canonical(),
+                })
+                .require_evidence(self.world_model.mode.is_canonical()),
+                knowledge_repository: knowledge_repo,
+                world_model,
+                memory_service: Some(Arc::new(self.memory.clone())),
+                message_marker: Some(SharedMessagesRepo(self.messages.clone())),
+                resolve_persona_name,
+            },
+            KnowledgeIngestionServiceOptions {
+                min_messages_per_batch: Some(1.0),
+            },
+        );
+
+        service
+            .ingest_conversation_window(input)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     fn check_conversation(
@@ -146,16 +201,15 @@ impl IngestionWorldModelPort for RecallIngestionWorldModel {
             Self::Postgres(port) => port.config(),
             Self::Disabled(config) => WorldModelConfigView {
                 enabled: config.enabled,
-                e2e_enabled: config.e2e_enabled,
-                required: config.mode.is_required(),
+                required: config.mode.is_canonical(),
             },
         }
     }
 
-    fn is_mem0_factual_write_blocked(&self) -> bool {
+    fn is_factual_memory_write_blocked(&self) -> bool {
         match self {
-            Self::Postgres(port) => port.is_mem0_factual_write_blocked(),
-            Self::Disabled(config) => is_mem0_factual_write_blocked(config),
+            Self::Postgres(port) => port.is_factual_memory_write_blocked(),
+            Self::Disabled(config) => is_factual_memory_write_blocked(config),
         }
     }
 
@@ -259,55 +313,6 @@ impl RecallKnowledge for Knowledge {
         }
 
         self.check_conversation(conversation_id, user_id, persona_id)?;
-        let cursor_repo = SqliteKnowledgeRepository::open(&self.database_path)
-            .map_err(|error| RecallSourceError(error.to_string()))?;
-        let knowledge_repo = SqliteKnowledgeRepository::open(&self.database_path)
-            .map_err(|error| RecallSourceError(error.to_string()))?;
-        let cursor = KnowledgeIngestionCursor::new(
-            self.messages.as_ref(),
-            &cursor_repo,
-            KnowledgeIngestionCursorOptions {
-                min_messages_per_batch: Some(1.0),
-            },
-        );
-        let world_model_active = self.world_model.enabled || self.world_model.e2e_enabled;
-        let world_model = if world_model_active {
-            match self.pg.executor() {
-                Ok(executor) => {
-                    RecallIngestionWorldModel::Postgres(PgWorldModelPort::new(executor))
-                }
-                Err(_) => RecallIngestionWorldModel::Disabled(self.world_model.clone()),
-            }
-        } else {
-            RecallIngestionWorldModel::Disabled(self.world_model.clone())
-        };
-        let personas = self.personas.clone();
-        let resolve_persona_name: Option<PersonaNameResolver> = Some(Box::new(move |id: &str| {
-            personas
-                .run(|repo| repo.get_persona(id))
-                .ok()
-                .flatten()
-                .map(|p| p.name)
-        }));
-        let service = KnowledgeIngestionService::new(
-            KnowledgeIngestionDeps {
-                cursor,
-                extractor: KnowledgeExtractor::with_model(SharedModelHub {
-                    model: self.model.clone(),
-                    canonical: self.world_model.mode.is_canonical(),
-                })
-                .require_evidence(self.world_model.mode.is_canonical()),
-                knowledge_repository: knowledge_repo,
-                world_model,
-                memory_service: Some(Arc::new(self.memory.clone())),
-                message_marker: Some(SharedMessagesRepo(self.messages.clone())),
-                resolve_persona_name,
-            },
-            KnowledgeIngestionServiceOptions {
-                min_messages_per_batch: Some(1.0),
-            },
-        );
-
         let conversation_messages = self
             .messages
             .with_store(|store| store.list_messages(conversation_id, 1000, None, Some(user_id)))
@@ -315,34 +320,17 @@ impl RecallKnowledge for Knowledge {
         if conversation_messages.is_empty() {
             return Ok(());
         }
-        let checkpoint = service
-            .repository()
-            .get_ingestion_checkpoint(conversation_id, user_id, Some(persona_id))
-            .map_err(|error| RecallSourceError(error.to_string()))?
-            .map(|value| value.last_seq)
-            .unwrap_or(0);
-        let pending_messages = conversation_messages
-            .iter()
-            .filter(|message| message.seq.unwrap_or(0) > checkpoint)
-            .count();
-        if pending_messages == 0 {
-            return Ok(());
-        }
-
-        service
-            .ingest_conversation_window(
-                betaclaw_core::knowledge::ingestion::types::IngestConversationWindowInput {
-                    conversation_id: conversation_id.to_string(),
-                    user_id: user_id.to_string(),
-                    persona_id: persona_id.to_string(),
-                    workspace_id: None,
-                    messages: conversation_messages,
-                    summary_text: None,
-                    persona_context: None,
-                },
-            )
-            .await
-            .map_err(|error| RecallSourceError(error.to_string()))
+        self.ingest_window(IngestConversationWindowInput {
+            conversation_id: conversation_id.to_string(),
+            user_id: user_id.to_string(),
+            persona_id: persona_id.to_string(),
+            workspace_id: None,
+            messages: conversation_messages,
+            summary_text: None,
+            persona_context: None,
+        })
+        .await
+        .map_err(RecallSourceError)
     }
 
     fn retrieve(
@@ -411,7 +399,7 @@ impl RecallChatSearch for ChatSearch {
     }
 }
 
-type Service = RecallService<WorldRetrieval, Knowledge, Memory, ChatSearch>;
+type Service = RecallService<Knowledge, Memory, ChatSearch>;
 
 struct PersonalRecall {
     messages: Arc<MessagesRepo>,
@@ -561,7 +549,6 @@ impl Recall {
         env: &EnvOverrides,
         process_env: &HashMap<String, String>,
         world_model: &WorldModelConfig,
-        world: WorldRetrieval,
         personas: Arc<PersonaStore>,
         memory: Memory,
         model: Arc<ModelHubGateway>,
@@ -579,7 +566,6 @@ impl Recall {
         });
         let canonical = world_model.mode.is_canonical().then(|| pg.clone());
         let service = RecallService::new(
-            world,
             Knowledge::new(
                 repo.clone(),
                 personas,
@@ -592,7 +578,7 @@ impl Recall {
             ),
             memory,
             Some(ChatSearch(repo)),
-            settings(env, process_env, world_model),
+            settings(env, process_env),
         );
         Self {
             service: Arc::new(service),
@@ -604,17 +590,12 @@ impl Recall {
 }
 
 /// The settings the TypeScript recall reads on each request (`recall/index.ts`, `config`).
-fn settings(
-    env: &EnvOverrides,
-    process_env: &HashMap<String, String>,
-    world_model: &WorldModelConfig,
-) -> RecallSettings {
+fn settings(env: &EnvOverrides, process_env: &HashMap<String, String>) -> RecallSettings {
     let knowledge = resolve_knowledge_config(process_env);
     RecallSettings {
         knowledge_layer_enabled: knowledge.layer_enabled,
         knowledge_retrieval_enabled: knowledge.retrieval_enabled,
         knowledge_pre_ingest_on_recall: is_knowledge_pre_ingest_on_recall_enabled(process_env),
-        world_model_canonical: world_model.mode.is_canonical(),
         strict_evidence_enabled: is_strict_evidence_recall_enabled(env),
         slow_threshold_ms: chat_recall_slow_threshold_ms(),
     }
@@ -637,8 +618,7 @@ impl RecallPort for Recall {
                     conversation.channel_type != "AgentRoom"
                         && should_recall_memory_for_input(&user_input)
                 }) {
-                    let client =
-                        crate::hindsight::Hindsight::configured().map_err(super::failed)?;
+                    let client = crate::hindsight::Hindsight::shared().map_err(super::failed)?;
                     let db = pg.executor().map_err(super::failed)?;
                     for user_id in memory_user_ids(&conversation) {
                         let scope = NormalizedScope {
@@ -696,7 +676,7 @@ impl RecallPort for Recall {
                 let Some(persona_id) = conversation.persona_id.clone() else {
                     return Ok(None);
                 };
-                let client = crate::hindsight::Hindsight::configured().map_err(super::failed)?;
+                let client = crate::hindsight::Hindsight::shared().map_err(super::failed)?;
                 let db = pg.executor().map_err(super::failed)?;
                 let mut facts = Vec::new();
                 for user_id in
@@ -909,11 +889,6 @@ mod tests {
             &EnvOverrides::new(),
             &env,
             &world_model,
-            WorldRetrieval::new(
-                world_model.clone(),
-                pg.clone(),
-                Arc::new(UnreachableTransport),
-            ),
             personas,
             Memory::new(&env, &world_model, pg.clone()),
             model,

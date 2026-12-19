@@ -21,7 +21,7 @@ use super::utils::{format_timestamp, now_iso};
 use super::validators::{as_confidence, as_importance, as_memory_type, as_version};
 
 /// `toMemoryNode` from `nodeMappers.ts:7-38`.
-pub fn to_memory_node(record: &super::types::Mem0MemoryRecord) -> MemoryNode {
+pub fn to_memory_node(record: &super::types::MemoryRecord) -> MemoryNode {
     let metadata = &record.metadata;
     let memory_provider = match metadata.get("memoryProvider").and_then(Value::as_str) {
         Some("postgres") => MemoryProviderKind::Postgres,
@@ -86,8 +86,8 @@ pub fn to_memory_node(record: &super::types::Mem0MemoryRecord) -> MemoryNode {
 }
 
 /// `toMemoryNodeFromHit` from `nodeMappers.ts:40-47`.
-pub fn to_memory_node_from_hit(hit: &super::types::Mem0SearchHit) -> MemoryNode {
-    to_memory_node(&super::types::Mem0MemoryRecord {
+pub fn to_memory_node_from_hit(hit: &super::types::MemorySearchHit) -> MemoryNode {
+    to_memory_node(&super::types::MemoryRecord {
         id: hit.id.clone(),
         content: hit.content.clone(),
         score: hit.score,
@@ -113,7 +113,7 @@ fn as_optional_memory_type(value: Option<&Value>) -> Option<MemoryType> {
 /// `null` goes through `Number(null) === 0` and lands on the clamp, exactly
 /// like the source.
 pub fn to_history_record(
-    entry: &super::types::Mem0HistoryEntry,
+    entry: &super::types::MemoryHistoryEntry,
     index: i64,
 ) -> MemoryHistoryRecord {
     let metadata = &entry.metadata;
@@ -156,11 +156,11 @@ pub fn to_history_record(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::types::{Mem0HistoryEntry, Mem0MemoryRecord};
+    use crate::memory::types::{MemoryHistoryEntry, MemoryRecord};
     use serde_json::{json, Map};
 
-    fn record() -> Mem0MemoryRecord {
-        Mem0MemoryRecord {
+    fn record() -> MemoryRecord {
+        MemoryRecord {
             id: "rec-1".to_string(),
             content: "likes coffee".to_string(),
             score: None,
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_search_hit_maps_through_the_same_path() {
-        let hit = crate::memory::types::Mem0SearchHit {
+        let hit = crate::memory::types::MemorySearchHit {
             id: "h1".to_string(),
             content: "x".to_string(),
             score: Some(80.0),
@@ -257,7 +257,7 @@ mod tests {
     /// `index + 1`, which is what makes `restoreFromHistory` indices line up.
     #[test]
     fn history_entries_default_their_version_to_index_plus_one() {
-        let entry = Mem0HistoryEntry {
+        let entry = MemoryHistoryEntry {
             action: "ADD".to_string(),
             timestamp: Some("2026-01-01T00:00:00Z".to_string()),
             content: Some("c".to_string()),
@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn history_metadata_wins_over_the_index_default() {
-        let entry = Mem0HistoryEntry {
+        let entry = MemoryHistoryEntry {
             action: String::new(),
             timestamp: None,
             content: None,

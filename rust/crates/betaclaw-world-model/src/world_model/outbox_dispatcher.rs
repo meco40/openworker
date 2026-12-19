@@ -22,11 +22,10 @@
 //!    the `scope` parameter of [`OutboxHandler`]. A handler therefore runs under the
 //!    scope of the batch it belongs to, as the source's handlers do.
 //! 3. **Cross-slice handlers are ports.** The proactive handlers (`:133-146`) need
-//!    the message repository and the outbound adapter, and the Graphiti projector
-//!    (`:121-128`) needs a Graphiti client. They are passed in as
-//!    [`OutboxHandlerPorts`]. The shadow handler (`:113-117`) and the three
-//!    mission-control projections (`:147-167`) need only the executor and are built
-//!    here.
+//!    the message repository and the outbound adapter. They are passed in as
+//!    [`OutboxHandlerPorts`]. The three mission-control projections (`:147-167`)
+//!    need only the executor and are built here. The Graphiti shadow and projector
+//!    registrations (`:113-128`) were removed together with the backend.
 //! 4. **`stop` ends the timer only.** `closeWorldModelDb()` (`:185`) is not called:
 //!    the pool is owned by [`driver`](crate::world_model::driver), and the caller
 //!    closes it.
@@ -46,7 +45,6 @@ use tokio::task::JoinHandle;
 
 use crate::world_model::config::{RuntimeRole, WorldModelConfig};
 use crate::world_model::db::{BoxFuture, PgError, PgExecutor};
-use crate::world_model::graphiti::shadow::create_graphiti_shadow_handler;
 use crate::world_model::migrations::{
     run_world_model_migrations_with_admin_pool, MigrationSettings,
 };
@@ -71,23 +69,11 @@ pub type OutboxHandler = Arc<
 
 /// The handlers `startOutboxDispatcher` takes from other slices (deviation 3).
 pub struct OutboxHandlerPorts {
-    /// `createGraphitiProjectorHandler()` (`projector.ts:311`), built over the client port.
-    pub graphiti_projector: OutboxHandler,
     /// `createProactiveQuestionHandler()` (`proactiveChannelDelivery.ts:195`).
     pub proactive_question: OutboxHandler,
     /// `createProactiveIntentFiredHandler()` (`proactiveChannelDelivery.ts:245`).
     pub proactive_intent_fired: OutboxHandler,
 }
-
-/// The event types of the Graphiti projector registration (`:121-128`).
-pub const GRAPHITI_PROJECTED_EVENT_TYPES: [&str; 6] = [
-    "world.observation.created",
-    "world.assertion.created",
-    "world.event.created",
-    "world.relation.created",
-    "world.task.created",
-    "world.task.status_changed",
-];
 
 /// The mission-control projections registered by `:147-167`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,23 +295,7 @@ impl OutboxDispatcher {
     /// in source order. Each proactive and mission-control registration happens only
     /// when no handler is registered for its event type yet (`:133`, `:140`, `:147`,
     /// `:154`, `:161`).
-    pub fn register_default_handlers(&self, config: &WorldModelConfig, ports: &OutboxHandlerPorts) {
-        if config.graphiti_shadow_enabled {
-            self.register_handler(
-                "world.observation.created",
-                create_graphiti_shadow_handler(Arc::clone(&self.executor)),
-                Some("world-model:graphiti-shadow"),
-            );
-        }
-        if config.graphiti_backend_enabled {
-            for event_type in GRAPHITI_PROJECTED_EVENT_TYPES {
-                self.register_handler(
-                    event_type,
-                    Arc::clone(&ports.graphiti_projector),
-                    Some("world-model:graphiti-projector"),
-                );
-            }
-        }
+    pub fn register_default_handlers(&self, ports: &OutboxHandlerPorts) {
         if !self.has_handlers("proactive.question.requested") {
             self.register_handler(
                 "proactive.question.requested",
@@ -372,14 +342,13 @@ impl OutboxDispatcher {
             return Ok(false);
         }
         let production = self.env.get("NODE_ENV").map(String::as_str) == Some("production");
-        let e2e_allowed = config.e2e_enabled && !production;
-        if !config.enabled && !e2e_allowed {
+        if !config.enabled {
             return Ok(false);
         }
         if !production {
             run_world_model_migrations_with_admin_pool(self.executor.as_ref(), migrations).await?;
         }
-        self.register_default_handlers(config, ports);
+        self.register_default_handlers(ports);
         if let Err(error) = self.dispatch_known_scopes(None).await {
             tracing::error!(
                 target: "world_model::outbox",
@@ -577,7 +546,6 @@ mod tests {
         let recorder = Arc::new(RecordingExecutor::new(vec![]));
         let dispatcher = Arc::new(dispatcher(&recorder));
         let ports = OutboxHandlerPorts {
-            graphiti_projector: noop_handler(),
             proactive_question: noop_handler(),
             proactive_intent_fired: noop_handler(),
         };

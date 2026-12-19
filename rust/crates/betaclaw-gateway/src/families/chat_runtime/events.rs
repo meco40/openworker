@@ -223,7 +223,7 @@ impl ChatEvents for ChatBroadcast {
     ) -> BoxFuture<'_, PortResult<()>> {
         // liveChatBridge.ts: a conversation without a persona is skipped, and so is a world
         // model that is off (bridge.ts, `!enabled && !e2eEnabled`).
-        let world_model_off = !self.world_model.enabled && !self.world_model.e2e_enabled;
+        let world_model_off = !self.world_model.enabled;
         if !has_persona(&conversation) || world_model_off {
             return Box::pin(ready(Ok(())));
         }

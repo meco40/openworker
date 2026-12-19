@@ -12,7 +12,7 @@ use crate::knowledge::ingestion::world_model_port::{
 };
 use crate::world_model::config::{get_world_model_config, WorldModelConfig};
 use crate::world_model::db::{PgError, PgExecutor};
-use crate::world_model::mem0_policy::is_mem0_factual_write_blocked;
+use crate::world_model::memory_policy::is_factual_memory_write_blocked;
 use crate::world_model::projector::normalize_extraction::{
     normalize_extraction, ExtractionEntity, ExtractionEvent, ExtractionRelation,
     KnowledgeExtraction, NormalizeExtractionInput,
@@ -55,6 +55,7 @@ fn world_model_extraction(result: &KnowledgeExtractionResult) -> KnowledgeExtrac
     KnowledgeExtraction {
         facts: result.facts.clone(),
         fact_subjects: result.fact_subjects.clone(),
+        fact_keys: result.fact_keys.clone(),
         fact_evidence: result.fact_evidence.clone(),
         events: result
             .events
@@ -83,6 +84,8 @@ fn world_model_extraction(result: &KnowledgeExtractionResult) -> KnowledgeExtrac
                     .map(|relation| ExtractionRelation {
                         target_name: relation.target_name.clone(),
                         relation_type: relation.relation_type.clone(),
+                        incoming: relation.direction
+                            == crate::knowledge::entity_extractor::RelationDirection::Incoming,
                     })
                     .collect(),
                 source_seq: entity.source_seq.clone(),
@@ -104,8 +107,7 @@ fn observation_payload(value: Value) -> Result<Map<String, Value>, WorldModelPor
 fn config_view(config: &WorldModelConfig) -> WorldModelConfigView {
     WorldModelConfigView {
         enabled: config.enabled,
-        e2e_enabled: config.e2e_enabled,
-        required: config.mode.is_required(),
+        required: config.mode.is_canonical(),
     }
 }
 
@@ -114,8 +116,8 @@ impl WorldModelPort for PgWorldModelPort {
         config_view(&get_world_model_config())
     }
 
-    fn is_mem0_factual_write_blocked(&self) -> bool {
-        is_mem0_factual_write_blocked(&get_world_model_config())
+    fn is_factual_memory_write_blocked(&self) -> bool {
+        is_factual_memory_write_blocked(&get_world_model_config())
     }
 
     async fn recent_facts(
@@ -140,11 +142,13 @@ impl WorldModelPort for PgWorldModelPort {
                    AND (h.user_id,h.persona_id,h.workspace_id)=(a.user_id,a.persona_id,a.workspace_id)
                  WHERE a.user_id=$1 AND a.persona_id=$2 AND a.workspace_id=$3
                    AND o.payload->>'conversationId'=$4 AND a.status='active'
-                   AND h.kind='semantic' AND h.revision<>'' AND a.predicate='fact'
+                   AND h.kind='semantic' AND h.revision<>''
+                   AND (a.predicate='fact' OR a.predicate=ANY($5::text[]))
                    AND length(a.object_value) BETWEEN 1 AND 1000
                  ORDER BY a.created_at DESC,a.id LIMIT 80",
                 vec![PgValue::text(&scope.user_id), PgValue::text(&scope.persona_id),
-                PgValue::text(&scope.workspace_id), PgValue::text(conversation_id)]
+                PgValue::text(&scope.workspace_id), PgValue::text(conversation_id),
+                PgValue::text_array(crate::world_model::vocabulary::FACT_KEYS.iter().map(|k| (*k).to_owned()).collect())]
             )).await.map_err(|e| WorldModelPortError(e.to_string()))?;
         Ok(rows
             .rows
@@ -353,6 +357,7 @@ mod tests {
         KnowledgeExtractionResult {
             fact_evidence: Default::default(),
             fact_subjects: Default::default(),
+            fact_keys: Default::default(),
             facts: vec!["Der Vertrag gilt ab Montag.".into()],
             teaser: "Vertragsstart vereinbart.".into(),
             episode: "Der Vertragsstart wurde festgelegt.".into(),

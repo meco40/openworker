@@ -7,13 +7,9 @@ use crate::memory::types::{MemoryNode, MemoryRecallMatch, MemoryRecallResult, Me
 use crate::messages_store::{
     Conversation, MessageRepositoryError, SearchMessagesOptions, StoredMessage,
 };
-use crate::world_model::retrieval::index::{
-    RetrievalContextResult, RetrievalSource, RetrieveContextInput,
-};
 
 use super::ports::{
     KnowledgeRetrieveInput, RecallChatSearch, RecallKnowledge, RecallMemory, RecallSourceError,
-    RecallWorldModel,
 };
 use super::service_types::RecallSettings;
 use super::types::{CandidateSource, StrictRecallCandidate};
@@ -71,7 +67,6 @@ pub fn settings() -> RecallSettings {
         knowledge_layer_enabled: false,
         knowledge_retrieval_enabled: false,
         knowledge_pre_ingest_on_recall: false,
-        world_model_canonical: false,
         strict_evidence_enabled: false,
         slow_threshold_ms: 1500,
     }
@@ -103,53 +98,6 @@ pub fn memory_result(context: &str, matches: Vec<MemoryRecallMatch>) -> MemoryRe
 
 pub fn no_memory() -> MemoryRecallResult {
     memory_result(NO_MEMORY, Vec::new())
-}
-
-fn empty_world_model() -> RetrievalContextResult {
-    RetrievalContextResult {
-        structured: Vec::new(),
-        full_text: Vec::new(),
-        vector: Vec::new(),
-        source: RetrievalSource::None,
-        enabled: true,
-        assertions: None,
-        tasks: None,
-        relations: None,
-        open_loops: None,
-        graphiti: None,
-    }
-}
-
-/// Answers every call with a fixed result and counts the calls.
-pub struct FakeWorldModel {
-    pub result: Result<RetrievalContextResult, RecallSourceError>,
-    pub calls: Mutex<usize>,
-}
-
-impl FakeWorldModel {
-    pub fn empty() -> Self {
-        Self {
-            result: Ok(empty_world_model()),
-            calls: Mutex::new(0),
-        }
-    }
-
-    pub fn failing(message: &str) -> Self {
-        Self {
-            result: Err(RecallSourceError(message.to_string())),
-            calls: Mutex::new(0),
-        }
-    }
-}
-
-impl RecallWorldModel for FakeWorldModel {
-    async fn retrieve_context(
-        &self,
-        _input: &RetrieveContextInput,
-    ) -> Result<RetrievalContextResult, RecallSourceError> {
-        *self.calls.lock().unwrap() += 1;
-        self.result.clone()
-    }
 }
 
 /// Records the pre-ingest calls and answers retrieval with a fixed context.

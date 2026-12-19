@@ -79,7 +79,6 @@ function buildRustBackendEnv(options: RustBackendOptions): NodeJS.ProcessEnv {
     MEMORY_PROVIDER: 'sqlite',
     WORLD_MODEL_MODE: 'off',
     WORLD_MODEL_ENABLED: 'false',
-    WORLD_MODEL_INGESTION_BRIDGE: 'false',
     MODEL_HUB_TEST_MODE: '1',
     MODEL_HUB_ENCRYPTION_KEY:
       process.env.MODEL_HUB_ENCRYPTION_KEY || randomBytes(32).toString('hex'),

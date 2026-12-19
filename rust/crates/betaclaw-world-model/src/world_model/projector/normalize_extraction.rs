@@ -22,6 +22,8 @@ pub struct ExtractionEvent {
 pub struct ExtractionRelation {
     pub target_name: String,
     pub relation_type: String,
+    /// The relation points from the target to the entity that lists it.
+    pub incoming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +48,8 @@ pub struct KnowledgeExtraction {
     pub fact_evidence: std::collections::BTreeMap<String, FactEvidence>,
     pub facts: Vec<String>,
     pub fact_subjects: std::collections::BTreeMap<String, String>,
+    /// The [`FACT_KEYS`](crate::world_model::vocabulary::FACT_KEYS) entry of a single-valued fact.
+    pub fact_keys: std::collections::BTreeMap<String, String>,
     pub events: Vec<ExtractionEvent>,
     pub entities: Vec<ExtractionEntity>,
     pub action_items: Vec<String>,
@@ -125,16 +129,25 @@ pub fn normalize_extraction(input: &NormalizeExtractionInput) -> WorldModelProje
         .facts
         .iter()
         .enumerate()
-        .map(|(index, fact)| ProjectedAssertion {
-            subject: fact_subject(input, fact).to_owned(),
-            predicate: "fact".into(),
-            object_value: Some(fact.clone()),
-            modality: Modality::Reported,
-            confidence,
-            source_message_seq: result
-                .fact_evidence
-                .get(fact)
-                .map_or(base_seq + index as i64, |source| source.seq),
+        .map(|(index, fact)| {
+            let subject = fact_subject(input, fact);
+            // A key replaces the previous fact of the same subject. The shared
+            // conversation subject stands for many people, so it never takes one.
+            let predicate = match result.fact_keys.get(fact) {
+                Some(key) if subject != CONVERSATION_SUBJECT => key.clone(),
+                _ => "fact".into(),
+            };
+            ProjectedAssertion {
+                subject: subject.to_owned(),
+                predicate,
+                object_value: Some(fact.clone()),
+                modality: Modality::Reported,
+                confidence,
+                source_message_seq: result
+                    .fact_evidence
+                    .get(fact)
+                    .map_or(base_seq + index as i64, |source| source.seq),
+            }
         })
         .collect();
     let events = result
@@ -170,16 +183,26 @@ pub fn normalize_extraction(input: &NormalizeExtractionInput) -> WorldModelProje
         .entities
         .iter()
         .flat_map(|entity| {
-            entity.relations.iter().map(|relation| ProjectedRelation {
-                source_entity: entity.name.clone(),
-                target_entity: relation.target_name.clone(),
-                relation_type: relation.relation_type.clone(),
-                confidence: if entity.source_seq.first().copied().unwrap_or(0) != 0 {
-                    0.8
+            entity.relations.iter().map(|relation| {
+                let (source, target) = (entity.name.clone(), relation.target_name.clone());
+                let (source_entity, target_entity) = if relation.incoming {
+                    (target, source)
                 } else {
-                    0.7
-                },
-                source_message_seq: entity.source_seq.first().copied().unwrap_or(0),
+                    (source, target)
+                };
+                ProjectedRelation {
+                    source_entity,
+                    target_entity,
+                    relation_type: crate::world_model::vocabulary::canonical_relation_type(
+                        &relation.relation_type,
+                    ),
+                    confidence: if entity.source_seq.first().copied().unwrap_or(0) != 0 {
+                        0.8
+                    } else {
+                        0.7
+                    },
+                    source_message_seq: entity.source_seq.first().copied().unwrap_or(0),
+                }
             })
         })
         .collect();
@@ -249,6 +272,7 @@ mod tests {
             result: KnowledgeExtraction {
                 fact_evidence: Default::default(),
                 facts: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+                fact_keys: Default::default(),
                 fact_subjects: [
                     ("a".into(), "mutter".into()),
                     ("b".into(), "Max".into()),
@@ -287,6 +311,7 @@ mod tests {
             result: KnowledgeExtraction {
                 fact_evidence: Default::default(),
                 facts: vec!["A".into(), "B".into()],
+                fact_keys: [("A".into(), "wohnort".into()), ("B".into(), "beruf".into())].into(),
                 fact_subjects: [("A".into(), "Kai".into())].into(),
                 events: vec![ExtractionEvent {
                     event_type: "meeting".into(),
@@ -302,10 +327,18 @@ mod tests {
                     category: "person".into(),
                     owner: "shared".into(),
                     aliases: None,
-                    relations: vec![ExtractionRelation {
-                        target_name: "Mia".into(),
-                        relation_type: "knows".into(),
-                    }],
+                    relations: vec![
+                        ExtractionRelation {
+                            target_name: "Mia".into(),
+                            relation_type: "knows".into(),
+                            incoming: false,
+                        },
+                        ExtractionRelation {
+                            target_name: "Ute".into(),
+                            relation_type: "Mother_Of".into(),
+                            incoming: true,
+                        },
+                    ],
                     source_seq: vec![0],
                 }],
                 action_items: vec!["Call".into()],
@@ -317,6 +350,21 @@ mod tests {
         let projected = normalize_extraction(&input);
         assert_eq!(projected.assertions[0].subject, "Kai");
         assert_eq!(projected.assertions[1].subject, CONVERSATION_SUBJECT);
+        assert_eq!(projected.assertions[0].predicate, "wohnort");
+        assert_eq!(
+            projected.assertions[1].predicate, "fact",
+            "the shared subject never takes a key"
+        );
+        assert_eq!(projected.relations[0].relation_type, "kennt");
+        let incoming = &projected.relations[1];
+        assert_eq!(
+            (
+                incoming.source_entity.as_str(),
+                incoming.target_entity.as_str()
+            ),
+            ("Ute", "Kai")
+        );
+        assert_eq!(incoming.relation_type, "mutter von");
         assert_eq!(projected.assertions[0].modality, Modality::Reported);
         assert_eq!(projected.assertions[0].confidence, 0.7);
         assert_eq!(projected.events[0].title, "meeting");
@@ -331,7 +379,7 @@ mod tests {
         assert_eq!(
             projected.confidence_summary,
             ConfidenceSummary {
-                total: 6,
+                total: 7,
                 confident: 1
             }
         );

@@ -34,7 +34,11 @@ pub fn validate_job_switches() -> Result<(), String> {
     for name in JOB_SWITCHES {
         job_owner(name)?;
     }
-    Ok(())
+    let env: std::collections::HashMap<String, String> = std::env::vars().collect();
+    match betaclaw_core::world_model::config::removed_world_model_setting(&env) {
+        Some(message) => Err(message),
+        None => Ok(()),
+    }
 }
 
 pub struct BackgroundTask {

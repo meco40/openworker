@@ -1,4 +1,4 @@
-import { CORE_MEMORY_TOOLS } from '@/core/memory/gemini';
+import { CORE_MEMORY_TOOLS } from '@/core/memory/tools';
 import type { MemoryNode } from '@/core/memory/types';
 
 export { CORE_MEMORY_TOOLS };

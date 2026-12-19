@@ -78,7 +78,7 @@ impl ActionBridge {
     }
 
     pub(crate) fn lazy(config: WorldModelConfig, pool: Arc<WorldModelPgPool>) -> Self {
-        if !config.enabled && !config.e2e_enabled {
+        if !config.enabled {
             return Self::new(config, Arc::new(UnconfiguredPgExecutor));
         }
         Self {
@@ -293,12 +293,11 @@ mod tests {
     }
 
     #[test]
-    fn enabled_and_e2e_bridges_share_the_executor_without_direct_fallback() {
-        for (enabled, e2e_enabled) in [(true, false), (false, true), (true, true)] {
+    fn an_enabled_bridge_shares_the_executor_without_direct_fallback() {
+        {
             let pool = Arc::new(WorldModelPgPool::default());
             let config = WorldModelConfig {
-                enabled,
-                e2e_enabled,
+                enabled: true,
                 ..WorldModelConfig::default()
             };
             let bridge = ActionBridge::lazy(config, Arc::clone(&pool));
@@ -405,7 +404,6 @@ mod tests {
             ActionBridge::lazy(
                 WorldModelConfig {
                     enabled: true,
-                    e2e_enabled: false,
                     database_url: database_url.clone(),
                     ..WorldModelConfig::default()
                 },

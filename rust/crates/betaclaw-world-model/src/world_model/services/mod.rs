@@ -4,12 +4,8 @@
 //! package that ports them, so this file lists exactly what exists.
 
 pub mod action_service;
-pub mod assertion_service;
 
 pub mod canonical_task_service;
-pub mod clarification_service;
-pub mod correction_resolver;
-pub mod entity_service;
 pub mod event_linker;
 pub mod event_service;
 pub mod follow_up_policy;

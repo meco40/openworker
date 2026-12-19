@@ -14,15 +14,15 @@
 //!
 //! The other one-shot subcommands are Phase 3 ports of the operations scripts, implemented
 //! in `betaclaw_gateway::world_model_ops`: `provision-roles [--apply]`, `verify-rls`,
-//! `reconcile`, `rebuild-projections`, `backfill`, `workspaces-cleanup`,
+//! `reconcile`, `backfill`, `workspaces-cleanup`,
 //! `attachments-consistency`, `knowledge-ingest`, `memory-reset`,
-//! `memory-backfill-channel-scope`, `graphiti-evaluate` and `drill`. `drill-lease-child` is
+//! `memory-backfill-channel-scope` and `drill`. `drill-lease-child` is
 //! the child process of the `drill` restart scenario and not meant for operators.
 //! `scripts/rust-scheduler-ops.mjs` runs them with `.env.local` loaded, as the
 //! `pnpm run` commands do.
 
 /// The subcommands, for the message of an unknown one.
-const USAGE: &str = "usage: betaclaw-scheduler [migrate [--provision-roles] [--apply] | provision-roles [--apply] | verify-rls | reconcile [flags] | rebuild-projections [flags] | backfill [flags] | workspaces-cleanup [--json] | attachments-consistency [flags] | knowledge-ingest [flags] | memory-reset | memory-backfill-channel-scope | graphiti-evaluate [flags] | drill [--scenario <name>]]";
+const USAGE: &str = "usage: betaclaw-scheduler [migrate [--provision-roles] [--apply] | provision-roles [--apply] | verify-rls | reconcile [flags] | backfill [flags] | workspaces-cleanup [--json] | attachments-consistency [flags] | knowledge-ingest [flags] | memory-reset | memory-backfill-channel-scope | drill [--scenario <name>]]";
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -63,9 +63,6 @@ async fn main() {
         }
         Some("verify-rls") => std::process::exit(world_model_ops::verify_rls::run(rest).await),
         Some("reconcile") => std::process::exit(world_model_ops::reconcile::run(rest).await),
-        Some("rebuild-projections") => {
-            std::process::exit(world_model_ops::rebuild::run(rest).await)
-        }
         Some("backfill") => std::process::exit(world_model_ops::backfill::run(rest).await),
         Some("workspaces-cleanup") => {
             std::process::exit(world_model_ops::workspaces::run(rest).await)
@@ -81,9 +78,6 @@ async fn main() {
         Some("memory-reset") => std::process::exit(world_model_ops::memory_reset::run(rest).await),
         Some("memory-backfill-channel-scope") => {
             std::process::exit(world_model_ops::memory_backfill_channel_scope::run(rest).await)
-        }
-        Some("graphiti-evaluate") => {
-            std::process::exit(world_model_ops::graphiti_evaluate::run(rest).await)
         }
         Some("drill") => {
             // The scenarios log their degradation warnings like the scheduler does.

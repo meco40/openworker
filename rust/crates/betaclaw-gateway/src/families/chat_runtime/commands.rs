@@ -43,8 +43,8 @@ use betaclaw_core::messages_store::types::{ChannelType, Conversation, StoredMess
 use crate::families::tasks::UnwiredPromptRunner;
 
 use super::failed;
+use super::subagents::SubagentManagerAdapter;
 use super::tools::ToolPort;
-use super::unwired::SubagentManagerAdapter;
 
 const SESSION_COMMANDS: [&str; 2] = ["/new", "/reset"];
 const APPROVAL_COMMANDS: [&str; 2] = ["/approve", "/deny"];

@@ -2,8 +2,8 @@
 //! (`scripts/world-model-failure-drill.ts`, with `scripts/world-model-scheduler-restart-child.ts`).
 //!
 //! Controlled failure scenarios that check the system degrades or recovers as designed.
-//! Scenarios: `postgres-outage`, `scheduler-restart`, `graphiti-outage`,
-//! `embedder-outage`, `duplicate-webhook`, `all` (default). An unknown name runs
+//! Scenarios: `postgres-outage`, `scheduler-restart`, `duplicate-webhook`,
+//! `all` (default). An unknown name runs
 //! nothing and reports `Total: 0 passed, 0 failed`, as the script does.
 //!
 //! The scheduler-restart scenario starts this binary again as a child with the
@@ -14,17 +14,11 @@
 //! loads `.env.local` before it starts the binary.
 
 use std::process::Stdio;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use betaclaw_core::automation::service::AutomationService;
-use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::world_model::config::WorldModelConfig;
 use betaclaw_core::world_model::data_lifecycle::{delete_world_model_scope, ScopeSelector};
-use betaclaw_core::world_model::graphiti::client::GraphitiRestClient;
-use betaclaw_core::world_model::retrieval::index::{
-    retrieve_context, RetrievalContextResult, RetrievalDeps, RetrieveContextInput,
-};
 use betaclaw_core::world_model::scope::WorldModelScope;
 use betaclaw_core::world_model::services::observation_service::{
     derive_write_health, record_observation, WorldModelWriteHealth,
@@ -35,39 +29,17 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
 use super::{connect_lazy_executor, connect_url, env_or, iso_now, js_number, load_config};
-use crate::families::chat_runtime::world::PgEventTimeline;
 use crate::families::master::automation::UnwiredPromptRunner;
-use crate::model_hub_embedding::ConfiguredQueryEmbedder;
 
 /// The scenarios of `all`, in the order of the script.
-const ALL_SCENARIOS: [&str; 5] = [
-    "postgres-outage",
-    "scheduler-restart",
-    "graphiti-outage",
-    "embedder-outage",
-    "duplicate-webhook",
-];
+const ALL_SCENARIOS: [&str; 3] = ["postgres-outage", "scheduler-restart", "duplicate-webhook"];
 /// A dedicated endpoint nothing listens on; the shared database is never stopped.
 const OUTAGE_DATABASE_URL: &str = "postgresql://drill:drill@127.0.0.1:59999/drill";
-const GRAPHITI_OUTAGE_URL: &str = "http://127.0.0.1:59998/graphiti-outage";
-const EMBEDDING_OUTAGE_URL: &str = "http://127.0.0.1:9999/outage-embeddings";
-/// `withDrillTimeout(promise)` default.
-const DRILL_TIMEOUT: Duration = Duration::from_millis(5_000);
 /// The lease TTL of the restart scenario, and the wait after the first child ends.
 const LEASE_TTL_MS: i64 = 250;
 const LEASE_EXPIRY_MARGIN: Duration = Duration::from_millis(150);
 /// Readiness timeout of a child.
 const CHILD_READY_TIMEOUT: Duration = Duration::from_millis(5_000);
-/// The embedding variables a scenario clears before it forces the outage.
-const EMBEDDING_KEYS: [&str; 6] = [
-    "EMBEDDING_API_URL",
-    "EMBEDDING_API_KEY",
-    "EMBEDDING_MODEL",
-    "EMBEDDING_TIMEOUT_MS",
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-];
-
 /// One scenario's outcome (`DrillResult`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrillResult {
@@ -139,8 +111,6 @@ async fn run_drills(scenario: &str) -> Vec<DrillResult> {
             "postgres-outage" => Some(postgres_outage().await),
             "scheduler-restart" => Some(scheduler_restart().await),
             "duplicate-webhook" => Some(duplicate_webhook().await),
-            "embedder-outage" => Some(embedder_outage().await),
-            "graphiti-outage" => Some(graphiti_outage().await),
             _ => None,
         };
         results.extend(result);
@@ -170,7 +140,7 @@ fn blocked_result(scenario: &str, started: Instant, details: &str) -> DrillResul
 
 /// `!config.enabled && !config.e2eEnabled`.
 fn world_model_off(config: &WorldModelConfig) -> bool {
-    !config.enabled && !config.e2e_enabled
+    !config.enabled
 }
 
 /// The write-health names of the script (`'healthy' | 'degraded' | 'blocked'`).
@@ -179,44 +149,6 @@ fn health_name(health: WorldModelWriteHealth) -> &'static str {
         WorldModelWriteHealth::Healthy => "healthy",
         WorldModelWriteHealth::Degraded => "degraded",
         WorldModelWriteHealth::Blocked => "blocked",
-    }
-}
-
-/// The retrieval source names of the script (`result.source`).
-fn source_name(result: &RetrievalContextResult) -> &'static str {
-    use betaclaw_core::world_model::retrieval::index::RetrievalSource;
-    match result.source {
-        RetrievalSource::Structured => "structured",
-        RetrievalSource::Fulltext => "fulltext",
-        RetrievalSource::Vector => "vector",
-        RetrievalSource::Graphiti => "graphiti",
-        RetrievalSource::None => "none",
-    }
-}
-
-/// Sets the variables of a scenario and returns what they were before (`undefined`
-/// becomes `None`), so the scenario can restore them afterwards.
-fn set_env(values: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
-    values
-        .iter()
-        .map(|(key, value)| {
-            let previous = std::env::var(key).ok();
-            match value {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
-            (key.to_string(), previous)
-        })
-        .collect()
-}
-
-/// Restores the values returned by [`set_env`].
-fn restore_env(previous: Vec<(String, Option<String>)>) {
-    for (key, value) in previous {
-        match value {
-            Some(value) => std::env::set_var(&key, value),
-            None => std::env::remove_var(&key),
-        }
     }
 }
 
@@ -465,148 +397,6 @@ async fn duplicate_webhook() -> DrillResult {
             passed: false,
             details: format!(
                 "Replay was not idempotent: firstCreated={first_created}, secondCreated={second_created}"
-            ),
-            duration_ms: started.elapsed().as_millis(),
-        },
-    }
-}
-
-/// `drillEmbedderOutage`: retrieval still answers when the embedding endpoint fails.
-async fn embedder_outage() -> DrillResult {
-    const SCENARIO: &str = "embedder-outage";
-    let started = Instant::now();
-    println!("--- Drill: Embedder Outage ---");
-
-    let config = load_config();
-    if world_model_off(&config) {
-        return blocked_result(
-            SCENARIO,
-            started,
-            "Blocked: World Model is disabled; retrieval degradation is not active.",
-        );
-    }
-
-    let mut overrides: Vec<(&str, Option<&str>)> =
-        EMBEDDING_KEYS.iter().map(|key| (*key, None)).collect();
-    overrides.push(("EMBEDDING_API_URL", Some(EMBEDDING_OUTAGE_URL)));
-    overrides.push(("EMBEDDING_API_KEY", Some("drill-key")));
-    overrides.push(("EMBEDDING_TIMEOUT_MS", Some("500")));
-    let previous = set_env(&overrides);
-
-    let input = RetrieveContextInput {
-        user_id: "drill-test".into(),
-        persona_id: "drill-test".into(),
-        workspace_id: Some(String::new()),
-        query: "test query".into(),
-        limit: Some(5),
-        as_of_known_time: None,
-        as_of_valid_time: None,
-    };
-    let retrieval = async {
-        let executor = connect_lazy_executor(&config).map_err(|error| error.into_message())?;
-        let transport: Arc<dyn HttpTransport> =
-            Arc::new(crate::model_hub_transport::ReqwestTransport::new());
-        let graphiti = GraphitiRestClient::from_env(transport);
-        let deps = RetrievalDeps {
-            executor: &executor,
-            embedder: &ConfiguredQueryEmbedder,
-            timeline: &PgEventTimeline,
-            graphiti: &graphiti,
-        };
-        let result = retrieve_context(&config, &deps, &input).await;
-        executor.close().await;
-        Ok::<RetrievalContextResult, String>(result)
-    };
-    let outcome = tokio::time::timeout(DRILL_TIMEOUT, retrieval).await;
-    restore_env(previous);
-
-    let result = match outcome {
-        Err(_) => {
-            return error_result(
-                SCENARIO,
-                started,
-                &format!("drill timeout after {}ms", DRILL_TIMEOUT.as_millis()),
-            )
-        }
-        Ok(Err(message)) => return error_result(SCENARIO, started, &message),
-        Ok(Ok(result)) => result,
-    };
-
-    let source = source_name(&result);
-    println!("  [INFO] Retrieval source: {source}");
-    println!("  [INFO] Structured hits: {}", result.structured.len());
-    println!("  [INFO] Fulltext hits: {}", result.full_text.len());
-    println!("  [INFO] Vector hits: {}", result.vector.len());
-
-    if !result.enabled {
-        return DrillResult {
-            scenario: SCENARIO.to_string(),
-            passed: false,
-            details: "World Model became disabled during the embedder outage drill.".to_string(),
-            duration_ms: started.elapsed().as_millis(),
-        };
-    }
-    DrillResult {
-        scenario: SCENARIO.to_string(),
-        passed: true,
-        details: format!("Retrieval works without embeddings (source={source})"),
-        duration_ms: started.elapsed().as_millis(),
-    }
-}
-
-/// `drillGraphitiOutage`: Graphiti is unreachable and PostgreSQL retrieval still runs.
-async fn graphiti_outage() -> DrillResult {
-    const SCENARIO: &str = "graphiti-outage";
-    let started = Instant::now();
-    println!("--- Drill: Graphiti Outage ---");
-
-    let config = load_config();
-    if !config.graphiti_shadow_enabled && !config.graphiti_backend_enabled {
-        return blocked_result(
-            SCENARIO,
-            started,
-            "Blocked: Graphiti is disabled; no provider outage boundary is active.",
-        );
-    }
-
-    let previous = set_env(&[("GRAPHITI_BASE_URL", Some(GRAPHITI_OUTAGE_URL))]);
-    let outcome = async {
-        let transport: Arc<dyn HttpTransport> =
-            Arc::new(crate::model_hub_transport::ReqwestTransport::new());
-        let graphiti = GraphitiRestClient::from_env(transport);
-        let health = graphiti.health().await;
-        let executor = connect_lazy_executor(&config).map_err(|error| error.into_message())?;
-        let deps = RetrievalDeps {
-            executor: &executor,
-            embedder: &ConfiguredQueryEmbedder,
-            timeline: &PgEventTimeline,
-            graphiti: &graphiti,
-        };
-        let input = RetrieveContextInput {
-            user_id: "drill-user".into(),
-            persona_id: "drill-persona".into(),
-            workspace_id: Some(String::new()),
-            query: "graphiti outage fallback".into(),
-            limit: Some(5),
-            as_of_known_time: None,
-            as_of_valid_time: None,
-        };
-        let fallback = retrieve_context(&config, &deps, &input).await;
-        executor.close().await;
-        Ok::<_, String>((health.reachable, fallback))
-    }
-    .await;
-    restore_env(previous);
-
-    match outcome {
-        Err(message) => error_result(SCENARIO, started, &message),
-        Ok((reachable, fallback)) => DrillResult {
-            scenario: SCENARIO.to_string(),
-            passed: !reachable && fallback.enabled,
-            details: format!(
-                "Graphiti reachable={reachable}; PostgreSQL fallback enabled={}, source={}",
-                fallback.enabled,
-                source_name(&fallback)
             ),
             duration_ms: started.elapsed().as_millis(),
         },

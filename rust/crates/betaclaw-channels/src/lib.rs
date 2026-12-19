@@ -12,6 +12,5 @@ use betaclaw_model_hub::model_hub;
 use betaclaw_skills::skills;
 use betaclaw_store::messages_store;
 use betaclaw_store::personas;
-use betaclaw_world_model::world_model;
 
 pub mod channels;

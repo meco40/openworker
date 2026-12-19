@@ -38,6 +38,7 @@ SELECT jsonb_build_object(
    'pending',(SELECT outstanding FROM queue),
    'errors',(SELECT errors FROM queue),
    'conflicts',count(*) FILTER(WHERE decision='conflict'),
+   'superseded',count(*) FILTER(WHERE decision='superseded'),
    'duplicates',count(*) FILTER(WHERE decision='duplicate'),
    'archived',count(*) FILTER(WHERE decision IN ('archived','inactive')),
    'protected',count(*) FILTER(WHERE decision='sensitive')

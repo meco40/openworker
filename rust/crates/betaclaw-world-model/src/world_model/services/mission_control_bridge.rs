@@ -286,23 +286,20 @@ pub async fn mirror_task_status_change(
     previous_status: Option<MissionControlTaskStatus>,
     now: &str,
 ) -> Result<(), PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(());
     }
     let canonical_previous = previous_status.map(to_world_model_task_status);
     let canonical_status = to_world_model_task_status(context.status);
     let transition = resolve_task_transition(canonical_previous, canonical_status);
     if !transition.allowed {
-        if config.mode.is_required() {
-            return Err(PgError::new(format!(
-                "[world-model:mission-control] invalid task transition: {} -> {}",
-                previous_status
-                    .map(MissionControlTaskStatus::text)
-                    .unwrap_or("undefined"),
-                context.status.text()
-            )));
-        }
-        return Ok(());
+        return Err(PgError::new(format!(
+            "[world-model:mission-control] invalid task transition: {} -> {}",
+            previous_status
+                .map(MissionControlTaskStatus::text)
+                .unwrap_or("undefined"),
+            context.status.text()
+        )));
     }
 
     let payload = status_changed_payload(
@@ -340,16 +337,7 @@ pub async fn mirror_task_status_change(
         }),
     )
     .await;
-    match outcome {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            if config.mode.is_required() {
-                Err(error)
-            } else {
-                Ok(())
-            }
-        }
-    }
+    outcome
 }
 
 /// The transaction executor the mirrored writes receive.
@@ -385,7 +373,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ActionRunResult>,
 {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         let result = run().await;
         return Ok(MissionControlActionResult {
             attempt_id: format!("direct-{}", input.idempotency_key),
@@ -451,7 +439,7 @@ pub async fn mirror_task_creation(
     context: &MissionControlTaskContext,
     now: &str,
 ) -> Result<(), PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(());
     }
     let input = OutboxEventInput {
@@ -466,16 +454,7 @@ pub async fn mirror_task_creation(
         workspace_id: Some(context.workspace_id.clone()),
     };
     let outcome = enqueue_in_transaction(executor, scope, input).await;
-    match outcome {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            if config.mode.is_required() {
-                Err(error)
-            } else {
-                Ok(())
-            }
-        }
-    }
+    outcome
 }
 
 /// `mirrorTaskDeletion(taskId, userId, personaId, workspaceId)` —
@@ -491,7 +470,7 @@ pub async fn mirror_task_deletion(
     workspace_id: &str,
     now: &str,
 ) -> Result<(), PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(());
     }
     let input = OutboxEventInput {
@@ -515,16 +494,7 @@ pub async fn mirror_task_deletion(
         workspace_id: Some(workspace_id.to_string()),
     };
     let outcome = enqueue_in_transaction(executor, scope, input).await;
-    match outcome {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            if config.mode.is_required() {
-                Err(error)
-            } else {
-                Ok(())
-            }
-        }
-    }
+    outcome
 }
 
 /// The `withWorldModelTransaction(client => enqueueOutboxEvent(..., client))`
@@ -756,38 +726,22 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_transition_is_blocking_in_required_mode() {
+    fn an_invalid_transition_is_blocking() {
         let executor = RecordingExecutor::new(vec![]);
         let error = drive_sync(mirror_task_status_change(
             &executor,
             None,
-            &config(WorldModelMode::Required),
+            &config(WorldModelMode::Canonical),
             &context(MissionControlTaskStatus::InProgress),
             Some(MissionControlTaskStatus::Done),
             "2026-10-11T10:00:00.000Z",
         ))
         .expect("bridge")
-        .expect_err("required blocks");
+        .expect_err("canonical blocks");
         assert_eq!(
             error.message,
             "[world-model:mission-control] invalid task transition: done -> in_progress"
         );
-        assert!(executor.calls().is_empty());
-    }
-
-    #[test]
-    fn an_invalid_transition_is_fail_soft_in_shadow_mode() {
-        let executor = RecordingExecutor::new(vec![]);
-        drive_sync(mirror_task_status_change(
-            &executor,
-            None,
-            &config(WorldModelMode::Shadow),
-            &context(MissionControlTaskStatus::InProgress),
-            Some(MissionControlTaskStatus::Done),
-            "2026-10-11T10:00:00.000Z",
-        ))
-        .expect("bridge")
-        .expect("shadow swallows");
         assert!(executor.calls().is_empty());
     }
 
@@ -798,7 +752,7 @@ mod tests {
         drive_sync(mirror_task_creation(
             &executor,
             None,
-            &config(WorldModelMode::Shadow),
+            &config(WorldModelMode::Canonical),
             &context(MissionControlTaskStatus::Inbox),
             "2026-10-11T10:00:00.000Z",
         ))

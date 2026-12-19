@@ -91,7 +91,7 @@ pnpm run world-model:migrate
 docker compose -p betaclaw-hindsight --env-file .env.local -f docker-compose.hindsight.yml up -d
 ```
 
-The `world-model:*` commands run Rust subcommands of `betaclaw-scheduler` (`migrate`, `provision-roles`, `verify-rls`, `reconcile`, `rebuild-projections`, `backfill`) through `scripts/rust-scheduler-ops.mjs`, which loads `.env.local` first. The TypeScript versions of these scripts are gone; flags, env variables and output are unchanged.
+The `world-model:*` commands run Rust subcommands of `betaclaw-scheduler` (`migrate`, `provision-roles`, `verify-rls`, `reconcile`, `backfill`) through `scripts/rust-scheduler-ops.mjs`, which loads `.env.local` first. The TypeScript versions of these scripts are gone; flags, env variables and output are unchanged.
 
 2. Start the development stack; import the Node-era data once after the first start:
 

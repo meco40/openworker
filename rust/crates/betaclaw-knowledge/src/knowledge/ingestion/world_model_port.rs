@@ -7,7 +7,7 @@
 //! | --- | --- |
 //! | `world-model/config` `getWorldModelConfig` (`messageProcessor.ts:19`, `service.ts:13`) | [`WorldModelPort::config`] |
 //! | `world-model/mode` `isWorldModelRequired` (`messageProcessor.ts:20`) | [`WorldModelConfigView::required`] |
-//! | `world-model/mem0Policy` `isMem0FactualWriteBlocked` (`factExtractor.ts:24`, `taskCompletion.ts:6`) | [`WorldModelPort::is_mem0_factual_write_blocked`] |
+//! | `world-model/mem0Policy` `isMem0FactualWriteBlocked` (`factExtractor.ts:24`, `taskCompletion.ts:6`) | [`WorldModelPort::is_factual_memory_write_blocked`] |
 //! | `world-model/projector/normalizeExtraction` (`messageProcessor.ts:17`) | [`WorldModelPort::normalize_extraction`] |
 //! | `world-model/projector/projectWindow` (`messageProcessor.ts:18`) | [`WorldModelPort::project_window`] |
 //! | `world-model/repositories/projectionPendingRepository` `enqueueProjectionPending` (`messageProcessor.ts:22`) | [`WorldModelPort::enqueue_projection_pending`] |
@@ -42,8 +42,6 @@ impl std::fmt::Display for WorldModelPortError {
 pub struct WorldModelConfigView {
     /// `config.enabled`.
     pub enabled: bool,
-    /// `config.e2eEnabled`.
-    pub e2e_enabled: bool,
     /// `isWorldModelRequired(config.mode)`: a failed projection aborts the window.
     pub required: bool,
 }
@@ -146,7 +144,7 @@ pub trait WorldModelPort {
 
     /// `isMem0FactualWriteBlocked()`: in canonical mode factual facts are not
     /// written to Mem0.
-    fn is_mem0_factual_write_blocked(&self) -> bool;
+    fn is_factual_memory_write_blocked(&self) -> bool;
 
     /// Only active, recallable facts for this conversation may be compared.
     fn recent_facts(

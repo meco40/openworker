@@ -39,9 +39,9 @@ use betaclaw_core::memory::service::{
     RecallRequest,
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
-use betaclaw_core::memory::types::{Mem0Client, MemoryRecallResult, MemoryType};
+use betaclaw_core::memory::types::{MemoryClient, MemoryRecallResult, MemoryType};
 use betaclaw_core::world_model::config::WorldModelConfig;
-use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
+use betaclaw_core::world_model::memory_policy::is_factual_memory_write_blocked;
 
 use super::failed;
 use super::world::PgHandle;
@@ -58,10 +58,10 @@ impl MemoryClientFactory for ChatMemoryClientFactory<'_> {
     fn create(
         &self,
         provider: ConfiguredProvider,
-    ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
+    ) -> Result<Box<dyn MemoryClient>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
-                .map(|client| Box::new(client) as Box<dyn Mem0Client>)
+                .map(|client| Box::new(client) as Box<dyn MemoryClient>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
             ConfiguredProvider::Postgres => {
                 let executor = self
@@ -69,9 +69,9 @@ impl MemoryClientFactory for ChatMemoryClientFactory<'_> {
                     .executor()
                     .map_err(|error| MemoryRuntimeError::Configuration(error.to_string()))?;
                 Ok(
-                    Box::new(crate::model_hub_embedding::canonical_memory_client(
+                    Box::new(betaclaw_core::memory::postgres::PostgresMemoryClient::new(
                         executor,
-                    )) as Box<dyn Mem0Client>,
+                    )) as Box<dyn MemoryClient>,
                 )
             }
         }
@@ -102,7 +102,7 @@ impl Memory {
             inner: Arc::new(Inner {
                 env: env.clone(),
                 pg,
-                factual_write_blocked: is_mem0_factual_write_blocked(world_model),
+                factual_write_blocked: is_factual_memory_write_blocked(world_model),
             }),
         }
     }
@@ -190,7 +190,7 @@ impl KnowledgeMemoryRecall for Memory {
 }
 
 impl MemoryWritePort for Memory {
-    fn is_mem0_factual_write_blocked(&self) -> bool {
+    fn is_factual_memory_write_blocked(&self) -> bool {
         self.inner.factual_write_blocked
     }
 

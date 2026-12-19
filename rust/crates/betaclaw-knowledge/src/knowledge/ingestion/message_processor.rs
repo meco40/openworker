@@ -65,9 +65,9 @@ pub struct ProcessWindowResult {
     pub entities_created: usize,
     pub entities_merged: usize,
     pub task_completions: Vec<TaskCompletionResult>,
-    pub mem0_fail_count: usize,
+    pub memory_fail_count: usize,
     /// Facts that were not persisted and must be retried.
-    pub mem0_pending_count: usize,
+    pub memory_pending_count: usize,
     /// The World Model projection was committed after the canonical write.
     pub world_model_projected: bool,
     pub world_model_observation_id: Option<String>,
@@ -405,7 +405,7 @@ where
     let meeting_ledger = process_meeting_ledger(&extraction, window);
 
     let config = context.world_model.config();
-    let world_model_on = config.enabled || config.e2e_enabled;
+    let world_model_on = config.enabled;
     let window_id = window_id_of(window);
     let mut state = CanonicalState::default();
 
@@ -476,8 +476,8 @@ where
                 entities_created: 0,
                 entities_merged: 0,
                 task_completions: Vec::new(),
-                mem0_fail_count: fact_result.fail_count,
-                mem0_pending_count: fact_result.pending_count,
+                memory_fail_count: fact_result.fail_count,
+                memory_pending_count: fact_result.pending_count,
                 world_model_projected: state.projected,
                 world_model_observation_id: None,
                 world_model_projection: state.projection,
@@ -617,8 +617,8 @@ where
         entities_created: entity_result.created,
         entities_merged: entity_result.merged,
         task_completions,
-        mem0_fail_count: fact_result.fail_count,
-        mem0_pending_count: fact_result.pending_count,
+        memory_fail_count: fact_result.fail_count,
+        memory_pending_count: fact_result.pending_count,
         world_model_projected: state.projected,
         world_model_observation_id: state.observation_id,
         world_model_projection: state.projection,
@@ -668,6 +668,7 @@ mod tests {
         KnowledgeExtractionResult {
             fact_evidence: Default::default(),
             fact_subjects: Default::default(),
+            fact_keys: Default::default(),
             facts: vec![],
             teaser: String::new(),
             episode: String::new(),

@@ -93,7 +93,7 @@ pub async fn consolidate_memory(
     input: &ConsolidationInput,
     now: Option<&str>,
 ) -> Result<ConsolidationResult, PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(ConsolidationResult {
             assertion_id: String::new(),
             observation_id: String::new(),

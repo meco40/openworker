@@ -2,7 +2,7 @@
 //!
 //! | TypeScript                                   | Rust function                                   |
 //! | -------------------------------------------- | ----------------------------------------------- |
-//! | `utils/scoring.ts`                           | [`normalize_mem0_score`]                        |
+//! | `utils/scoring.ts`                           | [`normalize_memory_score`]                        |
 //! | `utils/queryUtils.ts`                        | [`matches_query`], [`matches_type`], [`is_rules_like_query`], [`contains_rules_word`] |
 //! | `utils/timestamp.ts`                         | [`format_timestamp`], [`now_iso`]               |
 //! | `idempotency.ts`                             | [`create_memory_idempotency_key`]               |
@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use super::types::MemoryNode;
 
 /// `normalizeMem0Score` from `utils/scoring.ts:1-7`.
-pub fn normalize_mem0_score(score: Option<f64>) -> f64 {
+pub fn normalize_memory_score(score: Option<f64>) -> f64 {
     let Some(score) = score.filter(|score| score.is_finite()) else {
         return 0.75;
     };
@@ -222,19 +222,19 @@ mod tests {
 
     #[test]
     fn score_normalisation_covers_every_branch() {
-        assert_eq!(normalize_mem0_score(Some(0.4)), 0.4);
-        assert_eq!(normalize_mem0_score(Some(0.0)), 0.0);
-        assert_eq!(normalize_mem0_score(Some(50.0)), 0.5);
+        assert_eq!(normalize_memory_score(Some(0.4)), 0.4);
+        assert_eq!(normalize_memory_score(Some(0.0)), 0.0);
+        assert_eq!(normalize_memory_score(Some(50.0)), 0.5);
         // `scoring.ts:4` only scales the *closed* percentage range
         // `1 < score <= 100`; `scoring.ts:5` does not apply to a positive value
         // and the final `return 0.75` (`scoring.ts:6`) is the result. A value
         // above 100 is therefore "unknown", not "clamped to 1", which is why
         // 150 and 101 agree.
-        assert_eq!(normalize_mem0_score(Some(150.0)), 0.75);
-        assert_eq!(normalize_mem0_score(Some(-3.0)), 0.0);
-        assert_eq!(normalize_mem0_score(Some(101.0)), 0.75);
-        assert_eq!(normalize_mem0_score(None), 0.75);
-        assert_eq!(normalize_mem0_score(Some(f64::NAN)), 0.75);
+        assert_eq!(normalize_memory_score(Some(150.0)), 0.75);
+        assert_eq!(normalize_memory_score(Some(-3.0)), 0.0);
+        assert_eq!(normalize_memory_score(Some(101.0)), 0.75);
+        assert_eq!(normalize_memory_score(None), 0.75);
+        assert_eq!(normalize_memory_score(Some(f64::NAN)), 0.75);
     }
 
     /// A whitespace-only needle is falsy in JavaScript after `trim()`, so an

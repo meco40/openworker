@@ -1,10 +1,10 @@
 //! Port of `src/server/memory/postgresMemoryClient.ts` — the canonical
-//! PostgreSQL/pgvector provider of the [`Mem0Client`] contract.
+//! PostgreSQL provider of the [`MemoryClient`] contract.
 //!
 //! The contract name is retained in Rust for the same reason the TypeScript
 //! keeps it (`postgresMemoryClient.ts:147-153`): the API and knowledge callers
-//! stay stable. No Mem0 request is made here either — rows, history and
-//! embeddings all live in the canonical World Model database.
+//! stay stable. No Mem0 request is made here either — rows and their
+//! history all live in the canonical World Model database.
 //!
 //! | TypeScript                                                     | Rust |
 //! | -------------------------------------------------------------- | ---- |
@@ -31,9 +31,7 @@
 //! | `world-model/db.ts:30-48` (`normalizedScope`, `setDatabaseScope`) | [`NormalizedScope`], [`crate::world_model::db::set_database_scope`] (S6) |
 //! | `world-model/db.ts:51-85` (`runWithWorldModelScope`, `queryWithScope`) | [`scoped_query`] |
 //! | `world-model/db.ts:204-229` (`withWorldModelTransaction`)       | [`run_scoped`] |
-//! | `world-model/retrieval/vector.ts:33-116` (`vectorSearch`)       | [`PostgresMemoryClient::vector_search`], [`VectorHit`] |
-//! | `world-model/embeddings/provider.ts:17-34,92-95`                | [`QueryEmbedder`] |
-//! | `mem0/types.ts:90-108` (`Mem0Client`)                           | [`impl Mem0Client for PostgresMemoryClient`] |
+//! | `mem0/types.ts:90-108` (`MemoryClient`)                           | [`impl MemoryClient for PostgresMemoryClient`] |
 //!
 //! # What is a pure port
 //!
@@ -54,10 +52,7 @@
 //! * [`PgSession`] is one checked-out connection (`pg`'s `PoolClient`);
 //! * [`PgStatement`], [`PgValue`], [`PgRow`] and [`PgQueryResult`] are the four
 //!   `pg`-shaped types the statements and the row mappers need — no more, so a
-//!   driver implements the seam without a second query builder;
-//! * [`QueryEmbedder`] is the single external capability of `searchMemories`
-//!   (`getConfiguredEmbeddingProvider()` + `generateEmbeddingOnce`,
-//!   `embeddings/provider.ts:17-34,92-95`).
+//!   driver implements the seam without a second query builder.
 //!
 //! The seam is deliberately reversible: when S6 lands, [`PgExecutor`] and the
 //! statement types move next to the world-model module, every other statement of
@@ -74,9 +69,6 @@
 //!   is what `client.release()` does at `db.ts:83` and `db.ts:225`.
 //! * The pooled connection must run as `world_model_app`; the port never issues a
 //!   `SET ROLE`, because the TypeScript relies on the role of the pool.
-//! * [`QueryEmbedder`] is optional. Without it the provider is the lexical one the
-//!   TypeScript falls back to whenever no embedding provider is configured
-//!   (`postgresMemoryClient.ts:267-268`) — [`NoQueryEmbedder`] is exactly that.
 //! * A [`PgRow`] carries the columns of the projection as JSON values
 //!   (`Value::String` for text and timestamps, `Value::Number` for
 //!   `importance`/`confidence`/`version`, `Value::Object` for the `jsonb`
@@ -103,7 +95,7 @@
 //!   **no** `BEGIN` and **no** scope call.
 //!
 //! `AsyncLocalStorage` has no Rust counterpart, so the ambient scope is threaded
-//! explicitly: every method computes the same `Required<Mem0Scope>` at the same
+//! explicitly: every method computes the same `Required<MemoryScope>` at the same
 //! point as the source (`scopeFrom`, `scopeFromMemoryInput`) and hands it to the
 //! helpers. The SQL, the order and the scoped/unscoped decision are unchanged.
 //!
@@ -126,20 +118,12 @@
 //! 3. **Search hits lose their stamps**, exactly like the SQLite provider (see
 //!    `crate::memory::sqlite::client`, deviation 1): `searchMemories` returns
 //!    `toRecord(...)` objects carrying `createdAt`/`updatedAt`, while the declared
-//!    [`Mem0SearchHit`] has no such fields. The port keeps the declared shape so it
+//!    [`MemorySearchHit`] has no such fields. The port keeps the declared shape so it
 //!    stays substitutable; [`crate::memory::mappers::to_memory_node_from_hit`]
 //!    reads only `id`, `content`, `score` and `metadata` anyway.
-//! 4. **The vector failure is reported once.** `vectorSearch` swallows its own
-//!    error and returns `[]` (`vector.ts:112-115`), which makes `searchMemories`
-//!    fall through to the lexical path. The port propagates the error out of
-//!    [`PostgresMemoryClient::vector_search`] and lets the single `catch` of
-//!    `searchMemories` (`:304-309`) log it and continue: same statements, same
-//!    result, one warning instead of two. For the same reason the
-//!    `WORLD_MODEL_ENABLED` gate of `vector.ts:47` and the in-flight
-//!    deduplication of `generateEmbeddingOnce` (`provider.ts:10-34`) are not
-//!    reproduced — an embedder that reports `Ok(None)` means "no semantic search",
-//!    and deduplication belongs to the component that owns the HTTP embedding
-//!    client.
+//! 4. **Search is lexical.** The canonical World Model keeps no memory
+//!    embeddings, so the semantic branch of `searchMemories` (`:268-310`) is
+//!    not ported and every search runs the lexical statement.
 //! 5. **A non-numeric count is `0`, not `NaN`.**
 //!    `Number(result.rows[0]?.count ?? 0)` (`:378`, `:647`) can yield `NaN`; the
 //!    port's `i64` cannot carry it. The SQL function only returns a count, so the
@@ -151,7 +135,7 @@
 //! 7. **`Math.round` vs `f64::round`.** The two differ for an exact negative half
 //!    (`-1.5` → `-1` vs `-2`), but `importance` is clamped to `[1,5]` afterwards
 //!    (`:166`, `:449-452`), so no input can observe the difference.
-//! 8. **The synchronous bridge is repeated.** [`Mem0Client`] is synchronous (see
+//! 8. **The synchronous bridge is repeated.** [`MemoryClient`] is synchronous (see
 //!    `crate::memory::sqlite::client`, "Why the trait is synchronous"), so the
 //!    async methods of this provider are bridged by [`drive_sync`] — the bridge
 //!    `Mem0HttpClient` already uses. `mem0.rs` keeps its copy private and this
@@ -169,18 +153,17 @@
 //!     [`normalize_timestamp`](crate::memory::utils::normalize_timestamp) returns
 //!     the identical millisecond-precision UTC string.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Number, Value};
 use uuid::Uuid;
 
 use crate::memory::errors::{pick_record, trimmed_text, MemoryError};
-use crate::memory::sqlite::client::Mem0Client;
+use crate::memory::sqlite::client::MemoryClient;
 use crate::memory::types::{
-    js_number, js_string, Mem0AddResult, Mem0CountInput, Mem0DeleteByFilterInput, Mem0HistoryEntry,
-    Mem0ListInput, Mem0ListMemoryResult, Mem0MemoryInput, Mem0MemoryRecord, Mem0Scope,
-    Mem0SearchHit, Mem0SearchInput, MemoryMetadata, MemoryProviderKind,
+    js_number, js_string, MemoryAddResult, MemoryCountInput, MemoryDeleteByFilterInput,
+    MemoryHistoryEntry, MemoryInput, MemoryListInput, MemoryListResult, MemoryMetadata,
+    MemoryProviderKind, MemoryRecord, MemoryScope, MemorySearchHit, MemorySearchInput,
 };
 use crate::memory::utils::normalize_timestamp;
 use crate::model_hub::http::BoxFuture;
@@ -204,7 +187,6 @@ const MEMORY_NOT_FOUND_PREFIX: &str = "Memory node not found: ";
 
 // ─── The PostgreSQL seam (moved to the World Model slice in S6) ─────────────
 
-use crate::world_model::db::QueryEmbedding;
 /// The seam types now live in `world_model/db.rs`.
 ///
 /// Until S6 this file declared them, because the memory provider was the first
@@ -219,14 +201,10 @@ use crate::world_model::db::QueryEmbedding;
 /// [`PgRow`] and [`PgQueryResult`] keep their extra memory-only accessor here,
 /// because no World-Model statement needs it.
 pub use crate::world_model::db::{
-    drive_sync, NoQueryEmbedder, NormalizedScope, PgError, PgExecutor, PgQueryResult, PgRow,
-    PgSession, PgStatement, PgValue, QueryEmbedder, UnconfiguredPgExecutor, SQL_BEGIN, SQL_COMMIT,
-    SQL_ROLLBACK, SQL_SET_SCOPE, SYNC_BRIDGE_MESSAGE, UNCONFIGURED_EXECUTOR_MESSAGE,
+    drive_sync, NormalizedScope, PgError, PgExecutor, PgQueryResult, PgRow, PgSession, PgStatement,
+    PgValue, UnconfiguredPgExecutor, SQL_BEGIN, SQL_COMMIT, SQL_ROLLBACK, SQL_SET_SCOPE,
+    SYNC_BRIDGE_MESSAGE, UNCONFIGURED_EXECUTOR_MESSAGE,
 };
-use crate::world_model::retrieval::vector::vector_search_statement;
-pub use crate::world_model::retrieval::vector::VectorTargetFilter;
-#[cfg(test)]
-use crate::world_model::retrieval::vector::{pgvector_text, SQL_VECTOR_SEARCH};
 
 /// The `(db) => …` callback of the memory provider: the same shape as
 /// [`crate::world_model::db::ScopedBody`], with this provider's error type.
@@ -249,21 +227,6 @@ fn first_id(result: &PgQueryResult) -> Option<String> {
 
 // The seam traits (`PgSession`, `PgExecutor`) and `UnconfiguredPgExecutor` now
 // come from `world_model::db` — see the re-export block above.
-
-// `QueryEmbedder` and `NoQueryEmbedder` also come from `world_model::db`; the
-// embedding provider of `embeddings/provider.ts` is a World-Model concept.
-
-/// `VectorHit` from `world-model/retrieval/vector.ts:14-21`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VectorHit {
-    pub target_type: String,
-    pub target_id: String,
-    pub text: String,
-    /// `1 - (embedding <=> query)`, higher is closer.
-    pub similarity: f64,
-    pub model: String,
-    pub model_version: String,
-}
 
 // ─── SQL ────────────────────────────────────────────────────────────────────
 //
@@ -322,18 +285,6 @@ const SQL_INSERT_HISTORY_CREATE: &str = "\
 INSERT INTO world_model_memory_item_history
 (memory_id, user_id, persona_id, workspace_id, action, version, content, metadata)
 VALUES ($1,$2,$3,$4,'create',$5,$6,$7::jsonb)";
-
-/// The row lookup of the semantic branch — `postgresMemoryClient.ts:284-292`.
-const SQL_SEARCH_BY_IDS: &str = "\
-SELECT id, user_id, persona_id, workspace_id, memory_type, content,
-importance, confidence, lifecycle_status, version, metadata,
-idempotency_key, legacy_provider, legacy_provider_id,
-created_at, updated_at
-FROM world_model_memory_items
-WHERE id::text = ANY($1::text[])
-AND user_id = $2 AND persona_id = $3 AND workspace_id = $4
-AND lifecycle_status IN ('new', 'confirmed')
-AND deleted_at IS NULL";
 
 /// The lexical branch — `postgresMemoryClient.ts:314-325`.
 const SQL_SEARCH_LEXICAL: &str = "\
@@ -457,7 +408,7 @@ OFFSET ${next} LIMIT ${limit}"
 
 // ─── Scope ──────────────────────────────────────────────────────────────────
 
-// `NormalizedScope` (`Required<Mem0Scope>`, `db.ts:30-36`) now lives in
+// `NormalizedScope` (`Required<MemoryScope>`, `db.ts:30-36`) now lives in
 // `world_model::db`; the memory slice re-exports it above.
 
 /// `scopeFrom({ userId, personaId, workspaceId })` —
@@ -477,8 +428,8 @@ pub(crate) fn scope_from_parts(
     }
 }
 
-/// `scopeFrom(input: Mem0Scope)`.
-pub(crate) fn scope_from(scope: &Mem0Scope) -> NormalizedScope {
+/// `scopeFrom(input: MemoryScope)`.
+pub(crate) fn scope_from(scope: &MemoryScope) -> NormalizedScope {
     scope_from_parts(
         &scope.user_id,
         &scope.persona_id,
@@ -491,7 +442,7 @@ pub(crate) fn scope_from(scope: &Mem0Scope) -> NormalizedScope {
 /// `scope?.workspaceId ?? text(input.workspaceId ?? inputMetadata.workspaceId)`:
 /// the explicit scope wins when its `workspaceId` is present, and the `??` chain
 /// only falls through on `null`/`undefined` — an empty string is kept.
-fn scope_from_memory_input(input: &Mem0MemoryInput, scope: Option<&Mem0Scope>) -> NormalizedScope {
+fn scope_from_memory_input(input: &MemoryInput, scope: Option<&MemoryScope>) -> NormalizedScope {
     let workspace_id = scope
         .and_then(|scope| scope.workspace_id.as_deref())
         .map(str::to_string)
@@ -738,8 +689,8 @@ fn row_metadata(row: &PgRow) -> MemoryMetadata {
 }
 
 /// `toRecord(row, score = null)` — `postgresMemoryClient.ts:110-119`.
-fn to_record(row: &PgRow, score: Option<f64>) -> Mem0MemoryRecord {
-    Mem0MemoryRecord {
+fn to_record(row: &PgRow, score: Option<f64>) -> MemoryRecord {
+    MemoryRecord {
         id: row_value(row, "id"),
         content: row_value(row, "content"),
         score,
@@ -750,7 +701,7 @@ fn to_record(row: &PgRow, score: Option<f64>) -> Mem0MemoryRecord {
 }
 
 /// `historyEntry(row)` — `postgresMemoryClient.ts:121-137`.
-fn history_entry(row: &PgRow) -> Mem0HistoryEntry {
+fn history_entry(row: &PgRow) -> MemoryHistoryEntry {
     let stored = pick_record(row.get("metadata"));
     let version = row_number(row, "version");
     let mut metadata = stored.clone();
@@ -768,7 +719,7 @@ fn history_entry(row: &PgRow) -> Mem0HistoryEntry {
     );
     raw.insert("metadata".to_string(), Value::Object(stored));
 
-    Mem0HistoryEntry {
+    MemoryHistoryEntry {
         action: row_value(row, "action"),
         timestamp: Some(row_timestamp(row, "created_at")),
         content: Some(row_value(row, "content")),
@@ -820,20 +771,13 @@ fn safe_version(value: Option<&Value>) -> i64 {
     1_i64.max(number_or(js_number(value), 1.0).floor() as i64)
 }
 
-/// `Math.max(20, Math.min(100, limit * 5))` — `:276`.
-fn vector_limit(limit: i64) -> i64 {
-    20_i64.max(100_i64.min(limit * 5))
-}
-
 // ─── The client ─────────────────────────────────────────────────────────────
 
 /// `PostgresMemoryClient` from `postgresMemoryClient.ts:147-155`.
 ///
-/// Construct with [`PostgresMemoryClient::new`] for the lexical provider or with
-/// [`PostgresMemoryClient::with_embedder`] for the semantic one.
+/// Construct with [`PostgresMemoryClient::new`].
 pub struct PostgresMemoryClient {
     executor: Arc<dyn PgExecutor>,
-    embedder: Arc<dyn QueryEmbedder>,
 }
 
 /// The three tenant parameters of a scope predicate, in the order every
@@ -867,23 +811,11 @@ struct NewMemoryItem {
 impl PostgresMemoryClient {
     /// `new PostgresMemoryClient()` with a caller-supplied pool.
     pub fn new(executor: Arc<dyn PgExecutor>) -> Self {
-        Self {
-            executor,
-            embedder: Arc::new(NoQueryEmbedder),
-        }
-    }
-
-    /// The same client with the embedding capability of the semantic branch.
-    pub fn with_embedder(executor: Arc<dyn PgExecutor>, embedder: Arc<dyn QueryEmbedder>) -> Self {
-        Self { executor, embedder }
+        Self { executor }
     }
 
     pub fn executor(&self) -> &Arc<dyn PgExecutor> {
         &self.executor
-    }
-
-    pub fn embedder(&self) -> &Arc<dyn QueryEmbedder> {
-        &self.embedder
     }
 
     /// `addMemory(input)` — `postgresMemoryClient.ts:157-261`.
@@ -892,7 +824,7 @@ impl PostgresMemoryClient {
     /// the transaction opens, exactly like the source; the insert, the two
     /// duplicate pre-checks and the history row run inside one scoped
     /// transaction (`withWorldModelTransaction(…, scope)` at `:173`/`:258`).
-    pub async fn add_memory(&self, input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError> {
+    pub async fn add_memory(&self, input: &MemoryInput) -> Result<MemoryAddResult, MemoryError> {
         let scope = scope_from_memory_input(input, None);
         let metadata = &input.metadata;
         let item = NewMemoryItem {
@@ -926,36 +858,18 @@ impl PostgresMemoryClient {
 
     /// `searchMemories(input)` — `postgresMemoryClient.ts:263-330`.
     ///
-    /// The semantic branch runs first and returns early when it found relevant
-    /// hits (even if the row lookup dropped all of them, `:296-302`); without an
-    /// embedding provider, without a hit or after a failure the lexical
-    /// statement runs. Every statement is wrapped in its own scoped transaction
-    /// (`runWithWorldModelScope(scope, …)` at `:266`).
+    /// The lexical statement in its own scoped transaction
+    /// (`runWithWorldModelScope(scope, …)` at `:266`, deviation 4).
     pub async fn search_memories(
         &self,
-        input: &Mem0SearchInput,
-    ) -> Result<Vec<Mem0SearchHit>, MemoryError> {
+        input: &MemorySearchInput,
+    ) -> Result<Vec<MemorySearchHit>, MemoryError> {
         let scope = scope_from_parts(
             &input.user_id,
             &input.persona_id,
             input.workspace_id.as_deref(),
         );
         let limit = safe_page_size(input.limit as f64);
-
-        if !input.query.trim().is_empty() {
-            match self.semantic_hits(&scope, &input.query, limit).await {
-                Ok(Some(hits)) => return Ok(hits),
-                Ok(None) => {}
-                Err(error) => {
-                    // `console.warn('[memory:postgres] semantic search
-                    // unavailable; using lexical search:', error)` — `:305-308`.
-                    tracing::warn!(
-                        error = %error,
-                        "[memory:postgres] semantic search unavailable; using lexical search"
-                    );
-                }
-            }
-        }
 
         let query = input.query.trim().to_string();
         let mut params = scope_params(&scope);
@@ -978,110 +892,6 @@ impl PostgresMemoryClient {
             .collect())
     }
 
-    /// The `try { … }` block of `searchMemories` — `postgresMemoryClient.ts:268-310`.
-    ///
-    /// `Ok(None)` is "no vector hit points at a memory row", which falls through
-    /// to the lexical query; `Err` is the caught-and-warned case of `:304`.
-    async fn semantic_hits(
-        &self,
-        scope: &NormalizedScope,
-        query: &str,
-        limit: i64,
-    ) -> Result<Option<Vec<Mem0SearchHit>>, MemoryError> {
-        // `if (provider && input.query.trim())` — the embedder reports the
-        // provider; an absent provider is `Ok(None)`.
-        let Some(embedding) = self.embedder.embed(query).await? else {
-            return Ok(None);
-        };
-
-        let include = ["memory"];
-        let hits = self
-            .vector_search(
-                &embedding,
-                scope,
-                vector_limit(limit),
-                0.2,
-                VectorTargetFilter {
-                    include: Some(&include),
-                    exclude: None,
-                    active_memory_only: true,
-                },
-            )
-            .await?;
-
-        // `vectorHits.filter((hit) => hit.targetType === 'memory')`.
-        let relevant: Vec<&VectorHit> = hits
-            .iter()
-            .filter(|hit| hit.target_type == "memory")
-            .collect();
-        if relevant.is_empty() {
-            return Ok(None);
-        }
-
-        let ids: Vec<String> = relevant.iter().map(|hit| hit.target_id.clone()).collect();
-        let mut params = vec![PgValue::text_array(ids)];
-        params.extend(scope_params(scope));
-        let rows = scoped_query(
-            self.executor.as_ref(),
-            scope,
-            PgStatement::with_params(SQL_SEARCH_BY_IDS, params),
-        )
-        .await?;
-
-        // `const byId = new Map(rows.rows.map((row) => [row.id, row]))`.
-        let by_id: HashMap<String, &PgRow> = rows
-            .rows
-            .iter()
-            .map(|row| (row_value(row, "id"), row))
-            .collect();
-
-        // `relevant.map(…).filter(Boolean).slice(0, limit)` — a hit without a row
-        // is dropped and the remaining ones keep the vector order.
-        Ok(Some(
-            relevant
-                .iter()
-                .filter_map(|hit| {
-                    by_id
-                        .get(&hit.target_id)
-                        .map(|row| to_hit(to_record(row, Some(hit.similarity))))
-                })
-                .take(limit as usize)
-                .collect(),
-        ))
-    }
-
-    /// `vectorSearch(queryEmbedding, userId, personaId, workspaceId, limit,
-    /// minSimilarity, targetFilter)` — `world-model/retrieval/vector.ts:33-116`.
-    ///
-    async fn vector_search(
-        &self,
-        query_embedding: &QueryEmbedding,
-        scope: &NormalizedScope,
-        limit: i64,
-        min_similarity: f64,
-        filter: VectorTargetFilter<'_>,
-    ) -> Result<Vec<VectorHit>, MemoryError> {
-        let result = scoped_query(
-            self.executor.as_ref(),
-            scope,
-            vector_search_statement(query_embedding, scope, limit, min_similarity, filter),
-        )
-        .await?;
-
-        Ok(result
-            .rows
-            .iter()
-            .map(|row| VectorHit {
-                target_type: row_value(row, "target_type"),
-                target_id: row_value(row, "target_id"),
-                text: row_value(row, "text"),
-                similarity: row_number(row, "similarity"),
-                model: row_value(row, "model"),
-                model_version: row_value(row, "model_version"),
-            })
-            .collect())
-    }
-
     /// `listMemories(input)` — `postgresMemoryClient.ts:332-383`.
     ///
     /// The filter list is built exactly like the source (`:341-359`), the count
@@ -1089,8 +899,8 @@ impl PostgresMemoryClient {
     /// (deviation 2) and the page statement then adds the offset and the limit.
     pub async fn list_memories(
         &self,
-        input: &Mem0ListInput,
-    ) -> Result<Mem0ListMemoryResult, MemoryError> {
+        input: &MemoryListInput,
+    ) -> Result<MemoryListResult, MemoryError> {
         let page = safe_page(input.page as f64);
         let page_size = safe_page_size(input.page_size as f64);
         let scope = scope_from_parts(
@@ -1146,7 +956,7 @@ impl PostgresMemoryClient {
         )
         .await?;
 
-        Ok(Mem0ListMemoryResult {
+        Ok(MemoryListResult {
             memories: rows.rows.iter().map(|row| to_record(row, None)).collect(),
             total: counted(count.first()),
             page,
@@ -1162,8 +972,8 @@ impl PostgresMemoryClient {
     pub async fn get_memory(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+        scope: Option<&MemoryScope>,
+    ) -> Result<Option<MemoryRecord>, MemoryError> {
         let resolved = scope.map(scope_from);
         let scope_clause = match &resolved {
             Some(_) => "AND user_id = $2 AND persona_id = $3 AND workspace_id = $4",
@@ -1186,8 +996,8 @@ impl PostgresMemoryClient {
     pub async fn get_memory_history(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Vec<Mem0HistoryEntry>, MemoryError> {
+        scope: Option<&MemoryScope>,
+    ) -> Result<Vec<MemoryHistoryEntry>, MemoryError> {
         let resolved = scope.map(scope_from);
         let scope_clause = match &resolved {
             Some(_) => "AND user_id = $2 AND persona_id = $3 AND workspace_id = $4",
@@ -1213,8 +1023,8 @@ impl PostgresMemoryClient {
     pub async fn update_memory(
         &self,
         id: &str,
-        input: &Mem0MemoryInput,
-        scope: Option<&Mem0Scope>,
+        input: &MemoryInput,
+        scope: Option<&MemoryScope>,
     ) -> Result<(), MemoryError> {
         let resolved = scope_from_memory_input(input, scope);
         let id = id.to_string();
@@ -1240,7 +1050,7 @@ impl PostgresMemoryClient {
     pub async fn delete_memory(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
+        scope: Option<&MemoryScope>,
     ) -> Result<(), MemoryError> {
         let Some(resolved) = scope.map(scope_from) else {
             return Err(MemoryError::message(SCOPED_DELETION_REQUIRED));
@@ -1264,7 +1074,7 @@ impl PostgresMemoryClient {
     /// (`:622-627`). The result is the number of deleted rows.
     pub async fn delete_memories_by_filter(
         &self,
-        input: &Mem0DeleteByFilterInput,
+        input: &MemoryDeleteByFilterInput,
     ) -> Result<i64, MemoryError> {
         let scope = scope_from_parts(
             &input.user_id,
@@ -1284,11 +1094,11 @@ impl PostgresMemoryClient {
 
     /// `countMemories(input)` — `postgresMemoryClient.ts:632-650`.
     ///
-    /// Not part of [`Mem0Client`] in TypeScript either — the interface ends at
+    /// Not part of [`MemoryClient`] in TypeScript either — the interface ends at
     /// `mem0/types.ts:108` — so the port keeps it inherent. A blank user id
     /// returns `0` without touching the database (`:637-638`), and without a
     /// persona the statement runs unscoped (`:649`, `execute()`).
-    pub async fn count_memories(&self, input: &Mem0CountInput) -> Result<i64, MemoryError> {
+    pub async fn count_memories(&self, input: &MemoryCountInput) -> Result<i64, MemoryError> {
         let user_id = input.user_id.as_deref().unwrap_or("").trim().to_string();
         if user_id.is_empty() {
             return Ok(0);
@@ -1341,7 +1151,7 @@ async fn insert_new_memory(
     session: Arc<dyn PgSession>,
     scope: NormalizedScope,
     item: NewMemoryItem,
-) -> Result<Mem0AddResult, MemoryError> {
+) -> Result<MemoryAddResult, MemoryError> {
     if let Some(idempotency_key) = item.idempotency_key.as_deref() {
         let mut params = scope_params(&scope);
         params.push(PgValue::text(idempotency_key));
@@ -1349,7 +1159,7 @@ async fn insert_new_memory(
             .query(PgStatement::with_params(SQL_ADD_MEMORY_IDEMPOTENCY, params))
             .await?;
         if let Some(id) = first_id(&existing) {
-            return Ok(Mem0AddResult::existing(id));
+            return Ok(MemoryAddResult::existing(id));
         }
     }
 
@@ -1364,7 +1174,7 @@ async fn insert_new_memory(
             .query(PgStatement::with_params(SQL_ADD_MEMORY_LEGACY, params))
             .await?;
         if let Some(id) = first_id(&existing) {
-            return Ok(Mem0AddResult::existing(id));
+            return Ok(MemoryAddResult::existing(id));
         }
     }
 
@@ -1395,7 +1205,7 @@ async fn insert_new_memory(
             .query(PgStatement::with_params(SQL_ADD_MEMORY_CONFLICT, params))
             .await?;
         return match first_id(&conflict) {
-            Some(id) => Ok(Mem0AddResult::existing(id)),
+            Some(id) => Ok(MemoryAddResult::existing(id)),
             None => Err(MemoryError::message(UNKNOWN_INSERT_CONFLICT)),
         };
     };
@@ -1409,7 +1219,7 @@ async fn insert_new_memory(
         .query(PgStatement::with_params(SQL_INSERT_HISTORY_CREATE, params))
         .await?;
 
-    Ok(Mem0AddResult::created(inserted_id))
+    Ok(MemoryAddResult::created(inserted_id))
 }
 
 /// The `withWorldModelTransaction(async (db) => …)` body of `updateMemory` —
@@ -1618,9 +1428,9 @@ async fn delete_memories_in_scope(
     Ok(current.rows.len() as i64)
 }
 
-/// `Mem0MemoryRecord` → the declared `Mem0SearchHit` (deviation 3).
-fn to_hit(record: Mem0MemoryRecord) -> Mem0SearchHit {
-    Mem0SearchHit {
+/// `MemoryRecord` → the declared `MemorySearchHit` (deviation 3).
+fn to_hit(record: MemoryRecord) -> MemorySearchHit {
+    MemorySearchHit {
         id: record.id,
         content: record.content,
         score: record.score,
@@ -1628,9 +1438,9 @@ fn to_hit(record: Mem0MemoryRecord) -> Mem0SearchHit {
     }
 }
 
-// ─── The synchronous `Mem0Client` contract ──────────────────────────────────
+// ─── The synchronous `MemoryClient` contract ──────────────────────────────────
 
-// `drive_sync` (the Rust-only bridge for the synchronous `Mem0Client` contract)
+// `drive_sync` (the Rust-only bridge for the synchronous `MemoryClient` contract)
 // moved to `world_model::db`, because the World-Model services bridge the same
 // way; it is re-exported above and still returns the same
 // `SYNC_BRIDGE_MESSAGE` text on a current-thread runtime.
@@ -1643,24 +1453,27 @@ fn to_hit(record: Mem0MemoryRecord) -> Mem0SearchHit {
 /// The method-call syntax is required for the delegation: an inherent method
 /// wins over the trait method of the same name, exactly as documented for
 /// `Mem0HttpClient`.
-impl Mem0Client for PostgresMemoryClient {
+impl MemoryClient for PostgresMemoryClient {
     /// `readonly provider = 'postgres' as const` — `postgresMemoryClient.ts:155`.
     fn provider(&self) -> Option<MemoryProviderKind> {
         Some(MemoryProviderKind::Postgres)
     }
 
     /// `addMemory(input, signal?)` — the class method declares no signal (`:157`).
-    fn add_memory(&self, input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError> {
+    fn add_memory(&self, input: &MemoryInput) -> Result<MemoryAddResult, MemoryError> {
         drive_sync(self.add_memory(input))?
     }
 
     /// `searchMemories(input)` — `postgresMemoryClient.ts:263`.
-    fn search_memories(&self, input: &Mem0SearchInput) -> Result<Vec<Mem0SearchHit>, MemoryError> {
+    fn search_memories(
+        &self,
+        input: &MemorySearchInput,
+    ) -> Result<Vec<MemorySearchHit>, MemoryError> {
         drive_sync(self.search_memories(input))?
     }
 
     /// `listMemories(input)` — `postgresMemoryClient.ts:332`.
-    fn list_memories(&self, input: &Mem0ListInput) -> Result<Mem0ListMemoryResult, MemoryError> {
+    fn list_memories(&self, input: &MemoryListInput) -> Result<MemoryListResult, MemoryError> {
         drive_sync(self.list_memories(input))?
     }
 
@@ -1668,8 +1481,8 @@ impl Mem0Client for PostgresMemoryClient {
     fn get_memory(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+        scope: Option<&MemoryScope>,
+    ) -> Result<Option<MemoryRecord>, MemoryError> {
         drive_sync(self.get_memory(id, scope))?
     }
 
@@ -1677,8 +1490,8 @@ impl Mem0Client for PostgresMemoryClient {
     fn get_memory_history(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Vec<Mem0HistoryEntry>, MemoryError> {
+        scope: Option<&MemoryScope>,
+    ) -> Result<Vec<MemoryHistoryEntry>, MemoryError> {
         drive_sync(self.get_memory_history(id, scope))?
     }
 
@@ -1686,21 +1499,21 @@ impl Mem0Client for PostgresMemoryClient {
     fn update_memory(
         &self,
         id: &str,
-        input: &Mem0MemoryInput,
-        scope: Option<&Mem0Scope>,
+        input: &MemoryInput,
+        scope: Option<&MemoryScope>,
     ) -> Result<(), MemoryError> {
         drive_sync(self.update_memory(id, input, scope))?
     }
 
     /// `deleteMemory(id, scope?)` — `postgresMemoryClient.ts:503`.
-    fn delete_memory(&self, id: &str, scope: Option<&Mem0Scope>) -> Result<(), MemoryError> {
+    fn delete_memory(&self, id: &str, scope: Option<&MemoryScope>) -> Result<(), MemoryError> {
         drive_sync(self.delete_memory(id, scope))?
     }
 
     /// `deleteMemoriesByFilter(input)` — `postgresMemoryClient.ts:569`.
     fn delete_memories_by_filter(
         &self,
-        input: &Mem0DeleteByFilterInput,
+        input: &MemoryDeleteByFilterInput,
     ) -> Result<i64, MemoryError> {
         drive_sync(self.delete_memories_by_filter(input))?
     }
@@ -1844,65 +1657,6 @@ mod tests {
         }
     }
 
-    /// `getConfiguredEmbeddingProvider()` + `generateEmbeddingOnce` as a seam.
-    struct RecordingEmbedder {
-        embedding: Option<Vec<f64>>,
-        fails: bool,
-        seen: Mutex<Vec<String>>,
-    }
-
-    impl RecordingEmbedder {
-        fn returning(values: Vec<f64>) -> Arc<Self> {
-            Arc::new(Self {
-                embedding: Some(values),
-                fails: false,
-                seen: Mutex::new(Vec::new()),
-            })
-        }
-
-        fn unavailable() -> Arc<Self> {
-            Arc::new(Self {
-                embedding: None,
-                fails: false,
-                seen: Mutex::new(Vec::new()),
-            })
-        }
-
-        fn failing() -> Arc<Self> {
-            Arc::new(Self {
-                embedding: None,
-                fails: true,
-                seen: Mutex::new(Vec::new()),
-            })
-        }
-
-        fn seen(&self) -> Vec<String> {
-            self.seen.lock().expect("embedder log").clone()
-        }
-    }
-
-    impl QueryEmbedder for RecordingEmbedder {
-        fn embed<'a>(
-            &'a self,
-            text: &'a str,
-        ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
-            self.seen
-                .lock()
-                .expect("embedder log")
-                .push(text.to_string());
-            let result = if self.fails {
-                Err(PgError::new("embedding unavailable"))
-            } else {
-                Ok(self.embedding.clone().map(|values| QueryEmbedding {
-                    values,
-                    model: "test-model".to_string(),
-                    model_version: "test-version".to_string(),
-                }))
-            };
-            Box::pin(async move { result })
-        }
-    }
-
     fn is_control(sql: &str) -> bool {
         sql == SQL_BEGIN || sql == SQL_COMMIT || sql == SQL_ROLLBACK || sql == SQL_SET_SCOPE
     }
@@ -1950,8 +1704,8 @@ mod tests {
         })
     }
 
-    fn scope() -> Mem0Scope {
-        Mem0Scope {
+    fn scope() -> MemoryScope {
+        MemoryScope {
             user_id: "user-a".to_string(),
             persona_id: "assistant".to_string(),
             workspace_id: Some("workspace-a".to_string()),
@@ -1965,8 +1719,8 @@ mod tests {
             .collect()
     }
 
-    fn memory_input(content: &str, metadata: MemoryMetadata) -> Mem0MemoryInput {
-        Mem0MemoryInput {
+    fn memory_input(content: &str, metadata: MemoryMetadata) -> MemoryInput {
+        MemoryInput {
             user_id: "user-a".to_string(),
             persona_id: "assistant".to_string(),
             workspace_id: Some("workspace-a".to_string()),
@@ -1975,8 +1729,8 @@ mod tests {
         }
     }
 
-    fn search_input(query: &str, limit: i64) -> Mem0SearchInput {
-        Mem0SearchInput {
+    fn search_input(query: &str, limit: i64) -> MemorySearchInput {
+        MemorySearchInput {
             user_id: "user-a".to_string(),
             persona_id: "assistant".to_string(),
             workspace_id: Some("workspace-a".to_string()),
@@ -1991,8 +1745,8 @@ mod tests {
         node_type: Option<&str>,
         page: i64,
         page_size: i64,
-    ) -> Mem0ListInput {
-        Mem0ListInput {
+    ) -> MemoryListInput {
+        MemoryListInput {
             user_id: "user-a".to_string(),
             persona_id: Some("assistant".to_string()),
             workspace_id: Some("workspace-a".to_string()),
@@ -2275,7 +2029,7 @@ plainto_tsquery('simple', $4)) ORDER BY updated_at DESC LIMIT $5";
         let executor = insert_executor();
         let client = PostgresMemoryClient::new(executor.clone());
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: " user-a ".to_string(),
                 persona_id: " assistant ".to_string(),
                 workspace_id: None,
@@ -2302,7 +2056,7 @@ plainto_tsquery('simple', $4)) ORDER BY updated_at DESC LIMIT $5";
         let executor = insert_executor();
         let client = PostgresMemoryClient::new(executor.clone());
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "user-a".to_string(),
                 persona_id: "assistant".to_string(),
                 workspace_id: None,
@@ -2315,18 +2069,6 @@ plainto_tsquery('simple', $4)) ORDER BY updated_at DESC LIMIT $5";
             executor.statements()[1].params,
             vec![text("user-a"), text("assistant"), text("")]
         );
-    }
-
-    /// One `world_model_embeddings` row, as `vectorSearch` maps it.
-    fn vector_row(target_type: &str, target_id: &str, similarity: f64) -> Value {
-        json!({
-            "target_type": target_type,
-            "target_id": target_id,
-            "text": "chunk",
-            "similarity": similarity,
-            "model": "embed-test",
-            "model_version": "1",
-        })
     }
 
     #[tokio::test]
@@ -2373,155 +2115,6 @@ plainto_tsquery('simple', $4)) ORDER BY updated_at DESC LIMIT $5";
                 text(""),
                 PgValue::Int64(1),
             ]
-        );
-    }
-
-    #[tokio::test]
-    async fn search_memories_maps_the_semantic_hits_through_the_scoped_row_lookup() {
-        let executor = Arc::new(FakeExecutor::new(|statement| {
-            if statement.sql == SQL_VECTOR_SEARCH {
-                return Ok(rows(vec![
-                    vector_row("entity", "entity-1", 0.99),
-                    vector_row("memory", "memory-1", 0.91),
-                    vector_row("memory", "missing-row", 0.8),
-                    vector_row("memory", "second-row", 0.7),
-                ]));
-            }
-            if statement.sql == SQL_SEARCH_BY_IDS {
-                return Ok(rows(vec![memory_row()]));
-            }
-            Ok(PgQueryResult::empty())
-        }));
-        let embedder = RecordingEmbedder::returning(vec![0.1, 0.2]);
-        let client = PostgresMemoryClient::with_embedder(executor.clone(), embedder.clone());
-
-        let hits = client
-            .search_memories(&search_input("semantic query", 1))
-            .await
-            .expect("search");
-
-        assert_eq!(
-            hits.len(),
-            1,
-            "only the row that exists survives the lookup"
-        );
-        assert_eq!(hits[0].id, "memory-1");
-        assert_eq!(hits[0].score, Some(0.91));
-        assert_eq!(embedder.seen(), vec!["semantic query".to_string()]);
-        assert_eq!(
-            executor.sql(),
-            vec![normalized(SQL_VECTOR_SEARCH), normalized(SQL_SEARCH_BY_IDS)],
-            "the early return of :296-302 skips the lexical statement"
-        );
-
-        // `Math.max(20, Math.min(100, 1 * 5))`, `0.2`, and the target filter.
-        assert_eq!(
-            executor.data()[0].params,
-            vec![
-                text("[0.1,0.2]"),
-                text("user-a"),
-                text("assistant"),
-                text("workspace-a"),
-                PgValue::Float64(0.2),
-                PgValue::Int64(20),
-                PgValue::TextArray(vec!["memory".to_string()]),
-                PgValue::Null,
-                PgValue::Bool(true),
-                text("test-model"),
-                text("test-version"),
-            ]
-        );
-        assert_eq!(
-            executor.data()[1].params,
-            vec![
-                PgValue::TextArray(vec![
-                    "memory-1".to_string(),
-                    "missing-row".to_string(),
-                    "second-row".to_string(),
-                ]),
-                text("user-a"),
-                text("assistant"),
-                text("workspace-a"),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn search_memories_falls_back_to_lexical_only_without_a_memory_hit() {
-        // (a) no embedding provider is configured at all: `vectorSearch` is never
-        //     reached (`:267-268`).
-        let executor = Arc::new(FakeExecutor::new(|statement| {
-            if statement.sql == SQL_SEARCH_LEXICAL {
-                return Ok(rows(vec![memory_row()]));
-            }
-            Ok(PgQueryResult::empty())
-        }));
-        let client =
-            PostgresMemoryClient::with_embedder(executor.clone(), RecordingEmbedder::unavailable());
-        let hits = client
-            .search_memories(&search_input("lexical query", 5))
-            .await
-            .expect("search");
-        assert_eq!(hits[0].score, Some(0.5));
-        assert_eq!(executor.sql(), vec![LEXICAL_SQL.to_string()]);
-
-        // (b) the embedder throws — the `catch` of `:304-309` logs and continues.
-        let executor = Arc::new(FakeExecutor::new(|statement| {
-            if statement.sql == SQL_SEARCH_LEXICAL {
-                return Ok(rows(vec![memory_row()]));
-            }
-            Ok(PgQueryResult::empty())
-        }));
-        let client =
-            PostgresMemoryClient::with_embedder(executor.clone(), RecordingEmbedder::failing());
-        let hits = client
-            .search_memories(&search_input("fallback query", 5))
-            .await
-            .expect("search");
-        assert_eq!(hits[0].score, Some(0.5));
-        assert_eq!(executor.sql(), vec![LEXICAL_SQL.to_string()]);
-
-        // (c) the vector search only found other target types.
-        let executor = Arc::new(FakeExecutor::new(|statement| {
-            if statement.sql == SQL_VECTOR_SEARCH {
-                return Ok(rows(vec![vector_row("entity", "entity-1", 0.99)]));
-            }
-            if statement.sql == SQL_SEARCH_LEXICAL {
-                return Ok(rows(vec![memory_row()]));
-            }
-            Ok(PgQueryResult::empty())
-        }));
-        let client = PostgresMemoryClient::with_embedder(
-            executor.clone(),
-            RecordingEmbedder::returning(vec![0.1]),
-        );
-        let hits = client
-            .search_memories(&search_input("lexical query", 5))
-            .await
-            .expect("search");
-        assert_eq!(hits[0].score, Some(0.5));
-        assert_eq!(executor.sql().len(), 2);
-
-        // (d) the hard case: a memory hit whose row is gone yields an empty
-        //     result instead of falling back (`:296-302`).
-        let executor = Arc::new(FakeExecutor::new(|statement| {
-            if statement.sql == SQL_VECTOR_SEARCH {
-                return Ok(rows(vec![vector_row("memory", "gone", 0.9)]));
-            }
-            Ok(PgQueryResult::empty())
-        }));
-        let client = PostgresMemoryClient::with_embedder(
-            executor.clone(),
-            RecordingEmbedder::returning(vec![0.1]),
-        );
-        let hits = client
-            .search_memories(&search_input("gone query", 5))
-            .await
-            .expect("search");
-        assert!(hits.is_empty());
-        assert_eq!(
-            executor.sql(),
-            vec![normalized(SQL_VECTOR_SEARCH), normalized(SQL_SEARCH_BY_IDS)]
         );
     }
 
@@ -2618,7 +2211,7 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         let client = PostgresMemoryClient::new(executor.clone());
 
         let result = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 user_id: "user-a".to_string(),
                 persona_id: None,
                 workspace_id: None,
@@ -2952,8 +2545,8 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         );
     }
 
-    fn filter_input(workspace_id: Option<&str>) -> Mem0DeleteByFilterInput {
-        Mem0DeleteByFilterInput {
+    fn filter_input(workspace_id: Option<&str>) -> MemoryDeleteByFilterInput {
+        MemoryDeleteByFilterInput {
             user_id: "user-a".to_string(),
             persona_id: "assistant".to_string(),
             workspace_id: workspace_id.map(str::to_string),
@@ -3114,7 +2707,7 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
 
         assert_eq!(
             client
-                .count_memories(&Mem0CountInput {
+                .count_memories(&MemoryCountInput {
                     user_id: Some("  ".to_string()),
                     persona_id: None,
                     workspace_id: None,
@@ -3130,7 +2723,7 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
 
         assert_eq!(
             client
-                .count_memories(&Mem0CountInput {
+                .count_memories(&MemoryCountInput {
                     user_id: Some("user-a".to_string()),
                     persona_id: Some(" assistant ".to_string()),
                     workspace_id: Some("workspace-a".to_string()),
@@ -3158,7 +2751,7 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         let client = PostgresMemoryClient::new(executor.clone());
         assert_eq!(
             client
-                .count_memories(&Mem0CountInput {
+                .count_memories(&MemoryCountInput {
                     user_id: Some("user-a".to_string()),
                     persona_id: None,
                     workspace_id: None,
@@ -3258,15 +2851,6 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         assert_eq!(record.created_at, record.updated_at);
     }
 
-    #[test]
-    fn pgvector_text_follows_json_stringify() {
-        assert_eq!(pgvector_text(&[0.1, 0.2]), "[0.1,0.2]");
-        assert_eq!(pgvector_text(&[]), "[]");
-        assert_eq!(pgvector_text(&[1.0, -2.0, 0.0]), "[1,-2,0]");
-        assert_eq!(pgvector_text(&[f64::NAN, f64::INFINITY]), "[null,null]");
-        assert_eq!(pgvector_text(&[1e-7]), "[1e-7]");
-    }
-
     #[tokio::test]
     async fn a_failing_statement_rolls_back_and_releases_the_connection() {
         let executor = Arc::new(FakeExecutor::new(|statement| {
@@ -3325,18 +2909,20 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         let client = PostgresMemoryClient::new(executor.clone());
 
         assert_eq!(
-            Mem0Client::provider(&client),
+            MemoryClient::provider(&client),
             Some(MemoryProviderKind::Postgres)
         );
-        let record = Mem0Client::get_memory(&client, "memory-1", None)
+        let record = MemoryClient::get_memory(&client, "memory-1", None)
             .expect("get")
             .expect("row");
         assert_eq!(record.id, "memory-1");
-        assert!(Mem0Client::get_memory(&client, "memory-1", Some(&scope()))
-            .expect("get")
-            .is_some());
+        assert!(
+            MemoryClient::get_memory(&client, "memory-1", Some(&scope()))
+                .expect("get")
+                .is_some()
+        );
         assert_eq!(
-            Mem0Client::get_memory_history(&client, "memory-1", None)
+            MemoryClient::get_memory_history(&client, "memory-1", None)
                 .expect("history")
                 .len(),
             1
@@ -3350,7 +2936,7 @@ persona_id = $2 AND workspace_id = $3 AND deleted_at IS NULL AND content ILIKE '
         let executor = Arc::new(FakeExecutor::empty());
         let client = PostgresMemoryClient::new(executor.clone());
 
-        let error = Mem0Client::get_memory(&client, "memory-1", None).expect_err("bridge");
+        let error = MemoryClient::get_memory(&client, "memory-1", None).expect_err("bridge");
         assert_eq!(error.to_string(), SYNC_BRIDGE_MESSAGE);
         assert!(executor.statements().is_empty());
     }

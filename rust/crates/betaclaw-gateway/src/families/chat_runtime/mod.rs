@@ -2,7 +2,7 @@
 //! implementations of its ports.
 //!
 //! A port with a production type is wired to that type (the adapter modules below).
-//! A port without one answers with a [`PortError`] that names it, see `unwired.rs`
+//! A port without one answers with a [`PortError`] that names it, see [`not_wired`]
 //! and `tools.rs`, so a turn that reaches it fails visibly.
 //!
 //! The integrator calls [`build`] once and hands [`Services::inbound`] to
@@ -19,9 +19,9 @@ mod model;
 mod persona;
 mod recall;
 mod repo;
+mod subagents;
 mod summary;
 mod tools;
-mod unwired;
 pub(crate) mod world;
 mod ws_ports;
 
@@ -84,10 +84,10 @@ use model::ModelHubGateway;
 use persona::PersonaStore;
 use recall::Recall;
 use repo::{MessagesRepo, SessionManager};
+use subagents::{FileSubagentRegistry, SubagentManagerAdapter, WiredSubagentInvoker};
 use summary::SummaryAdapter;
 use tools::{Approvals, Skills, ToolLoop, ToolPort, Tools};
-use unwired::{FileSubagentRegistry, SubagentManagerAdapter, WiredSubagentInvoker};
-use world::{PgHandle, WorldModel, WorldRetrieval};
+use world::{PgHandle, WorldModel};
 
 /// The wired chat dispatch.
 pub struct Services {
@@ -150,7 +150,7 @@ pub enum BuildError {
 ///   `model_hub_transport::ReqwestTransport`.
 ///
 /// Environment read here: `MODEL_HUB_DB_PATH`, `MODEL_HUB_ENCRYPTION_KEY`, the world
-/// model and knowledge settings, `CHAT_SUMMARY_MODE`, `CHAT_AUTO_SESSION_MEMORY`,
+/// model and knowledge settings, `CHAT_SUMMARY_MODE`, `CHAT_AUTO_SESSION_MEMORY` (refused when on),
 /// `BETACLAW_EXEC_APPROVALS_REQUIRED`, `INBOX_V2_EVENTS_ENABLED`.
 pub fn build(
     config: &GatewayConfig,
@@ -170,10 +170,9 @@ pub fn build(
         ModelHubGateway::open(&model_hub_db_path(&env), transport.clone(), env.clone())
             .map_err(|error| BuildError::ModelHub(error.to_string()))?,
     );
-    // One World-Model pool, connected on first use, behind both the memory and the retrieval.
+    // One World-Model pool, connected on first use, behind the memory and the recall.
     let pg = Arc::new(PgHandle::new(&world_model));
     let memory = Memory::new(&process_env, &world_model, pg.clone());
-    let world = WorldRetrieval::new(world_model.clone(), pg.clone(), transport.clone());
     let bots = PersonaTelegramBotRegistry::open(&config.personas_db_path)
         .map_err(|error| BuildError::Telegram(error.to_string()))?;
     let outbound = Outbound::new(transport.clone(), repo.clone(), bots);
@@ -188,7 +187,18 @@ pub fn build(
     let send: Arc<dyn SendResponse> =
         Arc::new(ResponseHelper::new(history.clone(), events.clone()));
 
-    let summary_port = Arc::new(SummaryAdapter::from_env(&process_env)?);
+    // The inline knowledge ingestion after a summary, over the same stores as the recall.
+    let summary_knowledge = recall::Knowledge::new(
+        repo.clone(),
+        personas.clone(),
+        memory.clone(),
+        model.clone(),
+        world_model.clone(),
+        pg.clone(),
+        betaclaw_core::knowledge::config::resolve_knowledge_config(&process_env).max_context_tokens,
+        betaclaw_core::knowledge::sqlite_knowledge_repository::default_knowledge_db_path(),
+    );
+    let summary_port = Arc::new(SummaryAdapter::from_env(&process_env, summary_knowledge)?);
     let summary = Arc::new(SummaryService::new(
         repo.clone(),
         summary_port.clone(),
@@ -341,7 +351,6 @@ pub fn build(
         &env,
         &process_env,
         &world_model,
-        world,
         personas.clone(),
         memory.clone(),
         model.clone(),
@@ -494,6 +503,46 @@ mod tests {
         config
     }
 
+    /// OP-1: a delete stops the running generation, and only the owner's delete does.
+    #[tokio::test]
+    async fn deleting_a_conversation_aborts_only_the_owners_generation() {
+        use betaclaw_core::model_hub::http::AbortSignal;
+        let scratch = Scratch::new();
+        std::env::set_var("SKILLS_DB_PATH", scratch.path("skills.db"));
+        let services = build(
+            &config_in(&scratch),
+            Arc::new(ClientRegistry::new()),
+            Arc::new(UnreachableTransport),
+        )
+        .expect("the chat runtime builds from a fresh configuration");
+        let conversation = services
+            .ws_messages
+            .get_or_create_conversation("WebChat", "web-delete", None, "owner")
+            .expect("conversation");
+        let generation = AbortSignal::new();
+        services
+            .state
+            .active_requests
+            .lock()
+            .unwrap()
+            .insert(conversation.id.clone(), generation.clone());
+
+        let foreign = services
+            .ws_messages
+            .delete_conversation(&conversation.id, "other");
+        assert!(!foreign.expect("foreign delete"));
+        assert!(
+            !generation.is_aborted(),
+            "another user's delete must not abort"
+        );
+
+        let own = services
+            .ws_messages
+            .delete_conversation(&conversation.id, "owner");
+        assert!(own.expect("own delete"));
+        assert!(generation.is_aborted());
+    }
+
     #[tokio::test]
     async fn wired_dispatch_stores_the_user_message_and_ends_in_a_named_error() {
         let scratch = Scratch::new();
@@ -551,19 +600,5 @@ mod tests {
                 .any(|m| m.role == "user" && m.content == "hallo"),
             "user message not stored: {messages:?}"
         );
-    }
-
-    #[test]
-    fn build_refuses_the_unported_auto_memory_heuristic() {
-        // The mode is read from the process environment; test it through the adapter.
-        let env: HashMap<String, String> = [(
-            "CHAT_AUTO_SESSION_MEMORY".to_string(),
-            "heuristic".to_string(),
-        )]
-        .into();
-        assert!(matches!(
-            summary::SummaryAdapter::from_env(&env),
-            Err(BuildError::Unported(_))
-        ));
     }
 }

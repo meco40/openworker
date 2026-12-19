@@ -6,7 +6,8 @@
 
 PostgreSQL/pgvector ist die kanonische Weltmodell- und Memory-Schicht.
 `world_model_memory_items` und seine Historie sind das Anwendungssystem of
-Record. SQLite-Knowledge und Graphiti bleiben wiederaufbaubare Projektionen.
+Record. SQLite-Knowledge und der Hindsight-Index bleiben wiederaufbaubare
+Projektionen.
 
 ## Bestandteile
 
@@ -29,7 +30,7 @@ Record. SQLite-Knowledge und Graphiti bleiben wiederaufbaubare Projektionen.
 
 ## Betriebsbefehle
 
-Die Befehle `pnpm run world-model:*` laufen als Unterbefehle von `betaclaw-scheduler` (`migrate`, `provision-roles`, `verify-rls`, `reconcile`, `rebuild-projections`, `backfill`) über `scripts/rust-scheduler-ops.mjs`, das `.env.local` lädt. `provision-roles` führt keine Migrationen aus; `migrate --provision-roles` tut das. Ein unbekannter Unterbefehl endet mit Status 2, ohne den Scheduler zu starten.
+Die Befehle `pnpm run world-model:*` laufen als Unterbefehle von `betaclaw-scheduler` (`migrate`, `provision-roles`, `verify-rls`, `reconcile`, `backfill`) über `scripts/rust-scheduler-ops.mjs`, das `.env.local` lädt. `provision-roles` führt keine Migrationen aus; `migrate --provision-roles` tut das. Ein unbekannter Unterbefehl endet mit Status 2, ohne den Scheduler zu starten.
 
 ## Aktivierung (lokal)
 
@@ -48,17 +49,6 @@ pollt die Outbox. Bei `WORLD_MODEL_ENABLED=false` startet der Dispatcher nicht.
 Outbox-Events werden mit `FOR UPDATE SKIP LOCKED` geclaimt, geleast und mit
 Backoff erneut versucht; Handler müssen deshalb idempotent sein.
 
-## Integrationstest (optional, live PostgreSQL)
-
-```powershell
-$env:WORLD_MODEL_E2E='true' # nur lokal/CI, niemals NODE_ENV=production
-corepack pnpm exec vitest run tests/integration/world-model
-```
-
-Der Kino/Essen-Referenzfall (`event-flow.test.ts`) prueft, dass ein abgesagter
-Plan nicht mit einem unbestätigten neuen Plan verschmilzt und ein Event erst
-durch explizite Bestaetigung `completed` wird.
-
 ## Unit-Tests (ohne DB)
 
 ```powershell
@@ -69,9 +59,9 @@ corepack pnpm exec vitest run tests/unit/world-model
 
 - Durable Workflows (pg-boss/Hatchet/Temporal) sind nicht erforderlich für die
   kanonische Memory-/World-Model-Funktion und bleiben separat.
-- Graphiti ist als abgeleitete REST-/Neo4j-Projektion lokal angebunden. Die
-  Projektion kann live aktiviert werden; Recall bleibt bis zum Qualitäts-Gate
-  (`GRAPHITI_RECALL_ENABLED=false`) bewusst deaktiviert.
+- Das Graphiti-Backend (REST/Neo4j, Shadow-Ledger, Recall-Lane, Evaluator) ist
+  entfernt. Die Tabelle `world_model_graphiti_shadow` bleibt aus den Migrationen
+  bestehen und wird beim Löschen eines Scopes weiter geleert.
 
 ## Phase 2+3 (2026-08-19): Schreibpfade + Retrieval
 
@@ -83,44 +73,37 @@ corepack pnpm exec vitest run tests/unit/world-model
 - `WORLD_MODEL_DISPATCH_SCOPES` kann zusätzliche scheduler-only Scopes
   enthalten. Für Chat-Scopes entdeckt der Dispatcher die Scopes aus SQLite und
   führt jeden Outbox-Batch unter dem passenden RLS-Kontext aus.
-- Phase 3: `retrieveContext()` (world-model/retrieval/) priorisiert strukturierte
-  Zustandsabfragen -> PG-Volltext -> pgvector (spaeter). Strukturierte Wahrheit hat
-  Vorrang vor semantischer Aehnlichkeit.
+- Phase 3: `retrieveContext()` (world-model/retrieval/) priorisierte strukturierte
+  Zustandsabfragen vor Volltext und pgvector. Seit 2026-12-19 ist die Lane entfernt;
+  der kanonische Abruf läuft ausschließlich über Hindsight (`docs/HINDSIGHT.md`).
 
-## Graphiti-Projektion und Recall-Gate
+## Projektionen
 
-- `GRAPHITI_PROJECTOR_ENABLED=true` registriert den Live-Projektor am
-  transactional Outbox; PostgreSQL bleibt auch dann die Quelle der Wahrheit.
-- `GRAPHITI_SHADOW_ENABLED=true` aktiviert zusätzlich das lokale Shadow-Ledger
-  für Drift-/Transportmessung.
-- `GRAPHITI_RECALL_ENABLED=true` ist ein separater Schalter. Er darf erst nach
-  `world-model:graphiti-evaluate -- --require-quality` aktiviert werden. Die
-  Runtime verwendet denselben lokalen Reranker und Relevanzfilter wie der
-  Evaluator und fällt bei Graphiti-Fehlern auf PostgreSQL zurück.
-- `WORLD_MODEL_MEM0_PREFERENCES_ONLY=true` sperrt faktische Memory-Writes wie der
-  kanonische Modus. Der Mem0-Provider selbst ist entfernt.
+- Der kanonische Modus sperrt faktische Memory-Writes außerhalb des World Model.
+  `WORLD_MODEL_MEM0_PREFERENCES_ONLY` ist entfernt; ein gesetzter Wert stoppt den Start.
 
 ## Phase 7-9 (2026-08-18): Proaktive Sekretärin
 
 Die proaktive Zustellung ist über Outbox-Events und Services umgesetzt und im
-Scheduler verdrahtet. Der Modus wird über `WORLD_MODEL_MODE`
-(`off | shadow | required | canonical`) gesteuert; die Legacy-Booleans bleiben
-während der Migration kompatibel.
+Scheduler verdrahtet. `WORLD_MODEL_MODE` kennt nur noch `off` (Tests mit SQLite)
+und `canonical` (Betrieb). `shadow`, `required` und die Legacy-Booleans
+`WORLD_MODEL_INGESTION_BRIDGE`, `WORLD_MODEL_E2E` und
+`WORLD_MODEL_MEM0_PREFERENCES_ONLY` lehnt der Start mit einer Meldung ab.
 
 ### Neue Bestandteile
 
-| Datei | Inhalt |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------ | -------- | ---------------------------------- |
-| `src/server/world-model/mode.ts` | Rollout-Modi `off                                                                             | shadow | required | canonical` + Legacy-Flag-Ableitung |
-| `src/server/world-model/services/followUpPolicy.ts` | Reine Zustell-Policy für Open Loops (Status, Attempts, Ruhezeiten, Budget, Kanal, Aktivitaet) |
-| `src/server/world-model/services/openLoopService.ts` | `deliverDueOpenLoops`, atomare Outbox-Enqueue, `resolveOpenLoopAsAnswered` |
-| `src/server/world-model/services/standingIntentCompiler.ts` | NL -> validierter Standing Intent (Template `Wenn X antwortet`) |
-| `src/server/world-model/services/standingIntentDispatcher.ts` | Match -> idempotente Folgeaktion (`proactive.intent.fired`) |
-| `src/server/world-model/runtime/heartbeatRuntime.ts` | Reconciliation-Herzschlag (overdue Open Loops) |
-| `src/server/world-model/runtime/prospectiveRuntime.ts` | Scheduler-Takt: Zustellung + Heartbeat |
-| `src/server/world-model/services/notificationPolicy.ts` | Kanalübergreifende Benachrichtigungspolitik (Ruhezeiten, Budget, Kanalpraeferenz) |
-| `src/server/world-model/services/responseCorrelationService.ts` | Antwort -> Kandidat (Kanal/Konversation/Zeitfenster) |
-| `src/server/world-model/services/clarificationService.ts` | Rueckfrage bei Mehrdeutigkeit statt stiller Zuordnung |
+| Datei                                                                                             | Inhalt                                                                                        |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/server/world-model/mode.ts`                                                                  | Rollout-Modi (heute `world_model/mode.rs`: nur `off` und `canonical`)                         |
+| `src/server/world-model/services/followUpPolicy.ts`                                               | Reine Zustell-Policy für Open Loops (Status, Attempts, Ruhezeiten, Budget, Kanal, Aktivitaet) |
+| `src/server/world-model/services/openLoopService.ts`                                              | `deliverDueOpenLoops`, atomare Outbox-Enqueue, `resolveOpenLoopAsAnswered`                    |
+| `src/server/world-model/services/standingIntentCompiler.ts`                                       | NL -> validierter Standing Intent (Template `Wenn X antwortet`)                               |
+| `src/server/world-model/services/standingIntentDispatcher.ts`                                     | Match -> idempotente Folgeaktion (`proactive.intent.fired`)                                   |
+| `src/server/world-model/runtime/heartbeatRuntime.ts`                                              | Reconciliation-Herzschlag (overdue Open Loops)                                                |
+| `src/server/world-model/runtime/prospectiveRuntime.ts`                                            | Scheduler-Takt: Zustellung + Heartbeat                                                        |
+| `src/server/world-model/services/notificationPolicy.ts`                                           | Kanalübergreifende Benachrichtigungspolitik (Ruhezeiten, Budget, Kanalpraeferenz)             |
+| `src/server/world-model/services/responseCorrelationService.ts`                                   | Antwort -> Kandidat (Kanal/Konversation/Zeitfenster)                                          |
+| `rust/crates/betaclaw-world-model/src/world_model/projector/project_window.rs` (`resolve_entity`) | Rückfrage bei mehrdeutigem Namen statt stiller Zuordnung                                      |
 
 ### Verhalten
 
@@ -149,26 +132,19 @@ während der Migration kompatibel.
 ```powershell
 # .env.local
 WORLD_MODEL_ENABLED=true
-WORLD_MODEL_MODE=shadow
+WORLD_MODEL_MODE=canonical
 WORLD_MODEL_PROSPECTIVE_INTERVAL_MS=60000
 ```
 
 ## Rebuild-, Reconcile- und Betriebsnachweise
 
-Live-Rebuilds werden immer scoped ausgeführt, damit RLS keinen unscoped Lauf
-fälschlich als Erfolg erscheinen lässt:
-
 ```powershell
 pnpm run world-model:reconcile -- --scope all --output docs/audits/world-model/reconcile-current-all-final.json
-pnpm run world-model:rebuild-projections -- --type embeddings --scope <user:persona:workspace> --batch-size 25
-pnpm run world-model:rebuild-projections -- --type graphiti --scope <user:persona:workspace> --batch-size 25
-pnpm run world-model:graphiti-evaluate -- --scope all --output docs/audits/world-model/graphiti-recall-drift-current.json
 ```
 
-Der Reconcile-Lauf verwendet einen Source-Snapshot. Der Graphiti-Rebuild ist
-transportseitig wiederaufbaubar, aber Graphiti-Recall bleibt Shadow, bis der
-separate Recall-/Precision-Report die Schwellenwerte erfüllt. Der Embedding-
-Worker läuft im Scheduler pro entdecktem Runtime-Scope und verarbeitet die
-kanonischen Zieltypen fair. Export/Restore des kanonischen Scopes ist lokal
+Der Reconcile-Lauf verwendet einen Source-Snapshot. Der Hindsight-Sync-Worker
+läuft im Scheduler pro entdecktem Runtime-Scope und indexiert nur bewertete,
+freigegebene Belege. `rebuild-projections` ist mit dem Embedding-Worker
+entfernt; es gibt keine Embedding-Projektion mehr. Export/Restore des kanonischen Scopes ist lokal
 manifest-gehasht; externe Provider müssen ihren eigenen Lösch-/Restore-
 Nachweis liefern.

@@ -72,7 +72,7 @@ benötigen zusätzlich ein aktives kompatibles Modell im Profil `p1-embeddings`.
 Die Anmeldung ist eingeschaltet; Code-/Befehlsausführung benötigt eine Freigabe.
 Der kanonische Chat benötigt [Hindsight](docs/HINDSIGHT.md). Setze
 `HINDSIGHT_API_KEY` und `GRAPHITI_MODEL_HUB_TOKEN` auf unabhängige Zufallswerte.
-Die Extraktion nutzt das Model-Hub-Profil `p1-graphiti`. Der Graphiti-Dienst bleibt aus.
+Die Extraktion nutzt das Model-Hub-Profil `p1-graphiti`. Das Graphiti-Backend ist entfernt; der Profilname ist historisch.
 
 Für Ollama/LM Studio auf dem Docker-Host verwendet Compose
 `host.docker.internal`. Bei einem anderen Server setze `OLLAMA_BASE_URL`
@@ -165,7 +165,7 @@ pnpm run dev
 pnpm run dev:import-legacy
 ```
 
-Die Betriebsbefehle der World Model (`world-model:migrate`, `world-model:provision-roles`, `world-model:verify-rls`, `world-model:reconcile`, `world-model:rebuild-projections`, `world-model:backfill`) laufen als Unterbefehle des Rust-Schedulers `betaclaw-scheduler`. `scripts/rust-scheduler-ops.mjs` lädt `.env.local` wie früher die TypeScript-Skripte und startet dann `cargo run` auf das Binary. Flags, Umgebungsvariablen und Ausgaben bleiben gleich. `provision-roles` führt im Gegensatz zu `migrate --provision-roles` keine Migrationen aus.
+Die Betriebsbefehle der World Model (`world-model:migrate`, `world-model:provision-roles`, `world-model:verify-rls`, `world-model:reconcile`, `world-model:backfill`) laufen als Unterbefehle des Rust-Schedulers `betaclaw-scheduler`. `scripts/rust-scheduler-ops.mjs` lädt `.env.local` wie früher die TypeScript-Skripte und startet dann `cargo run` auf das Binary. Flags, Umgebungsvariablen und Ausgaben bleiben gleich. `provision-roles` führt im Gegensatz zu `migrate --provision-roles` keine Migrationen aus.
 
 Mit `cargo` auf dem Host baut `pnpm run dev` beide Rust-Binaries inkrementell, startet
 Kopien aus `.local/rust-dev/bin` und baut und startet sie bei jeder Änderung unter
@@ -337,10 +337,6 @@ pnpm run test
 pnpm run rust:test
 pnpm run rust:clippy
 pnpm run rust:fmt:check
-
-# World-Model-Integration mit lokalem PostgreSQL
-$env:WORLD_MODEL_E2E='true'
-corepack pnpm exec vitest run tests/integration/world-model
 
 # Coverage einschließlich PostgreSQL-World-Model-Pfaden (isolierte Testdatenbank)
 $env:WORLD_MODEL_COVERAGE_TEST_DATABASE_URL=$env:WORLD_MODEL_APP_DATABASE_URL
@@ -525,14 +521,11 @@ Details: [Model Hub Provider Matrix](docs/architecture/model-hub-provider-matrix
 | `TELEGRAM_BOT_TOKEN`                   | Legacy-Fallback für Telegram-Bot (Channel-Outbound)                                                                            |
 | `DISCORD_BOT_TOKEN`                    | Legacy-Fallback für Discord-Bot (Channel-Outbound)                                                                             |
 | `SLACK_BOT_TOKEN`                      | Legacy-Fallback für Slack-Bot (Channel-Outbound)                                                                               |
-| `WORLD_MODEL_MODE`                     | World-Model-Rollout (`off`, `shadow`, `required`, `canonical`)                                                                 |
+| `WORLD_MODEL_MODE`                     | `canonical` (Betrieb) oder `off` (Tests mit SQLite); `shadow`/`required` und die Altschalter werden beim Start abgelehnt       |
 | `WORLD_MODEL_APP_DATABASE_URL`         | Scoped PostgreSQL-Credential für Web/API (`world_model_app`)                                                                   |
 | `WORLD_MODEL_WORKER_DATABASE_URL`      | Scoped PostgreSQL-Credential für Scheduler/Worker (`world_model_worker`)                                                       |
 | `WORLD_MODEL_RUNTIME_ROLE`             | Laufzeitrolle (`app` oder `worker`); wählt die passende World-Model-URL                                                        |
 | `WORLD_MODEL_DEFAULT_PERSONA_ID`       | Explizite Persona-Zuordnung für Legacy-Mission-Control-Task-Spiegelung                                                         |
-| `EMBEDDING_API_URL`                    | Embedding-API für pgvector (alternativ `OPENAI_BASE_URL` plus API-Key)                                                         |
-| `EMBEDDING_MAX_INPUT_CHARS`            | Maximale Zeichenzahl pro Embedding-Eingabe (Standard 8000); längere Texte werden vor dem Embedding-Modell gekürzt              |
-| `GRAPHITI_PROJECTOR_ENABLED`           | Explizite Aktivierung des Graphiti-Projektors; benötigt `GRAPHITI_BASE_URL`                                                    |
 
 Hinweis: Provider-Secrets für den Model-Hub werden über UI/API hinterlegt und verschlüsselt gespeichert (`MODEL_HUB_ENCRYPTION_KEY` erforderlich). Einige Legacy-Fallbacks und Channel-Bot-Token (z. B. `TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`, `SLACK_BOT_TOKEN`, `GEMINI_API_KEY`) werden weiterhin aus der Umgebung gelesen, sofern konfiguriert.
 

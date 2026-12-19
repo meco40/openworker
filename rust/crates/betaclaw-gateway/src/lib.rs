@@ -11,7 +11,6 @@ pub mod families;
 pub mod gateway_methods;
 mod hindsight;
 pub mod knowledge_runtime;
-pub mod model_hub_embedding;
 pub mod model_hub_transport;
 pub mod persona_poller;
 pub mod proxy;

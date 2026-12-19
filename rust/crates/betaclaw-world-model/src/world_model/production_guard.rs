@@ -5,8 +5,7 @@
 //! (`productionGuard.ts:10`, `:18-22`), which makes it untestable without a
 //! process-wide environment mutation. The port takes the two facts it reads as a
 //! [`ProductionGuardEnv`], so the production decision is an input instead of
-//! ambient state. The order of the three checks and both error messages are
-//! unchanged.
+//! ambient state. The E2E switch was removed, so one check and its message remain.
 
 use crate::world_model::config::WorldModelConfig;
 
@@ -41,9 +40,6 @@ impl ProductionGuardEnv {
 /// The two `throw new Error(...)` texts of `productionGuard.ts:16`, `:24-26`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProductionGuardError {
-    /// `productionGuard.ts:16`.
-    #[error("[world-model] WORLD_MODEL_E2E is not allowed in production")]
-    E2eInProduction,
     /// `productionGuard.ts:24-26`.
     #[error(
         "[world-model] WORLD_MODEL_ENABLED=true requires WORLD_MODEL_APP_DATABASE_URL, \
@@ -59,9 +55,6 @@ pub fn assert_production_world_model_config(
 ) -> Result<(), ProductionGuardError> {
     if !env.is_production {
         return Ok(());
-    }
-    if config.e2e_enabled {
-        return Err(ProductionGuardError::E2eInProduction);
     }
     if config.enabled && !env.has_explicit_world_model_database {
         return Err(ProductionGuardError::MissingExplicitDatabase);
@@ -81,7 +74,6 @@ mod tests {
     fn a_non_production_process_is_never_guarded() {
         let mut enabled = config();
         enabled.enabled = true;
-        enabled.e2e_enabled = true;
         assert_eq!(
             assert_production_world_model_config(
                 &enabled,
@@ -91,23 +83,6 @@ mod tests {
                 }
             ),
             Ok(())
-        );
-    }
-
-    #[test]
-    fn e2e_is_rejected_before_the_database_check() {
-        let mut e2e = config();
-        e2e.e2e_enabled = true;
-        e2e.enabled = true;
-        assert_eq!(
-            assert_production_world_model_config(
-                &e2e,
-                &ProductionGuardEnv {
-                    is_production: true,
-                    has_explicit_world_model_database: false,
-                }
-            ),
-            Err(ProductionGuardError::E2eInProduction)
         );
     }
 

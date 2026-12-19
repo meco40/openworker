@@ -417,7 +417,7 @@ pub fn create_proactive_question_handler(
         let deliver_outbound = Arc::clone(&deliver_outbound);
         let clock = Arc::clone(&clock);
         Box::pin(async move {
-            if !config.enabled && !config.e2e_enabled {
+            if !config.enabled {
                 return Ok(());
             }
 
@@ -522,7 +522,7 @@ pub fn create_proactive_intent_fired_handler(
         let list_bindings = Arc::clone(&list_bindings);
         let deliver_outbound = Arc::clone(&deliver_outbound);
         Box::pin(async move {
-            if !config.enabled && !config.e2e_enabled {
+            if !config.enabled {
                 return Ok(());
             }
 

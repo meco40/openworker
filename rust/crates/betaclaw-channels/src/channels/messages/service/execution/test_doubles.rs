@@ -15,8 +15,8 @@ use crate::channels::messages::service::execution::ports::{
     PortError, PortResult, ToolManagerPort,
 };
 use crate::channels::messages::service::ports::{
-    AutoMemoryCandidate, ChatStore, ConversationWindowInput, KnowledgeLayerFlags, PersonaPort,
-    SendResponse, StoreMemoryInput, SummaryPort, UserMessageOptions, WorkspacePaths,
+    ChatStore, ConversationWindowInput, KnowledgeLayerFlags, PersonaPort, SendResponse,
+    SummaryPort, UserMessageOptions, WorkspacePaths,
 };
 use crate::channels::messages::service::routing::model_routing::ModelRoutingConfig;
 use crate::channels::messages::service::tool_manager::ToolCallRequest;
@@ -494,26 +494,7 @@ impl SummaryPort for FakeSummary {
         unreachable!("not used by the execution tests")
     }
 
-    fn is_auto_session_memory_enabled(&self) -> bool {
-        unreachable!("not used by the execution tests")
-    }
-
-    fn auto_session_memory_mode(&self) -> String {
-        unreachable!("not used by the execution tests")
-    }
-
-    fn build_auto_memory_candidates(
-        &self,
-        _messages: &[StoredMessage],
-    ) -> Vec<AutoMemoryCandidate> {
-        unreachable!("not used by the execution tests")
-    }
-
     fn resolve_memory_user_id(&self, _conversation: &Conversation) -> String {
-        unreachable!("not used by the execution tests")
-    }
-
-    fn store_memory(&self, _input: StoreMemoryInput) -> BoxFuture<'_, PortResult<()>> {
         unreachable!("not used by the execution tests")
     }
 
@@ -529,10 +510,6 @@ impl SummaryPort for FakeSummary {
         &self,
         _input: ConversationWindowInput,
     ) -> BoxFuture<'_, PortResult<()>> {
-        unreachable!("not used by the execution tests")
-    }
-
-    fn trace_auto_session_memory(&self, _name: &str, _fields: Value) {
         unreachable!("not used by the execution tests")
     }
 
@@ -610,7 +587,7 @@ pub struct FakeMemory {
 }
 
 impl MemoryWritePort for FakeMemory {
-    fn is_mem0_factual_write_blocked(&self) -> bool {
+    fn is_factual_memory_write_blocked(&self) -> bool {
         self.blocked
     }
 

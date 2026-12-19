@@ -76,6 +76,10 @@ async fn review_lifecycle() {
  ($1,$2,$3,'preference','Tee',3,now(),'{}'), ($1,$2,$3,'avoidance','Tee',3,now(),'{}'),
  ($1,$2,$3,'workflow_pattern','A',3,now(),'{}'), ($1,$2,$3,'fact','Ziel',3,now(),'{"purpose":"goal"}'),
  ($1,$2,$3,'fact','Passwort: example',3,now(),'{}')"#,vec![]).await.unwrap();
+    // A newer single-valued fact supersedes the older one instead of hiding both.
+    rows(&db,&s,r#"INSERT INTO world_model_memory_items (user_id,persona_id,workspace_id,memory_type,content,importance,created_at,updated_at,metadata) VALUES
+ ($1,$2,$3,'fact','Meine Zeitzone ist UTC',3,now()-interval '2 days',now()-interval '2 days','{}'),
+ ($1,$2,$3,'fact','Meine Zeitzone ist CET',3,now(),now(),'{}')"#,vec![]).await.unwrap();
     rows(&db,&s,"INSERT INTO world_model_events(user_id,persona_id,workspace_id,title,event_type) VALUES($1,$2,$3,'Demo','meeting')",vec![]).await.unwrap();
     let report = || async {
         rows(
@@ -94,6 +98,7 @@ async fn review_lifecycle() {
     };
     let data = report().await;
     assert_eq!(data["summary"]["conflicts"], 4);
+    assert_eq!(data["summary"]["superseded"], 1);
     assert_eq!(data["summary"]["duplicates"], 1);
     assert_eq!(data["summary"]["protected"], 1);
     assert!(!data.to_string().contains("Passwort"));
@@ -210,9 +215,48 @@ fn relevance_obeys_budget_and_scope_verified_scores() {
     assert_eq!(ranking::budget("Vergleiche alle Ziele", 2).0, 2);
 }
 
+#[test]
+fn a_weak_hit_needs_a_word_of_the_query() {
+    let hits = serde_json::from_value::<Hits>(json!({"results":[
+        {"document_id":"a","metadata":{"revision":"1"},"scores":{"reranker":0.03}},
+        {"document_id":"b","metadata":{"revision":"1"},"scores":{"reranker":0.03}}
+    ]}))
+    .unwrap();
+    let data = serde_json::from_value::<Vec<PgRow>>(json!([
+        {"document_id":"a","revision":"1","content":"Der Chor singt im Stadttheater"},
+        {"document_id":"b","revision":"1","content":"Die Werkstatt repariert Uhren"}
+    ]))
+    .unwrap();
+    let output = ranking::context(hits, &data, "Wo singt der Chor?", 20);
+    let sources: Vec<_> = output.iter().map(|f| f["source"].clone()).collect();
+    assert_eq!(sources, ["a"]);
+}
+
+#[test]
+fn graph_neighbours_follow_ranked_facts_within_the_budget() {
+    let mut facts = vec![json!({"source":"assertion-1","content":"Ada leitet Projekt Eiche"})];
+    let related = serde_json::from_value::<Vec<PgRow>>(json!([
+        {"document_id":"relation-1","content":"Ada arbeitet_bei Firma Nord","kind":"relational"},
+        {"document_id":"relation-2","content":""},
+        {"document_id":"relation-3","content":"x".repeat(4000)},
+        {"document_id":"relation-4","content":"Ada kennt Bo"},
+        {"document_id":"relation-5","content":"Ada mag Tee"}
+    ]))
+    .unwrap();
+    ranking::extend(&mut facts, &related, "Wer ist Ada?", 5);
+    let sources: Vec<_> = facts.iter().map(|f| f["source"].clone()).collect();
+    // Empty and oversized neighbours are skipped; at most three rows are considered.
+    assert_eq!(sources, ["assertion-1", "relation-1"]);
+    assert_eq!(facts[1]["via"], "graph");
+    let mut empty = vec![];
+    ranking::extend(&mut empty, &related, "Wer ist Ada?", 5);
+    assert!(empty.is_empty(), "no neighbours without a ranked fact");
+}
+
 #[tokio::test]
 async fn outage_is_an_error() {
     let client = Hindsight::new("http://127.0.0.1:1", "test".into()).unwrap();
+    assert!(!client.reachable().await);
     assert_eq!(
         client
             .recall(

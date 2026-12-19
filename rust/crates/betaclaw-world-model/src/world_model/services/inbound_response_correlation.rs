@@ -356,7 +356,7 @@ pub async fn correlate_inbound_response(
     input: &InboundCorrelationInput,
     now: &str,
 ) -> Result<InboundCorrelationResult, PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(InboundCorrelationResult::not_correlated());
     }
     let conversation = &input.conversation;

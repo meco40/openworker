@@ -3,12 +3,11 @@
 //! header.
 //!
 //! Port of the scripts `scripts/world-model-verify-rls.ts`,
-//! `scripts/world-model-reconcile.ts`, `scripts/world-model-rebuild-projections.ts`
-//! and `scripts/world-model-backfill.ts` (Phase 3 of
+//! `scripts/world-model-reconcile.ts` and `scripts/world-model-backfill.ts` (Phase 3 of
 //! the TS-backend removal). Each module names the script it replaces and
 //! keeps its flags, env variables, output lines and exit codes.
 //!
-//! The four modules live here and not in `betaclaw-world-model`, because
+//! The modules live here and not in `betaclaw-world-model`, because
 //! `reconcile` and `backfill` read the TypeScript-era SQLite files and need the
 //! knowledge, master and task stores, which depend on the world-model crate.
 //!
@@ -19,11 +18,9 @@
 pub mod attachments;
 pub mod backfill;
 pub mod drill;
-pub mod graphiti_evaluate;
 pub mod knowledge_ingest;
 pub mod memory_backfill_channel_scope;
 pub mod memory_reset;
-pub mod rebuild;
 pub mod reconcile;
 pub mod verify_rls;
 pub mod workspaces;

@@ -1,26 +1,27 @@
-//! Conversation summaries, session memory and knowledge ingestion: the `SummaryPort`.
+//! Conversation summaries and knowledge ingestion: the `SummaryPort`.
 //!
 //! Port of `src/server/channels/messages/summary.ts` (fallback text and the AI-mode switch),
-//! `summaryService.ts` (the refresh is scheduled on the service) and the flags of
-//! `autoMemory.ts` and the knowledge config. Storing memories and ingesting the knowledge
-//! window need the memory and knowledge stores, which are not wired.
+//! `summaryService.ts` (the refresh is scheduled on the service) and the knowledge config.
+//! The inline ingestion after a summary runs through [`Knowledge::ingest_window`], the path
+//! of the recall pre-ingest. The regex heuristic of `autoMemory.ts` is not ported: the
+//! knowledge extraction stores the facts of a chat.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
 use betaclaw_core::channels::messages::service::execution::ports::PortResult;
 use betaclaw_core::channels::messages::service::ports::{
-    AutoMemoryCandidate, BoxFuture, ConversationWindowInput, KnowledgeLayerFlags, StoreMemoryInput,
-    SummaryPort,
+    BoxFuture, ConversationWindowInput, KnowledgeLayerFlags, SummaryPort,
 };
 use betaclaw_core::channels::messages::service::summary_service::SummaryService;
 use betaclaw_core::knowledge::config::resolve_knowledge_config;
+use betaclaw_core::knowledge::ingestion::types::IngestConversationWindowInput;
 use betaclaw_core::knowledge::inline_ingestion_policy::is_inline_knowledge_ingestion_enabled;
 use betaclaw_core::memory::service::{resolve_memory_scoped_user_id, MemoryScopeInput};
-use betaclaw_core::messages_store::types::{Conversation, StoredMessage};
-use serde_json::Value;
+use betaclaw_core::messages_store::types::Conversation;
 
-use super::{not_wired, BuildError};
+use super::recall::Knowledge;
+use super::{failed, BuildError};
 
 /// `summary.ts`: the fallback text keeps at most this many characters of the new chunk.
 const FALLBACK_CHUNK_LIMIT: usize = 2500;
@@ -29,33 +30,30 @@ const SUMMARY_LIMIT: usize = 5000;
 
 pub struct SummaryAdapter {
     ai_summary_enabled: bool,
-    /// `getAutoSessionMemoryMode()`. `heuristic` is refused at start-up, so this is `off`.
-    auto_memory_mode: &'static str,
     inline_ingestion: bool,
-    knowledge: KnowledgeLayerFlags,
+    layers: KnowledgeLayerFlags,
+    knowledge: Knowledge,
     /// Set once the summary service exists. A weak handle, because the service owns this port.
     service: OnceLock<Weak<SummaryService>>,
 }
 
 impl SummaryAdapter {
     /// Reads the flags from the environment at start-up.
-    pub fn from_env(env: &HashMap<String, String>) -> Result<Self, BuildError> {
-        let auto_memory_mode = auto_memory_mode(env);
-        if auto_memory_mode == "heuristic" {
-            return Err(BuildError::Unported(
-                "CHAT_AUTO_SESSION_MEMORY=heuristic (autoMemory.ts candidates are not ported)",
-            ));
-        }
-        let knowledge = resolve_knowledge_config(env);
+    pub fn from_env(
+        env: &HashMap<String, String>,
+        knowledge: Knowledge,
+    ) -> Result<Self, BuildError> {
+        reject_auto_session_memory(env)?;
+        let config = resolve_knowledge_config(env);
         Ok(Self {
             ai_summary_enabled: is_ai_summary_enabled(env),
-            auto_memory_mode: "off",
             inline_ingestion: is_inline_knowledge_ingestion_enabled(env),
-            knowledge: KnowledgeLayerFlags {
-                layer_enabled: knowledge.layer_enabled,
-                episode_enabled: knowledge.episode_enabled,
-                ledger_enabled: knowledge.ledger_enabled,
+            layers: KnowledgeLayerFlags {
+                layer_enabled: config.layer_enabled,
+                episode_enabled: config.episode_enabled,
+                ledger_enabled: config.ledger_enabled,
             },
+            knowledge,
             service: OnceLock::new(),
         })
     }
@@ -81,16 +79,19 @@ fn is_ai_summary_enabled(env: &HashMap<String, String>) -> bool {
     mode != "fallback" && mode != "concat"
 }
 
-/// `getAutoSessionMemoryMode` (`autoMemory.ts:119-130`).
-fn auto_memory_mode(env: &HashMap<String, String>) -> &'static str {
+/// `CHAT_AUTO_SESSION_MEMORY` switched the removed regex heuristic on. A start-up with it
+/// on fails, so the setting is never ignored without notice.
+fn reject_auto_session_memory(env: &HashMap<String, String>) -> Result<(), BuildError> {
     let mode = env
         .get("CHAT_AUTO_SESSION_MEMORY")
         .map(|value| value.trim().to_lowercase())
         .unwrap_or_default();
-    match mode.as_str() {
-        "" | "off" | "false" | "0" | "no" => "off",
-        _ => "heuristic",
+    if matches!(mode.as_str(), "" | "off" | "false" | "0" | "no") {
+        return Ok(());
     }
+    Err(BuildError::Unported(
+        "CHAT_AUTO_SESSION_MEMORY is removed; set KNOWLEDGE_INLINE_INGESTION_ENABLED=true instead",
+    ))
 }
 
 fn collapse_whitespace(text: &str) -> String {
@@ -132,23 +133,6 @@ impl SummaryPort for SummaryAdapter {
         fallback_summary(previous, messages)
     }
 
-    fn is_auto_session_memory_enabled(&self) -> bool {
-        self.auto_memory_mode != "off"
-    }
-
-    fn auto_session_memory_mode(&self) -> String {
-        self.auto_memory_mode.to_string()
-    }
-
-    fn build_auto_memory_candidates(
-        &self,
-        _messages: &[StoredMessage],
-    ) -> Vec<AutoMemoryCandidate> {
-        // ponytail: candidates are only built when auto session memory is on, and `from_env`
-        // refuses that mode. Nothing reaches this method yet.
-        Vec::new()
-    }
-
     fn resolve_memory_user_id(&self, conversation: &Conversation) -> String {
         resolve_memory_scoped_user_id(MemoryScopeInput {
             user_id: Some(&conversation.user_id),
@@ -157,33 +141,32 @@ impl SummaryPort for SummaryAdapter {
         })
     }
 
-    fn store_memory(&self, _input: StoreMemoryInput) -> BoxFuture<'_, PortResult<()>> {
-        Box::pin(std::future::ready(Err(not_wired(
-            "SummaryPort",
-            "store_memory",
-        ))))
-    }
-
     fn is_inline_knowledge_ingestion_enabled(&self) -> bool {
         self.inline_ingestion
     }
 
     fn knowledge_layer_flags(&self) -> KnowledgeLayerFlags {
-        self.knowledge
+        self.layers
     }
 
     fn ingest_conversation_window(
         &self,
-        _input: ConversationWindowInput,
+        input: ConversationWindowInput,
     ) -> BoxFuture<'_, PortResult<()>> {
-        Box::pin(std::future::ready(Err(not_wired(
-            "SummaryPort",
-            "ingest_conversation_window",
-        ))))
-    }
-
-    fn trace_auto_session_memory(&self, name: &str, fields: Value) {
-        tracing::debug!(trace = %name, fields = %fields, "auto session memory");
+        Box::pin(async move {
+            self.knowledge
+                .ingest_window(IngestConversationWindowInput {
+                    conversation_id: input.conversation_id,
+                    user_id: input.user_id,
+                    persona_id: input.persona_id,
+                    workspace_id: None,
+                    messages: input.messages,
+                    summary_text: Some(input.summary_text),
+                    persona_context: None,
+                })
+                .await
+                .map_err(failed)
+        })
     }
 
     fn clear_in_flight(&self, conversation_id: &str) {
@@ -238,17 +221,19 @@ mod tests {
     }
 
     #[test]
-    fn the_heuristic_auto_memory_mode_is_refused_at_start_up() {
-        let env: HashMap<String, String> = [(
+    fn the_removed_auto_session_memory_setting_fails_the_start_up() {
+        let on: HashMap<String, String> = [(
             "CHAT_AUTO_SESSION_MEMORY".to_string(),
             "heuristic".to_string(),
         )]
         .into();
         assert!(matches!(
-            SummaryAdapter::from_env(&env),
+            reject_auto_session_memory(&on),
             Err(BuildError::Unported(_))
         ));
-        let off = SummaryAdapter::from_env(&HashMap::new()).expect("defaults are off");
-        assert!(!off.is_auto_session_memory_enabled());
+        let off: HashMap<String, String> =
+            [("CHAT_AUTO_SESSION_MEMORY".to_string(), "off".to_string())].into();
+        assert!(reject_auto_session_memory(&off).is_ok());
+        assert!(reject_auto_session_memory(&HashMap::new()).is_ok());
     }
 }

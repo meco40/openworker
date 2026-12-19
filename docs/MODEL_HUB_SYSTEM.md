@@ -221,7 +221,7 @@ interface ProviderAccountView {
 
 ### Pipeline
 
-A pipeline is an ordered list of models for a specific profile. The system tries each model in priority order until one succeeds. The UI uses three isolated profiles: `p1` for normal chat, `p1-embeddings` for vector generation, and `p1-graphiti` for Graphiti structured JSON extraction:
+A pipeline is an ordered list of models for a specific profile. The system tries each model in priority order until one succeeds. The UI uses three isolated profiles: `p1` for normal chat, `p1-embeddings` for vector generation, and `p1-graphiti` for structured JSON extraction (canonical fact extraction and Hindsight). The name is historical: the Graphiti backend is removed, the profile and its adapter stay:
 
 ```typescript
 interface PipelineModelEntry {

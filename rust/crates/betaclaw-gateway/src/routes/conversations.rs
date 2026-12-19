@@ -174,6 +174,10 @@ async fn delete_conversation(
         Ok(false) => return error_response(StatusCode::NOT_FOUND, "Conversation not found"),
         Err(error) => return failure(&error),
     }
+    // The conversation was the user's: stop its running generation, as the WS delete does.
+    if let Some(chat) = state.chat.get() {
+        let _ = chat.ws_messages.abort_generation(conversation_id);
+    }
 
     broadcast_to_user(
         &state.registry,

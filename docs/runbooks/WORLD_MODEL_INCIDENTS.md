@@ -10,12 +10,11 @@ Dieses Runbook ergänzt das [World-Model-Rollout-Runbook](./WORLD_MODEL_ROLLOUT.
 
 ## Incident-Klassifikation
 
-| Severity | Beschreibung                                                             | Reaktion                                  |
-| -------- | ------------------------------------------------------------------------ | ----------------------------------------- |
-| P1       | World Model nicht erreichbar; `required`/`canonical` blockiert Ingestion | Sofortige Diagnose, Rollback auf `shadow` |
-| P2       | Outbox wächst; Delivery-Receipts fehlen; Embedding-Worker im Dauerfehler | Innerhalb 1h                              |
-| P3       | Einzelne fehlgeschlagene Follow-up-Zustellung; Reconciliation Drift      | Innerhalb 24h                             |
-| P4       | Graphiti-Ausfall; keine kritische Funktionsbeeinträchtigung              | Beobachten, nächster Wartungszyklus       |
+| Severity | Beschreibung                                                           | Reaktion                               |
+| -------- | ---------------------------------------------------------------------- | -------------------------------------- |
+| P1       | World Model nicht erreichbar; `canonical` blockiert Ingestion          | Sofortige Diagnose, kein Ausweichmodus |
+| P2       | Outbox wächst; Delivery-Receipts fehlen; Hindsight-Sync im Dauerfehler | Innerhalb 1h                           |
+| P3       | Einzelne fehlgeschlagene Follow-up-Zustellung; Reconciliation Drift    | Innerhalb 24h                          |
 
 ## Runbooks
 
@@ -39,11 +38,10 @@ docker compose -f docker-compose.postgres.yml logs db
 1. Container starten: `docker compose -f docker-compose.postgres.yml up -d`
 2. Health prüfen: `curl http://localhost:3000/api/health/world-model`
 3. Migrationen validieren: `pnpm run world-model:reconcile -- --dry-run`
-4. Wenn notwendig, Modus auf `shadow` zurückstellen (`.env.local`):
-   ```
-   WORLD_MODEL_MODE=shadow
-   ```
-5. Nach Wiederherstellung: `pnpm run world-model:reconcile`
+4. Nach Wiederherstellung: `pnpm run world-model:reconcile`
+
+Es gibt keinen Ausweichmodus. Solange PostgreSQL fehlt, schlagen Schreib- und
+Abrufpfade sichtbar fehl, statt auf einen zweiten Speicher auszuweichen.
 
 ### 2. Outbox-Stau (P2)
 
@@ -91,43 +89,26 @@ WHERE status = 'failed' ORDER BY created_at DESC LIMIT 20;
 pnpm run world-model:drill -- --scenario scheduler-restart
 ```
 
-### 4. Embedding-Worker-Ausfall (P3)
+### 4. Hindsight-Ausfall (P2)
 
 **Symptome:**
 
-- `world_model_embeddings` wächst nicht
-- Health-Route meldet `embeddings.degraded`
+- Der Chat-Abruf meldet einen Fehler statt Kontext
+- Die Health-Route meldet im kanonischen Modus `hindsight.unavailable` und `degraded`
+- In `world_model_hindsight` bleiben Zeilen mit `revision <> fingerprint` stehen
 
 **Recovery:**
 
-1. Worker-Log prüfen
-2. Embedding-Endpunkt testen
-3. Worker neu starten:
+1. Container prüfen:
    ```powershell
-   pnpm run world-model:rebuild-projections -- --type embeddings
+   docker compose -p betaclaw-hindsight --env-file .env.local -f docker-compose.hindsight.yml ps
+   docker compose -p betaclaw-hindsight --env-file .env.local -f docker-compose.hindsight.yml logs --tail 200
    ```
+2. Hindsight starten. Der Sync-Worker im Scheduler holt den Rückstand selbst nach;
+   eine neue Änderung weckt ihn über `NOTIFY wm_hindsight_changed`.
+3. Details in [`docs/HINDSIGHT.md`](../HINDSIGHT.md).
 
-### 5. Graphiti-Ausfall (P3)
-
-**Symptome:**
-
-- Graphiti-Health-Check nicht erreichbar
-- Circuit Breaker aktiv
-
-**Verhalten:**
-
-- Retrieval fällt kontrolliert auf PostgreSQL zurück
-- Keine Auswirkung auf strukturierte Antworten
-
-**Recovery:**
-
-1. Graphiti-Container starten
-2. Rebuild auslösen:
-   ```powershell
-   pnpm run world-model:rebuild-projections -- --type graphiti --scope user1:persona1:workspace1
-   ```
-
-### 6. Doppelter Webhook (P2)
+### 5. Doppelter Webhook (P2)
 
 **Symptome:**
 
@@ -156,9 +137,10 @@ pnpm run world-model:drill -- --scenario duplicate-webhook
 
 ## Backout
 
-Bei nicht behebbaren Fehlern im `canonical`-Modus:
+Der Betrieb kennt nur `canonical`. Ein Rückfall auf `shadow` oder `required`
+existiert nicht mehr; der Start lehnt beide Werte ab. Bei nicht behebbaren
+Fehlern:
 
-1. `WORLD_MODEL_MODE=shadow` in `.env.local` setzen
-2. Scheduler und Web neu starten
-3. Alle Altprojektionen (SQLite Knowledge) bleiben lesbar
-4. Nach Ursachenbehebung: Reconcile ausführen, dann Modus wieder heraufsetzen
+1. Gateway und Scheduler stoppen
+2. Das letzte Backup nach README einspielen
+3. Ursache beheben, dann `pnpm run world-model:reconcile` ausführen und neu starten

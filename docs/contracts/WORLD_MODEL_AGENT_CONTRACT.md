@@ -12,24 +12,24 @@ Dieser Vertrag beschreibt das kanonische World Model als System of Record fuer
 strukturierte Wahrheit, generische Langzeit-Memory und proaktives Verhalten der
 persoenlichen 24-Stunden-Sekretaerin. Er definiert Zuständigkeiten, Invarianten
 und Eigentümerschaft zwischen Raw Messages, World Model, Mission Control,
-SQLite Knowledge und Graphiti. Er ist Teil der Zielarchitektur
+SQLite Knowledge und dem Hindsight-Index. Er ist Teil der Zielarchitektur
 (`docs/memory-knowledge-target-architecture.md`) und wird durch die Services
 im Crate `rust/crates/betaclaw-world-model` (`src/world_model/`) implementiert.
 
 ## Unverhandelbare Invarianten
 
-| Invariante    | Verbindliche Regel                                                                      |
-| ------------- | --------------------------------------------------------------------------------------- |
-| Wahrheit      | Strukturierter Zustand wird ausschliesslich ueber World-Model-Services veraendert       |
-| Historie      | Korrekturen schliessen alte Gueltigkeit; sie loeschen keine Evidenz                     |
-| Zeit          | `valid_*` beschreibt die Welt, `known_*` den Wissensstand des Systems                   |
-| Scope         | Jeder Zugriff verwendet `user_id + persona_id + workspace_id`                           |
-| Provenienz    | Jede Behauptung und Transition verweist auf mindestens eine Observation                 |
-| Idempotenz    | Replay derselben Quelle erzeugt keine Duplikate und keine zweite Aktion                 |
-| Aktionen      | `completed` oder `sent` erfordert ein reales Tool- oder Nutzerergebnis                  |
-| Retrieval     | Strukturierte aktive Wahrheit schlaegt semantische Aehnlichkeit                         |
-| Projektionen  | Graphiti und Embeddings sind vollstaendig neu aufbaubar; PostgreSQL bleibt die Wahrheit |
-| Proaktivitaet | Kein Versand ohne erneute Zustaende-, Ruhezeiten- und Budgetpruefung                    |
+| Invariante    | Verbindliche Regel                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| Wahrheit      | Strukturierter Zustand wird ausschliesslich ueber World-Model-Services veraendert        |
+| Historie      | Korrekturen schliessen alte Gueltigkeit; sie loeschen keine Evidenz                      |
+| Zeit          | `valid_*` beschreibt die Welt, `known_*` den Wissensstand des Systems                    |
+| Scope         | Jeder Zugriff verwendet `user_id + persona_id + workspace_id`                            |
+| Provenienz    | Jede Behauptung und Transition verweist auf mindestens eine Observation                  |
+| Idempotenz    | Replay derselben Quelle erzeugt keine Duplikate und keine zweite Aktion                  |
+| Aktionen      | `completed` oder `sent` erfordert ein reales Tool- oder Nutzerergebnis                   |
+| Retrieval     | Strukturierte aktive Wahrheit schlaegt semantische Aehnlichkeit                          |
+| Projektionen  | Hindsight und Embeddings sind vollstaendig neu aufbaubar; PostgreSQL bleibt die Wahrheit |
+| Proaktivitaet | Kein Versand ohne erneute Zustaende-, Ruhezeiten- und Budgetpruefung                     |
 
 ## Eigentümer (Single Writer pro Domäne)
 
@@ -73,19 +73,20 @@ Zustände werden gespiegelt, bis der jeweilige Scope den Cutover-Gates genügt.
 | `POST /api/tasks` und Task-Statusroute | Mission-Control-Task-Mirror → `CanonicalTaskService`                            | Bestehende Task-API bleibt unverändert; Statusübergänge erzeugen scoped Outbox-/Transition-Evidenz                        |
 | Master-Tool-Ausführung                 | `master_action_bridge`/`ActionService`                                          | Attempt und Receipt werden vor `succeeded` persistiert; externe Provider-ID bleibt optional, bis der Provider sie liefert |
 | Scheduler/Open Loops                   | Lease → `proactive.question.requested` → Delivery Receipt                       | `asked` erst nach bestätigter Zustellung; fehlende Kanalbindung bleibt sichtbar fehlgeschlagen                            |
-| Knowledge-/Memory-Recall               | `retrieve_context` + kanonischer PostgreSQL-Memory-Adapter                      | Der Mem0-Provider ist entfernt                                                                                            |
+| Knowledge-/Memory-Recall               | Hindsight über bewertete, freigegebene PostgreSQL-Belege                        | Keine zweite Abruf-Lane; der Mem0-Provider und `retrieve_context` sind entfernt                                           |
 | Automation API                         | Bestehende Automation- und Run-Verträge                                         | Keine stille Statusumstellung; Migration erfolgt über dokumentierte Outbox-/Task-Projektion                               |
 
 ## Rollout-Modi
 
-`WORLD_MODEL_MODE` ist einer von `off | shadow | required | canonical`.
+`WORLD_MODEL_MODE` ist `off` oder `canonical`. Die früheren Modi `shadow` und
+`required` sowie die Schalter `WORLD_MODEL_INGESTION_BRIDGE`, `WORLD_MODEL_E2E` und
+`WORLD_MODEL_MEM0_PREFERENCES_ONLY` lehnen Gateway und Scheduler beim Start ab,
+statt sie still zu ignorieren. `WORLD_MODEL_ENABLED=true` verlangt `canonical`.
 
-| Modus       | Verhalten                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| `off`       | Alter Pfad, World Model nicht beteiligt                                                    |
-| `shadow`    | World Model wird fail-soft befuellt; Abweichungen werden gemessen                          |
-| `required`  | Observation und kanonische Projektion muessen erfolgreich sein; alte Stores bleiben lesbar |
-| `canonical` | PostgreSQL ist verbindlich; alte Stores werden ausschliesslich aus der Outbox projiziert   |
+| Modus       | Verhalten                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `off`       | Tests und lokale Experimente mit SQLite; World Model nicht beteiligt                     |
+| `canonical` | PostgreSQL ist verbindlich; ein fehlgeschlagener Write ist ein Fehler, kein Ausweichpfad |
 
 ## Runtime-Credentials
 

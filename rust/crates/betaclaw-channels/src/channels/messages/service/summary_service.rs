@@ -10,16 +10,12 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-use serde_json::{json, Value};
 
 use crate::channels::messages::service::conversation::ports::MessageRepositoryPort;
 use crate::channels::messages::service::core::types::lock;
 use crate::channels::messages::service::execution::ports::PortResult;
 use crate::channels::messages::service::ports::{
-    AutoMemoryCandidate, ChatEvents, ConversationWindowInput, ModelGateway, StoreMemoryInput,
-    SummaryPort, SummaryRefreshedEvent,
+    ChatEvents, ConversationWindowInput, ModelGateway, SummaryPort, SummaryRefreshedEvent,
 };
 use crate::channels::messages::service::routing::model_routing::is_agent_room_conversation_record;
 use crate::channels::messages::service::utils::js_regex::suffix_utf16;
@@ -29,8 +25,6 @@ use crate::model_hub::types::{
     GatewayAuditContext, GatewayAuditKind, GatewayMessage, GatewayRequest, GatewayRole,
 };
 
-/// Auto session memory gives up on one candidate after this long.
-const AUTO_SESSION_MEMORY_TIMEOUT_MS: u64 = 3000;
 /// Messages read per refresh check (`summaryService.ts:68`).
 const RECENT_WINDOW: usize = 200;
 /// A refresh starts after this many unsummarised sequence numbers.
@@ -151,14 +145,6 @@ impl SummaryService {
         self.clear_in_flight(&conversation.id);
 
         let this = Arc::clone(self);
-        let conversation_for_memory = conversation.clone();
-        let chunk_for_memory = chunk.clone();
-        tokio::spawn(async move {
-            this.maybe_store_auto_session_memory(&conversation_for_memory, chunk_for_memory)
-                .await;
-        });
-
-        let this = Arc::clone(self);
         let conversation_for_knowledge = conversation.clone();
         tokio::spawn(async move {
             this.maybe_store_knowledge_artifacts(&conversation_for_knowledge, &chunk, &merged)
@@ -166,173 +152,6 @@ impl SummaryService {
         });
 
         Ok(())
-    }
-
-    /// `maybeStoreAutoSessionMemory` (`summaryService.ts:139-323`).
-    async fn maybe_store_auto_session_memory(
-        &self,
-        conversation: &Conversation,
-        messages: Vec<StoredMessage>,
-    ) {
-        let mode = self.summary.auto_session_memory_mode();
-        let conversation_id = conversation.id.as_str();
-        let persona_id = conversation.persona_id.clone();
-        let Ok(is_room) = is_agent_room_conversation_record(conversation, self.repo.as_ref())
-        else {
-            return;
-        };
-        if is_room {
-            self.trace(
-                "summary.skip",
-                json!({"conversationId": conversation_id, "personaId": persona_id, "reason": "agent_room", "mode": mode}),
-            );
-            return;
-        }
-        let Some(persona_id) = persona_id else {
-            self.trace(
-                "summary.skip",
-                json!({"conversationId": conversation_id, "personaId": Value::Null, "reason": "missing_persona", "mode": mode}),
-            );
-            return;
-        };
-        if !self.summary.is_auto_session_memory_enabled() {
-            self.trace(
-                "summary.skip",
-                json!({"conversationId": conversation_id, "personaId": persona_id, "reason": "disabled", "mode": mode}),
-            );
-            return;
-        }
-
-        let candidates: Vec<AutoMemoryCandidate> =
-            self.summary.build_auto_memory_candidates(&messages);
-        if candidates.is_empty() {
-            self.trace(
-                "summary.skip",
-                json!({"conversationId": conversation_id, "personaId": persona_id, "reason": "no_candidates", "mode": mode}),
-            );
-            return;
-        }
-
-        let memory_user_id = self.summary.resolve_memory_user_id(conversation);
-        let batch_started = now_ms();
-        let mut stored_count = 0usize;
-        let mut failed_count = 0usize;
-        let candidate_count = candidates.len();
-
-        self.trace(
-            "summary.batch.start",
-            json!({
-                "conversationId": conversation_id,
-                "personaId": persona_id,
-                "memoryUserId": memory_user_id,
-                "candidateCount": candidate_count,
-                "messageCount": messages.len(),
-                "mode": mode,
-                "timeoutMs": AUTO_SESSION_MEMORY_TIMEOUT_MS,
-            }),
-        );
-
-        let mut circuit_open = false;
-        for (index, candidate) in candidates.iter().enumerate() {
-            if circuit_open {
-                break;
-            }
-            let started_at = now_ms();
-            let input = StoreMemoryInput {
-                persona_id: persona_id.clone(),
-                memory_type: candidate.memory_type.clone(),
-                content: candidate.content.clone(),
-                importance: candidate.importance,
-                user_id: memory_user_id.clone(),
-                metadata: json!({
-                    "subject": "user",
-                    "sourceRole": "user",
-                    "sourceType": "auto_session",
-                    "idempotencyKey": format!("auto-session:{conversation_id}:{}", candidate.content),
-                }),
-            };
-
-            let attempt = tokio::time::timeout(
-                Duration::from_millis(AUTO_SESSION_MEMORY_TIMEOUT_MS),
-                self.summary.store_memory(input),
-            )
-            .await;
-            let failure: Option<String> = match attempt {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error.to_string()),
-                Err(_elapsed) => Some(format!(
-                    "auto-session memory candidate timeout after {AUTO_SESSION_MEMORY_TIMEOUT_MS}ms"
-                )),
-            };
-
-            match failure {
-                None => {
-                    stored_count += 1;
-                    self.trace(
-                        "summary.candidate.stored",
-                        json!({
-                            "conversationId": conversation_id,
-                            "personaId": persona_id,
-                            "memoryUserId": memory_user_id,
-                            "candidateIndex": index + 1,
-                            "candidateCount": candidate_count,
-                            "candidateType": candidate.memory_type,
-                            "importance": candidate.importance,
-                            "durationMs": now_ms() - started_at,
-                        }),
-                    );
-                }
-                Some(message) => {
-                    failed_count += 1;
-                    // The source treats any message that contains "timeout" as a timeout.
-                    let timed_out = message.contains("timeout");
-                    self.trace(
-                        "summary.candidate.failed",
-                        json!({
-                            "conversationId": conversation_id,
-                            "personaId": persona_id,
-                            "memoryUserId": memory_user_id,
-                            "candidateIndex": index + 1,
-                            "candidateCount": candidate_count,
-                            "candidateType": candidate.memory_type,
-                            "importance": candidate.importance,
-                            "durationMs": now_ms() - started_at,
-                            "timeoutMs": AUTO_SESSION_MEMORY_TIMEOUT_MS,
-                            "error": message,
-                            "level": if timed_out { "warn" } else { "error" },
-                        }),
-                    );
-                    if timed_out {
-                        circuit_open = true;
-                        self.trace(
-                            "summary.circuit_open",
-                            json!({
-                                "conversationId": conversation_id,
-                                "personaId": persona_id,
-                                "memoryUserId": memory_user_id,
-                                "candidateIndex": index + 1,
-                                "candidateCount": candidate_count,
-                                "reason": "timeout",
-                            }),
-                        );
-                    }
-                }
-            }
-        }
-
-        self.trace(
-            "summary.batch.complete",
-            json!({
-                "conversationId": conversation_id,
-                "personaId": persona_id,
-                "memoryUserId": memory_user_id,
-                "candidateCount": candidate_count,
-                "storedCount": stored_count,
-                "failedCount": failed_count,
-                "circuitOpen": circuit_open,
-                "durationMs": now_ms() - batch_started,
-            }),
-        );
     }
 
     /// `maybeStoreKnowledgeArtifacts` (`summaryService.ts:325-356`). Errors are logged.
@@ -445,15 +264,6 @@ impl SummaryService {
             _ => fallback,
         }
     }
-
-    fn trace(&self, name: &str, fields: Value) {
-        self.summary.trace_auto_session_memory(name, fields);
-    }
-}
-
-/// `Date.now()` in milliseconds.
-fn now_ms() -> i64 {
-    crate::channels::messages::service::tool_manager::now_ms()
 }
 
 #[cfg(test)]
@@ -468,6 +278,7 @@ mod tests {
     use crate::messages_store::types::{InboxItemRecord, InboxListInput, InboxListResult};
     use crate::model_hub::service::types::DispatchWithFallbackOptions;
     use crate::model_hub::types::{GatewayRequest, GatewayResponse};
+    use serde_json::Value;
 
     /// Repository fake: a fixed message list, and a record of summary writes.
     struct FakeRepo {
@@ -676,20 +487,8 @@ mod tests {
         fn build_fallback_summary(&self, _previous: &str, messages: &[(String, String)]) -> String {
             format!("fallback:{}", messages.len())
         }
-        fn is_auto_session_memory_enabled(&self) -> bool {
-            false
-        }
-        fn auto_session_memory_mode(&self) -> String {
-            "off".into()
-        }
-        fn build_auto_memory_candidates(&self, _: &[StoredMessage]) -> Vec<AutoMemoryCandidate> {
-            vec![]
-        }
         fn resolve_memory_user_id(&self, conversation: &Conversation) -> String {
             conversation.user_id.clone()
-        }
-        fn store_memory(&self, _: StoreMemoryInput) -> BoxFuture<'_, PortResult<()>> {
-            Box::pin(async { Ok(()) })
         }
         fn is_inline_knowledge_ingestion_enabled(&self) -> bool {
             false
@@ -707,7 +506,6 @@ mod tests {
         ) -> BoxFuture<'_, PortResult<()>> {
             Box::pin(async { Ok(()) })
         }
-        fn trace_auto_session_memory(&self, _: &str, _: Value) {}
     }
 
     /// Model fake: never called while the AI summary is disabled.

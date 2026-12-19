@@ -33,14 +33,14 @@
 //!    returns the delay the caller must wait before calling
 //!    [`MemoryRuntime::recover_now`]; `ensure_ready_for_startup` does its own
 //!    `tokio::time::sleep`.
-//! 3. **The probe is synchronous.** Every [`Mem0Client`] method is synchronous
+//! 3. **The probe is synchronous.** Every [`MemoryClient`] method is synchronous
 //!    in this slice, so the readiness probe does not need `async`; only the
 //!    retry loop of `ensure_ready_for_startup` awaits its delay.
 
 use std::collections::HashMap;
 
 use crate::memory::service::{MemoryService, MemoryServiceDependencies};
-use crate::memory::types::{Mem0Client, Mem0ListInput, MemoryProviderKind};
+use crate::memory::types::{MemoryClient, MemoryListInput, MemoryProviderKind};
 use crate::world_model::config::resolve_world_model_config;
 
 /// `MEMORY_RUNTIME_PROBE_USER_ID` — `runtime.ts:18`.
@@ -199,12 +199,12 @@ pub trait MemoryClientFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-    ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError>;
+    ) -> Result<Box<dyn MemoryClient>, MemoryRuntimeError>;
 }
 
 /// The readiness probe input of `assertMemoryRuntimeReady` — `runtime.ts:175-180`.
-fn probe_input() -> Mem0ListInput {
-    Mem0ListInput {
+fn probe_input() -> MemoryListInput {
+    MemoryListInput {
         user_id: MEMORY_RUNTIME_PROBE_USER_ID.to_string(),
         persona_id: Some(MEMORY_RUNTIME_PROBE_PERSONA_ID.to_string()),
         workspace_id: None,
@@ -229,14 +229,14 @@ fn recovery_delay_ms(attempt: i64) -> u64 {
 /// caller (deviation 1).
 pub struct MemoryRuntime {
     provider: ConfiguredProvider,
-    client: Option<Box<dyn Mem0Client>>,
+    client: Option<Box<dyn MemoryClient>>,
     ready: Option<bool>,
     recovery_attempt: i64,
 }
 
 impl MemoryRuntime {
     /// The client `getRequiredMemoryClient` returns — `runtime.ts:116-121`.
-    pub fn new(provider: ConfiguredProvider, client: Box<dyn Mem0Client>) -> Self {
+    pub fn new(provider: ConfiguredProvider, client: Box<dyn MemoryClient>) -> Self {
         Self {
             provider,
             client: Some(client),
@@ -312,7 +312,7 @@ impl MemoryRuntime {
     }
 
     /// `getRequiredMemoryClient` — `runtime.ts:133-141`.
-    pub fn required_client(&self) -> Result<&dyn Mem0Client, MemoryRuntimeError> {
+    pub fn required_client(&self) -> Result<&dyn MemoryClient, MemoryRuntimeError> {
         self.client.as_deref().ok_or_else(|| {
             MemoryRuntimeError::Configuration(
                 "Invalid memory configuration: memory client unavailable. Set MEMORY_PROVIDER=postgres or sqlite."
@@ -456,34 +456,31 @@ mod tests {
     use crate::memory::errors::MemoryError;
     use crate::memory::service::MemoryServiceDependencies;
     use crate::memory::types::{
-        Mem0AddResult, Mem0DeleteByFilterInput, Mem0HistoryEntry, Mem0ListMemoryResult,
-        Mem0MemoryInput, Mem0MemoryRecord, Mem0Scope, Mem0SearchHit, Mem0SearchInput,
+        MemoryAddResult, MemoryDeleteByFilterInput, MemoryHistoryEntry, MemoryInput,
+        MemoryListResult, MemoryRecord, MemoryScope, MemorySearchHit, MemorySearchInput,
     };
 
-    /// The smallest `Mem0Client`: `list_memories` answers the canned probe
+    /// The smallest `MemoryClient`: `list_memories` answers the canned probe
     /// outcome, every other method is unreachable in these tests.
     struct StubClient {
         probe_ok: bool,
     }
 
-    impl Mem0Client for StubClient {
-        fn add_memory(&self, _input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError> {
+    impl MemoryClient for StubClient {
+        fn add_memory(&self, _input: &MemoryInput) -> Result<MemoryAddResult, MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
         fn search_memories(
             &self,
-            _input: &Mem0SearchInput,
-        ) -> Result<Vec<Mem0SearchHit>, MemoryError> {
+            _input: &MemorySearchInput,
+        ) -> Result<Vec<MemorySearchHit>, MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
-        fn list_memories(
-            &self,
-            _input: &Mem0ListInput,
-        ) -> Result<Mem0ListMemoryResult, MemoryError> {
+        fn list_memories(&self, _input: &MemoryListInput) -> Result<MemoryListResult, MemoryError> {
             if self.probe_ok {
-                Ok(Mem0ListMemoryResult {
+                Ok(MemoryListResult {
                     memories: Vec::new(),
                     total: 0,
                     page: 1,
@@ -497,35 +494,39 @@ mod tests {
         fn get_memory(
             &self,
             _id: &str,
-            _scope: Option<&Mem0Scope>,
-        ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+            _scope: Option<&MemoryScope>,
+        ) -> Result<Option<MemoryRecord>, MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
         fn get_memory_history(
             &self,
             _id: &str,
-            _scope: Option<&Mem0Scope>,
-        ) -> Result<Vec<Mem0HistoryEntry>, MemoryError> {
+            _scope: Option<&MemoryScope>,
+        ) -> Result<Vec<MemoryHistoryEntry>, MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
         fn update_memory(
             &self,
             _id: &str,
-            _input: &Mem0MemoryInput,
-            _scope: Option<&Mem0Scope>,
+            _input: &MemoryInput,
+            _scope: Option<&MemoryScope>,
         ) -> Result<(), MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
-        fn delete_memory(&self, _id: &str, _scope: Option<&Mem0Scope>) -> Result<(), MemoryError> {
+        fn delete_memory(
+            &self,
+            _id: &str,
+            _scope: Option<&MemoryScope>,
+        ) -> Result<(), MemoryError> {
             Err(MemoryError::message("unused"))
         }
 
         fn delete_memories_by_filter(
             &self,
-            _input: &Mem0DeleteByFilterInput,
+            _input: &MemoryDeleteByFilterInput,
         ) -> Result<i64, MemoryError> {
             Err(MemoryError::message("unused"))
         }

@@ -93,6 +93,8 @@ pub struct KnowledgeExtractionResult {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fact_subjects: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fact_keys: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fact_evidence: std::collections::BTreeMap<
         String,
         crate::world_model::projector::normalize_extraction::FactEvidence,
@@ -381,6 +383,7 @@ fn build_fallback(input: &KnowledgeExtractionInput) -> KnowledgeExtractionResult
         facts: safe_facts.clone(),
         fact_evidence: Default::default(),
         fact_subjects: Default::default(),
+        fact_keys: Default::default(),
         teaser: fit_word_range(&teaser_base, 80, 150, "kontext"),
         episode: fit_word_range(&episode_base, 400, 800, "detail"),
         events: Vec::new(),
@@ -477,6 +480,7 @@ fn parse_raw_events(raw: Option<&Value>) -> Vec<ExtractedEvent> {
 /// The parsed model output before the event and entity normalisation.
 struct ParsedPayload {
     fact_subjects: std::collections::BTreeMap<String, String>,
+    fact_keys: std::collections::BTreeMap<String, String>,
     facts: Vec<String>,
     teaser: String,
     episode: String,
@@ -509,6 +513,7 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
     // Older model responses contain plain strings.
     let mut facts = Vec::new();
     let mut fact_subjects = std::collections::BTreeMap::new();
+    let mut fact_keys = std::collections::BTreeMap::new();
     let mut seen = std::collections::HashSet::new();
     for item in record
         .get("facts")
@@ -524,12 +529,19 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty());
+        let key = item
+            .get("key")
+            .and_then(Value::as_str)
+            .and_then(crate::world_model::vocabulary::fact_key);
         for fact in sanitize_knowledge_facts(&[text]) {
             if facts.len() >= 20 || !seen.insert(fact.to_lowercase()) {
                 continue;
             }
             if let Some(name) = subject {
                 fact_subjects.insert(fact.clone(), name.to_owned());
+            }
+            if let Some(key) = key {
+                fact_keys.insert(fact.clone(), key.to_owned());
             }
             facts.push(fact);
         }
@@ -562,6 +574,7 @@ fn parse_model_payload(raw: &str, input: &KnowledgeExtractionInput) -> Option<Pa
 
     Some(ParsedPayload {
         fact_subjects,
+        fact_keys,
         facts,
         teaser,
         episode,
@@ -684,6 +697,7 @@ impl<M: ExtractionModel> KnowledgeExtractor<M> {
             fact_evidence: Default::default(),
             facts: parsed.facts,
             fact_subjects: parsed.fact_subjects,
+            fact_keys: parsed.fact_keys,
             teaser: fit_word_range(&parsed.teaser, 80, 150, "kontext"),
             episode: fit_word_range(&parsed.episode, 400, 800, "detail"),
             meeting_ledger: parsed.meeting_ledger,

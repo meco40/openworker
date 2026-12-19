@@ -54,7 +54,7 @@
 //!
 //! # Why the collaborators are injected
 //!
-//! `MemoryService` takes the `Mem0Client` in its constructor, but every other
+//! `MemoryService` takes the `MemoryClient` in its constructor, but every other
 //! outside piece of `service.ts` is a module singleton or `process.env`:
 //! `publishMemoryLifecycleChange` reaches `getServerEventBus()`
 //! (`lifecycle.ts:1,87`), `isMem0TypeAllowed`/`allowedMem0Types` reach
@@ -68,7 +68,7 @@
 //!
 //! 1. **`AbortSignal`.** `store(...)` takes a seventh `signal?: AbortSignal`
 //!    parameter (`service.ts:242`) that cancels the underlying HTTP request. The
-//!    ported [`Mem0Client::add_memory`] contract has no signal parameter — the
+//!    ported [`MemoryClient::add_memory`] contract has no signal parameter — the
 //!    HTTP provider keeps the signal on its own `add_memory_with_signal` method —
 //!    so [`MemoryService::store`] drops it. Nothing observable changes for a
 //!    caller that never aborts.
@@ -84,7 +84,7 @@
 //!    (`service.ts:54-56`).
 //! 4. **`Number.isFinite` on an `i64`.** `count()` and the pagination helpers
 //!    guard the provider-reported `total` with `Number.isFinite`, because a
-//!    provider may hand back `NaN`. The ported [`Mem0ListMemoryResult::total`] is
+//!    provider may hand back `NaN`. The ported [`MemoryListResult::total`] is
 //!    an `i64`, so that guard is always true; the other half of each guard
 //!    (`total >= 0`, `Math.max(0, …)`) is preserved.
 //! 5. **`Math.floor` on a request parameter.** `restoreFromHistory` floors
@@ -130,7 +130,7 @@
 //!     (`asImportance`, `asFeedbackCount`, `metadata_number`), so nothing
 //!     observable changes.
 //!
-//! [`Mem0ListMemoryResult::total`]: crate::memory::types::Mem0ListMemoryResult::total
+//! [`MemoryListResult::total`]: crate::memory::types::MemoryListResult::total
 //!
 //! # Ordering guarantees
 //!
@@ -148,7 +148,7 @@ use serde_json::Value;
 
 use crate::memory::constants::{
     FORGET_CONFIDENCE_THRESHOLD, FORGET_NEGATIVE_FEEDBACK_THRESHOLD, MAX_CONFIDENCE,
-    MAX_IMPORTANCE, MEM0_SCORE_THRESHOLD, MIN_CONFIDENCE, MIN_IMPORTANCE,
+    MAX_IMPORTANCE, MEMORY_SCORE_THRESHOLD, MIN_CONFIDENCE, MIN_IMPORTANCE,
 };
 use crate::memory::errors::{is_legacy_delete_not_found_error, is_not_found_error, MemoryError};
 use crate::memory::formatters::format_recall_context_line;
@@ -162,26 +162,26 @@ use crate::memory::poisoning::{
     check_memory_poisoning, normalize_memory_content, PoisoningRiskLevel,
 };
 use crate::memory::types::{
-    js_string, Mem0CountInput, Mem0DeleteByFilterInput, Mem0ListInput, Mem0MemoryInput,
-    Mem0MemoryRecord, Mem0Scope, Mem0SearchInput, MemoryFeedbackSignal, MemoryHistoryRecord,
-    MemoryMetadata, MemoryNode, MemoryProviderKind, MemoryRecallMatch, MemoryRecallResult,
-    MemoryType,
+    js_string, MemoryCountInput, MemoryDeleteByFilterInput, MemoryFeedbackSignal,
+    MemoryHistoryRecord, MemoryInput, MemoryListInput, MemoryMetadata, MemoryNode,
+    MemoryProviderKind, MemoryRecallMatch, MemoryRecallResult, MemoryRecord, MemoryScope,
+    MemorySearchInput, MemoryType,
 };
 use crate::memory::utils::{
     contains_rules_word, format_timestamp, is_rules_like_query, matches_query, matches_type,
-    normalize_mem0_score, now_iso,
+    normalize_memory_score, now_iso,
 };
 use crate::memory::validators::{
     as_feedback_count, as_importance, clamp, js_floor, resolve_user_id,
 };
-use crate::memory::Mem0Client;
+use crate::memory::MemoryClient;
 
 // ─── The injected seams ─────────────────────────────────────────────────────
 
 /// The optional `countMemories` capability `count()` feature-detects.
 ///
 /// `service.ts:352-361` reads the method off the client object
-/// (`(this.mem0Client as Mem0Client & { countMemories?: … }).countMemories`);
+/// (`(this.mem0Client as MemoryClient & { countMemories?: … }).countMemories`);
 /// only `postgresMemoryClient.ts` declares it. Rust cannot feature-detect a
 /// method on a trait object, so the capability is a second object the caller may
 /// hand in, and `None` means "this client does not have it" — exactly what the
@@ -193,10 +193,10 @@ use crate::memory::Mem0Client;
 pub trait MemoryCountProvider: Send + Sync {
     /// `countMemories({ userId, personaId, workspaceId })` — `service.ts:361`.
     ///
-    /// The argument is [`Mem0CountInput`] (`postgresMemoryClient.ts:632-637`).
+    /// The argument is [`MemoryCountInput`] (`postgresMemoryClient.ts:632-637`).
     /// `count()` passes the **raw** ids through, not the resolved ones
     /// (`service.ts:361`).
-    fn count_memories(&self, input: &Mem0CountInput) -> Result<i64, MemoryError>;
+    fn count_memories(&self, input: &MemoryCountInput) -> Result<i64, MemoryError>;
 }
 
 /// Everything the memory service needs from the outside world.
@@ -437,7 +437,7 @@ pub fn resolve_memory_user_id_candidates(input: MemoryScopeInput<'_>) -> Vec<Str
 
 /// `client.provider ?? 'mem0'` — `service.ts:50`, `store.ts:38`,
 /// `feedback.ts:50`.
-pub fn provider_of(client: &dyn Mem0Client) -> MemoryProviderKind {
+pub fn provider_of(client: &dyn MemoryClient) -> MemoryProviderKind {
     client.provider().unwrap_or_default()
 }
 
@@ -568,10 +568,10 @@ fn sort_by_rank(nodes: &mut [MemoryNode]) {
 /// (the same metadata read, the same history fallback, the same `1` default),
 /// so the port keeps one implementation and both call sites use it.
 fn resolve_node_version(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     node_id: &str,
     node: &MemoryNode,
-    scope: Option<&Mem0Scope>,
+    scope: Option<&MemoryScope>,
 ) -> Result<i64, MemoryError> {
     let meta_version = node.metadata_number("version");
     if meta_version.is_finite() && meta_version >= 1.0 {
@@ -778,14 +778,14 @@ pub fn expand_self_reference_query(query: &str) -> String {
 /// nested walk in the same order (deviation 8), and the `Map` de-duplication
 /// keeps the first occurrence of an id, like `if (!byId.has(memory.id))`.
 fn list_lexical_candidates(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     user_id: &str,
     persona_id: &str,
     workspace_id: Option<&str>,
     query_variants: &[String],
     allowed_types: Option<&[MemoryType]>,
     page_size: i64,
-) -> Result<Vec<Mem0MemoryRecord>, MemoryError> {
+) -> Result<Vec<MemoryRecord>, MemoryError> {
     let queries: Vec<Option<&str>> = if query_variants.is_empty() {
         vec![None]
     } else {
@@ -800,10 +800,10 @@ fn list_lexical_candidates(
     };
 
     let mut seen: HashSet<String> = HashSet::new();
-    let mut candidates: Vec<Mem0MemoryRecord> = Vec::new();
+    let mut candidates: Vec<MemoryRecord> = Vec::new();
     for node_type in &types {
         for query in &queries {
-            let listed = client.list_memories(&Mem0ListInput {
+            let listed = client.list_memories(&MemoryListInput {
                 user_id: user_id.to_string(),
                 persona_id: Some(persona_id.to_string()),
                 workspace_id: workspace_id.map(str::to_string),
@@ -831,7 +831,7 @@ fn list_lexical_candidates(
 /// the same prefix.
 #[allow(clippy::too_many_arguments)]
 fn collect_lexical_matches(
-    records: Vec<Mem0MemoryRecord>,
+    records: Vec<MemoryRecord>,
     allowed_types: Option<&[MemoryType]>,
     query_variants: &[String],
     lowered: &str,
@@ -865,8 +865,8 @@ fn collect_lexical_matches(
         }
         matches.push(MemoryRecallMatch {
             node,
-            similarity: MEM0_SCORE_THRESHOLD,
-            score: MEM0_SCORE_THRESHOLD,
+            similarity: MEMORY_SCORE_THRESHOLD,
+            score: MEMORY_SCORE_THRESHOLD,
         });
     }
     matches
@@ -907,7 +907,7 @@ fn recall_result(matches: Vec<MemoryRecallMatch>) -> MemoryRecallResult {
 
 /// `recall(client, options)` from `recall.ts:295-298`.
 pub fn recall(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     options: &RecallOptions,
     publisher: &dyn LifecyclePublisher,
 ) -> Result<String, MemoryError> {
@@ -916,7 +916,7 @@ pub fn recall(
 
 /// `recallDetailed(client, options)` from `recall.ts:150-293`.
 pub fn recall_detailed(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     options: &RecallOptions,
     publisher: &dyn LifecyclePublisher,
 ) -> Result<MemoryRecallResult, MemoryError> {
@@ -973,7 +973,7 @@ pub fn recall_detailed(
     } else {
         expand_self_reference_query(&options.query)
     };
-    let hits = client.search_memories(&Mem0SearchInput {
+    let hits = client.search_memories(&MemorySearchInput {
         user_id: scoped_user_id.clone(),
         persona_id: options.persona_id.clone(),
         workspace_id: options.workspace_id.clone(),
@@ -989,14 +989,14 @@ pub fn recall_detailed(
     let mut matches: Vec<MemoryRecallMatch> = hits
         .iter()
         .map(|hit| {
-            let similarity = normalize_mem0_score(hit.score);
+            let similarity = normalize_memory_score(hit.score);
             MemoryRecallMatch {
                 node: to_memory_node_from_hit(hit),
                 similarity,
                 score: similarity,
             }
         })
-        .filter(|entry| entry.similarity >= MEM0_SCORE_THRESHOLD)
+        .filter(|entry| entry.similarity >= MEMORY_SCORE_THRESHOLD)
         .filter(|entry| match allowed_types.as_deref() {
             Some(types) => types.contains(&entry.node.node_type),
             None => true,
@@ -1095,7 +1095,7 @@ fn publish_stored_lifecycle_signal(
 /// The order is the source's: normalise, guard, resolve the scope, write, then
 /// publish — a blocked payload therefore never reaches the provider.
 pub fn store_memory(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     options: &MemoryStoreInput,
     publisher: &dyn LifecyclePublisher,
 ) -> Result<MemoryNode, MemoryError> {
@@ -1144,7 +1144,7 @@ pub fn store_memory(
     write_metadata.insert("version".to_string(), Value::from(1));
     write_metadata.insert("lastVerified".to_string(), Value::String(stamp.clone()));
 
-    let result = client.add_memory(&Mem0MemoryInput {
+    let result = client.add_memory(&MemoryInput {
         user_id: scoped_user_id.clone(),
         persona_id: options.persona_id.clone(),
         workspace_id: options.workspace_id.clone(),
@@ -1217,7 +1217,7 @@ pub fn store_memory(
 /// counter: a node the provider reports as missing (`continue` at
 /// `feedback.ts:61`) does not count.
 pub fn register_feedback(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     options: &RegisterFeedbackOptions,
     publisher: &dyn LifecyclePublisher,
 ) -> Result<i64, MemoryError> {
@@ -1230,7 +1230,7 @@ pub fn register_feedback(
 
     let mut changed = 0_i64;
     for node_id in ids {
-        let scope = Mem0Scope {
+        let scope = MemoryScope {
             user_id: scoped_user_id.clone(),
             persona_id: options.persona_id.clone(),
             workspace_id: options.workspace_id.clone(),
@@ -1289,7 +1289,7 @@ pub fn register_feedback(
             metadata.insert("mem0Id".to_string(), Value::String(node_id.clone()));
             client.update_memory(
                 &node_id,
-                &Mem0MemoryInput {
+                &MemoryInput {
                     user_id: scoped_user_id.clone(),
                     persona_id: options.persona_id.clone(),
                     workspace_id: options.workspace_id.clone(),
@@ -1350,12 +1350,12 @@ struct FeedbackDelta {
 /// order, the spread order of the metadata bag and the publish are the source's.
 #[allow(clippy::too_many_arguments)]
 fn register_feedback_update(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     publisher: &dyn LifecyclePublisher,
     persona_id: &str,
     node_id: &str,
     existing_node: &MemoryNode,
-    scope: &Mem0Scope,
+    scope: &MemoryScope,
     signal: MemoryFeedbackSignal,
     provider: MemoryProviderKind,
     next: FeedbackDelta,
@@ -1423,7 +1423,7 @@ fn register_feedback_update(
 
     client.update_memory(
         node_id,
-        &Mem0MemoryInput {
+        &MemoryInput {
             user_id: scope.user_id.clone(),
             persona_id: persona_id.to_string(),
             workspace_id: scope.workspace_id.clone(),
@@ -1507,12 +1507,12 @@ pub fn bulk_delete(
 
 /// `deleteByPersona(client, personaId, userId, workspaceId)` — `bulk.ts:64-72`.
 pub fn delete_by_persona(
-    client: &dyn Mem0Client,
+    client: &dyn MemoryClient,
     persona_id: &str,
     user_id: Option<&str>,
     workspace_id: Option<&str>,
 ) -> Result<i64, MemoryError> {
-    client.delete_memories_by_filter(&Mem0DeleteByFilterInput {
+    client.delete_memories_by_filter(&MemoryDeleteByFilterInput {
         user_id: resolve_user_id(user_id),
         persona_id: persona_id.to_string(),
         workspace_id: workspace_id.map(str::to_string),
@@ -1677,7 +1677,7 @@ struct MemoryPageCount {
 /// the same object. The two lock maps are per-instance state, exactly like the
 /// two private fields of the class.
 pub struct MemoryService<'a> {
-    client: &'a dyn Mem0Client,
+    client: &'a dyn MemoryClient,
     dependencies: MemoryServiceDependencies<'a>,
     /// `idempotencyLocks` — `service.ts:44`.
     idempotency_locks: LockTable<MemoryNode>,
@@ -1686,8 +1686,8 @@ pub struct MemoryService<'a> {
 }
 
 impl<'a> MemoryService<'a> {
-    /// `constructor(private readonly mem0Client: Mem0Client)` — `service.ts:47`.
-    pub fn new(client: &'a dyn Mem0Client, dependencies: MemoryServiceDependencies<'a>) -> Self {
+    /// `constructor(private readonly mem0Client: MemoryClient)` — `service.ts:47`.
+    pub fn new(client: &'a dyn MemoryClient, dependencies: MemoryServiceDependencies<'a>) -> Self {
         Self {
             client,
             dependencies,
@@ -1697,7 +1697,7 @@ impl<'a> MemoryService<'a> {
     }
 
     /// The client this service reads and writes through.
-    pub fn client(&self) -> &'a dyn Mem0Client {
+    pub fn client(&self) -> &'a dyn MemoryClient {
         self.client
     }
 
@@ -1769,7 +1769,7 @@ impl<'a> MemoryService<'a> {
         let mut fetched_records = 0_i64;
 
         while page <= 10_000 {
-            let listed = self.client.list_memories(&Mem0ListInput {
+            let listed = self.client.list_memories(&MemoryListInput {
                 user_id: scoped_user_id.clone(),
                 persona_id: persona_id.map(str::to_string),
                 workspace_id: workspace_id.map(str::to_string),
@@ -1831,7 +1831,7 @@ impl<'a> MemoryService<'a> {
         let mut reported_total = 0_i64;
 
         while (nodes.len() as i64) < target_count && page <= 10_000 {
-            let listed = self.client.list_memories(&Mem0ListInput {
+            let listed = self.client.list_memories(&MemoryListInput {
                 user_id: resolve_user_id(Some(user_id)),
                 persona_id: Some(persona_id.to_string()),
                 workspace_id: workspace_id.map(str::to_string),
@@ -1888,9 +1888,9 @@ impl<'a> MemoryService<'a> {
         node_id: &str,
         user_id: Option<&str>,
         workspace_id: Option<&str>,
-    ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+    ) -> Result<Option<MemoryRecord>, MemoryError> {
         let scoped_user_id = resolve_user_id(user_id);
-        let scope = Mem0Scope {
+        let scope = MemoryScope {
             user_id: scoped_user_id.clone(),
             persona_id: persona_id.to_string(),
             workspace_id: workspace_id.map(str::to_string),
@@ -1902,7 +1902,7 @@ impl<'a> MemoryService<'a> {
         let mut page = 1_i64;
         let mut fetched_records = 0_i64;
         while page <= 10_000 {
-            let listed = self.client.list_memories(&Mem0ListInput {
+            let listed = self.client.list_memories(&MemoryListInput {
                 user_id: scoped_user_id.clone(),
                 persona_id: Some(persona_id.to_string()),
                 workspace_id: workspace_id.map(str::to_string),
@@ -1943,7 +1943,7 @@ impl<'a> MemoryService<'a> {
         let mut page = 1_i64;
         let mut fetched_records = 0_i64;
         while page <= 10_000 {
-            let listed = self.client.list_memories(&Mem0ListInput {
+            let listed = self.client.list_memories(&MemoryListInput {
                 user_id: scoped_user_id.clone(),
                 persona_id: Some(persona_id.to_string()),
                 workspace_id: workspace_id.map(str::to_string),
@@ -2146,14 +2146,14 @@ impl<'a> MemoryService<'a> {
     ) -> Result<i64, MemoryError> {
         if let Some(counter) = self.dependencies.counter {
             // The raw ids, not the resolved ones (`service.ts:361`).
-            return counter.count_memories(&Mem0CountInput {
+            return counter.count_memories(&MemoryCountInput {
                 user_id: user_id.map(str::to_string),
                 persona_id: persona_id.map(str::to_string),
                 workspace_id: workspace_id.map(str::to_string),
             });
         }
 
-        let listed = self.client.list_memories(&Mem0ListInput {
+        let listed = self.client.list_memories(&MemoryListInput {
             user_id: resolve_user_id(user_id),
             persona_id: persona_id.map(str::to_string),
             workspace_id: workspace_id.map(str::to_string),
@@ -2182,7 +2182,7 @@ impl<'a> MemoryService<'a> {
     ) -> Result<MemoryPage, MemoryError> {
         let page = input.page.max(1);
         let page_size = input.page_size.clamp(1, 200);
-        let listed = self.client.list_memories(&Mem0ListInput {
+        let listed = self.client.list_memories(&MemoryListInput {
             user_id: resolve_user_id(user_id),
             persona_id: Some(persona_id.to_string()),
             workspace_id: workspace_id.map(str::to_string),
@@ -2422,7 +2422,7 @@ impl<'a> MemoryService<'a> {
             Some(value) => value.to_string(),
             None => current_node.metadata_text("workspaceId"),
         };
-        let scope = Mem0Scope {
+        let scope = MemoryScope {
             user_id: scoped_user_id.clone(),
             persona_id: persona_id.to_string(),
             workspace_id: Some(scope_workspace_id.clone()),
@@ -2473,7 +2473,7 @@ impl<'a> MemoryService<'a> {
         // the empty string (`service.ts:594-596`).
         self.client.update_memory(
             node_id,
-            &Mem0MemoryInput {
+            &MemoryInput {
                 user_id: scoped_user_id.clone(),
                 persona_id: persona_id.to_string(),
                 workspace_id: Some(scope_workspace_id),
@@ -2622,7 +2622,7 @@ impl<'a> MemoryService<'a> {
         };
 
         let node = to_memory_node(&current);
-        let scope = Mem0Scope {
+        let scope = MemoryScope {
             user_id: resolve_user_id(user_id),
             persona_id: persona_id.to_string(),
             workspace_id: Some(match workspace_id {
@@ -2658,7 +2658,7 @@ impl<'a> MemoryService<'a> {
         workspace_id: Option<&str>,
     ) -> Result<bool, MemoryError> {
         let scoped_user_id = resolve_user_id(user_id);
-        let scope = Mem0Scope {
+        let scope = MemoryScope {
             user_id: scoped_user_id.clone(),
             persona_id: persona_id.to_string(),
             workspace_id: workspace_id.map(str::to_string),
@@ -2759,7 +2759,7 @@ mod tests {
     use crate::memory::lifecycle::MemoryLifecycleChange;
     use crate::memory::sqlite::client::SqliteMemoryClient;
     use crate::memory::types::{
-        Mem0AddResult, Mem0HistoryEntry, Mem0ListMemoryResult, Mem0SearchHit,
+        MemoryAddResult, MemoryHistoryEntry, MemoryListResult, MemorySearchHit,
     };
     use serde_json::json;
     use std::sync::Mutex as StdMutex;
@@ -2844,15 +2844,15 @@ mod tests {
         }
     }
 
-    impl Mem0Client for ScriptedClient {
+    impl MemoryClient for ScriptedClient {
         fn provider(&self) -> Option<MemoryProviderKind> {
             self.provider
         }
 
-        fn add_memory(&self, input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError> {
+        fn add_memory(&self, input: &MemoryInput) -> Result<MemoryAddResult, MemoryError> {
             match self.take(Method::Add) {
                 Some(Fault::Error(error)) => Err(error),
-                Some(Fault::AddWithoutId) => Ok(Mem0AddResult {
+                Some(Fault::AddWithoutId) => Ok(MemoryAddResult {
                     id: None,
                     created: false,
                 }),
@@ -2862,18 +2862,15 @@ mod tests {
 
         fn search_memories(
             &self,
-            input: &Mem0SearchInput,
-        ) -> Result<Vec<Mem0SearchHit>, MemoryError> {
+            input: &MemorySearchInput,
+        ) -> Result<Vec<MemorySearchHit>, MemoryError> {
             match self.take(Method::Search) {
                 Some(Fault::Error(error)) => Err(error),
                 _ => self.inner.search_memories(input),
             }
         }
 
-        fn list_memories(
-            &self,
-            input: &Mem0ListInput,
-        ) -> Result<Mem0ListMemoryResult, MemoryError> {
+        fn list_memories(&self, input: &MemoryListInput) -> Result<MemoryListResult, MemoryError> {
             match self.take(Method::List) {
                 Some(Fault::Error(error)) => Err(error),
                 _ => self.inner.list_memories(input),
@@ -2883,8 +2880,8 @@ mod tests {
         fn get_memory(
             &self,
             id: &str,
-            scope: Option<&Mem0Scope>,
-        ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+            scope: Option<&MemoryScope>,
+        ) -> Result<Option<MemoryRecord>, MemoryError> {
             match self.take(Method::Get) {
                 Some(Fault::Error(error)) => Err(error),
                 _ => self.inner.get_memory(id, scope),
@@ -2894,8 +2891,8 @@ mod tests {
         fn get_memory_history(
             &self,
             id: &str,
-            scope: Option<&Mem0Scope>,
-        ) -> Result<Vec<Mem0HistoryEntry>, MemoryError> {
+            scope: Option<&MemoryScope>,
+        ) -> Result<Vec<MemoryHistoryEntry>, MemoryError> {
             match self.take(Method::History) {
                 Some(Fault::Error(error)) => Err(error),
                 _ => self.inner.get_memory_history(id, scope),
@@ -2905,8 +2902,8 @@ mod tests {
         fn update_memory(
             &self,
             id: &str,
-            input: &Mem0MemoryInput,
-            scope: Option<&Mem0Scope>,
+            input: &MemoryInput,
+            scope: Option<&MemoryScope>,
         ) -> Result<(), MemoryError> {
             match self.take(Method::Update) {
                 Some(Fault::Error(error)) => Err(error),
@@ -2914,7 +2911,7 @@ mod tests {
             }
         }
 
-        fn delete_memory(&self, id: &str, scope: Option<&Mem0Scope>) -> Result<(), MemoryError> {
+        fn delete_memory(&self, id: &str, scope: Option<&MemoryScope>) -> Result<(), MemoryError> {
             match self.take(Method::Delete) {
                 Some(Fault::Error(error)) => Err(error),
                 _ => self.inner.delete_memory(id, scope),
@@ -2923,7 +2920,7 @@ mod tests {
 
         fn delete_memories_by_filter(
             &self,
-            input: &Mem0DeleteByFilterInput,
+            input: &MemoryDeleteByFilterInput,
         ) -> Result<i64, MemoryError> {
             match self.take(Method::DeleteByFilter) {
                 Some(Fault::Error(error)) => Err(error),
@@ -2959,11 +2956,11 @@ mod tests {
     #[derive(Default)]
     struct RecordingCounter {
         total: i64,
-        seen: StdMutex<Vec<Mem0CountInput>>,
+        seen: StdMutex<Vec<MemoryCountInput>>,
     }
 
     impl MemoryCountProvider for RecordingCounter {
-        fn count_memories(&self, input: &Mem0CountInput) -> Result<i64, MemoryError> {
+        fn count_memories(&self, input: &MemoryCountInput) -> Result<i64, MemoryError> {
             self.seen
                 .lock()
                 .expect("lock the calls")
@@ -2974,9 +2971,9 @@ mod tests {
 
     // ─── Fixtures ───────────────────────────────────────────────────────────
 
-    /// A `Mem0MemoryInput` in the scope the tests use.
-    fn provider_input(content: &str) -> Mem0MemoryInput {
-        Mem0MemoryInput {
+    /// A `MemoryInput` in the scope the tests use.
+    fn provider_input(content: &str) -> MemoryInput {
+        MemoryInput {
             user_id: USER.to_string(),
             persona_id: PERSONA.to_string(),
             workspace_id: None,
@@ -2994,7 +2991,7 @@ mod tests {
 
     /// A service whose only extra collaborator is a recording publisher.
     fn service<'a>(
-        client: &'a dyn Mem0Client,
+        client: &'a dyn MemoryClient,
         publisher: &'a RecordingPublisher,
     ) -> MemoryService<'a> {
         MemoryService::new(
@@ -3349,7 +3346,7 @@ mod tests {
         );
     }
 
-    /// A hit below `MEM0_SCORE_THRESHOLD` is dropped, and the lexical fill-in
+    /// A hit below `MEMORY_SCORE_THRESHOLD` is dropped, and the lexical fill-in
     /// finds nothing either, so the caller reads the fallback string
     /// (`recall.ts:232`, `recall.ts:204`).
     #[test]
@@ -3406,8 +3403,8 @@ mod tests {
             .expect("recall");
 
         assert_eq!(result.matches.len(), 1);
-        assert_eq!(result.matches[0].score, MEM0_SCORE_THRESHOLD);
-        assert_eq!(result.matches[0].similarity, MEM0_SCORE_THRESHOLD);
+        assert_eq!(result.matches[0].score, MEMORY_SCORE_THRESHOLD);
+        assert_eq!(result.matches[0].similarity, MEMORY_SCORE_THRESHOLD);
     }
 
     /// An expired and a rejected memory are invisible, and the derived expiry is
@@ -3418,7 +3415,7 @@ mod tests {
         let publisher = RecordingPublisher::default();
         let service = service(&client, &publisher);
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[
                     ("type", json!("fact")),
                     ("lifecycleStatus", json!("confirmed")),
@@ -3428,7 +3425,7 @@ mod tests {
             })
             .expect("seed the expired node");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[
                     ("type", json!("fact")),
                     ("lifecycleStatus", json!("rejected")),
@@ -3461,7 +3458,7 @@ mod tests {
         let publisher = RecordingPublisher::default();
         let service = service(&client, &publisher);
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[
                     ("type", json!("fact")),
                     ("lifecycleStatus", json!("confirmed")),
@@ -3607,7 +3604,7 @@ mod tests {
         let publisher = RecordingPublisher::default();
         let service = service(&client, &publisher);
         let node = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[
                     ("type", json!("fact")),
                     ("confidence", json!(0.1)),
@@ -3772,7 +3769,7 @@ mod tests {
         let publisher = RecordingPublisher::default();
         let service = service(&client, &publisher);
         let foreign = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "user-b".to_string(),
                 ..provider_input("Alice prefers coffee")
             })
@@ -3956,7 +3953,7 @@ mod tests {
         let publisher = RecordingPublisher::default();
         let service = service(&client, &publisher);
         let foreign = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "user-b".to_string(),
                 ..provider_input("Alice prefers coffee")
             })
@@ -4271,7 +4268,7 @@ mod tests {
             .expect("second delete"));
 
         let foreign = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "user-b".to_string(),
                 ..provider_input("Alice prefers coffee")
             })

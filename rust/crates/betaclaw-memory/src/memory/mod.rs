@@ -7,7 +7,6 @@
 //! | --- | --- |
 //! | [`types`] | `src/core/memory/types.ts` + `types.ts` + `mem0/types.ts` |
 //! | [`constants`] | `constants.ts` |
-//! | [`core_memory`] | `src/core/memory/gemini.ts` + `src/core/memory/index.ts` |
 //! | [`errors`] | `errors.ts` + `utils/errorDetection.ts` |
 //! | [`formatters`] | `formatters/contextFormatter.ts` |
 //! | [`lifecycle`] | `lifecycle.ts` |
@@ -34,18 +33,17 @@
 //!
 //! # Where the provider contracts live
 //!
-//! [`Mem0Client`] and [`MemoryRepository`] are the provider contracts the rest of
+//! [`MemoryClient`] and [`MemoryRepository`] are the provider contracts the rest of
 //! S5 consumes. They live in provider-neutral modules, matching the TypeScript
 //! layout: [`MemoryRepository`] in [`repository`] (`repository.ts`) and
-//! [`Mem0Client`] in [`types`] (`mem0/types.ts`). Both are re-exported from their
-//! original `sqlite` paths ([`sqlite::client::Mem0Client`],
+//! [`MemoryClient`] in [`types`] (`mem0/types.ts`). Both are re-exported from their
+//! original `sqlite` paths ([`sqlite::client::MemoryClient`],
 //! [`sqlite::repository::MemoryRepository`]) so nothing that imported them there
 //! breaks, and here so callers do not have to reach through the provider module
 //! (open point OP-15).
 
 pub mod api;
 pub mod constants;
-pub mod core_memory;
 pub mod errors;
 pub mod formatters;
 pub mod lifecycle;
@@ -62,4 +60,4 @@ pub mod utils;
 pub mod validators;
 
 pub use repository::MemoryRepository;
-pub use types::Mem0Client;
+pub use types::MemoryClient;

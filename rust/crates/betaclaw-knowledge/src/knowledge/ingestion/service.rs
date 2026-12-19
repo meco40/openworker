@@ -26,7 +26,7 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::knowledge::ingestion::constants::{
-    MEM0_FAILURE_BACKOFF_BASE_MS, MEM0_MAX_GLOBAL_FAILURES_PER_CYCLE,
+    MEMORY_FAILURE_BACKOFF_BASE_MS, MEMORY_MAX_GLOBAL_FAILURES_PER_CYCLE,
 };
 use crate::knowledge::ingestion::message_processor::{
     process_window, window_id_of, ProcessWindowContext, ProcessWindowError, ProcessWindowResult,
@@ -193,10 +193,10 @@ where
 
         let result = self.process_window(&window).await?;
         let config = self.deps.world_model.config();
-        if result.mem0_pending_count > 0 && !config.enabled && !config.e2e_enabled {
+        if result.memory_pending_count > 0 && !config.enabled {
             return Err(IngestionServiceError::MemoryPending(format!(
                 "Mem0 persistence incomplete: {} fact(s) remain pending; ingestion checkpoint was not advanced.",
-                result.mem0_pending_count
+                result.memory_pending_count
             )));
         }
         if result.world_model_projected {
@@ -218,22 +218,22 @@ where
     pub async fn run_once(&self) -> Result<KnowledgeIngestionRunResult, IngestionCursorError> {
         let windows = self.deps.cursor.get_pending_windows(200)?;
         let mut result = KnowledgeIngestionRunResult::default();
-        let mut global_mem0_failures = 0usize;
+        let mut global_memory_failures = 0usize;
 
         for window in windows {
             if window.messages.len() < self.min_messages_per_batch {
                 continue;
             }
             // Global circuit breaker: stop when Mem0 is unhealthy.
-            if global_mem0_failures >= MEM0_MAX_GLOBAL_FAILURES_PER_CYCLE {
+            if global_memory_failures >= MEMORY_MAX_GLOBAL_FAILURES_PER_CYCLE {
                 warn!(
-                    failures = global_mem0_failures,
+                    failures = global_memory_failures,
                     "[KnowledgeIngestion] Global circuit breaker open, skipping remaining windows."
                 );
                 break;
             }
 
-            match self.run_window(&window, &mut global_mem0_failures).await {
+            match self.run_window(&window, &mut global_memory_failures).await {
                 Ok(WindowRun::Processed) => {
                     result.processed_conversations += 1;
                     result.processed_messages += window.messages.len();
@@ -258,24 +258,24 @@ where
     async fn run_window(
         &self,
         window: &IngestionWindow,
-        global_mem0_failures: &mut usize,
+        global_memory_failures: &mut usize,
     ) -> Result<WindowRun, IngestionServiceError> {
         let result = self.process_window(window).await?;
-        *global_mem0_failures += result.mem0_fail_count;
+        *global_memory_failures += result.memory_fail_count;
 
         // Back off between windows when Mem0 shows stress.
-        if result.mem0_fail_count > 0 {
+        if result.memory_fail_count > 0 {
             tokio::time::sleep(Duration::from_millis(
-                MEM0_FAILURE_BACKOFF_BASE_MS * result.mem0_fail_count as u64,
+                MEMORY_FAILURE_BACKOFF_BASE_MS * result.memory_fail_count as u64,
             ))
             .await;
         }
 
         let config = self.deps.world_model.config();
-        if result.mem0_pending_count > 0 && !config.enabled && !config.e2e_enabled {
+        if result.memory_pending_count > 0 && !config.enabled {
             return Ok(WindowRun::Incomplete(format!(
                 "Mem0 persistence incomplete: {} fact(s) remain pending; window will be retried.",
-                result.mem0_pending_count
+                result.memory_pending_count
             )));
         }
 
@@ -393,6 +393,7 @@ mod tests {
             Ok(KnowledgeExtractionResult {
                 fact_evidence: Default::default(),
                 fact_subjects: Default::default(),
+                fact_keys: Default::default(),
                 facts: vec!["Ich wohne in Berlin".to_string()],
                 teaser: "Wohnort".to_string(),
                 episode: "Der Nutzer erzaehlt vom Wohnort.".to_string(),

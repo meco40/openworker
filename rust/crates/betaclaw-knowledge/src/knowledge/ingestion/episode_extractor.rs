@@ -132,6 +132,7 @@ mod tests {
         KnowledgeExtractionResult {
             fact_evidence: Default::default(),
             fact_subjects: Default::default(),
+            fact_keys: Default::default(),
             facts: vec![],
             teaser: "t".into(),
             episode: "e".into(),

@@ -175,7 +175,6 @@ mod tests {
         let executor = RecordingExecutor::new(vec![Ok(observation_row())]);
         let config = WorldModelConfig {
             enabled: true,
-            ingestion_bridge_enabled: true,
             ..Default::default()
         };
         let input = BridgeStoredChatMessageInput {

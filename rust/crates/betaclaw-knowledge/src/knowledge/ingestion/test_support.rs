@@ -59,12 +59,11 @@ impl WorldModelPort for FakeWorldModel {
     fn config(&self) -> WorldModelConfigView {
         WorldModelConfigView {
             enabled: self.canonical,
-            e2e_enabled: false,
             required: false,
         }
     }
 
-    fn is_mem0_factual_write_blocked(&self) -> bool {
+    fn is_factual_memory_write_blocked(&self) -> bool {
         self.blocked
     }
 

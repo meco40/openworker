@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 betaclaw-base = { path = "../betaclaw-base" }
-betaclaw-model-hub = { path = "../betaclaw-model-hub" }
 betaclaw-store = { path = "../betaclaw-store" }
 
 chrono = { workspace = true }

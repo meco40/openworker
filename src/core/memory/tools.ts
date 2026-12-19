@@ -29,6 +29,11 @@ const memoryStoreSpec: FunctionDeclaration = {
       },
       content: { type: 'STRING', description: 'The information to be remembered.' },
       importance: { type: 'NUMBER', description: 'Priority level (1-5).' },
+      factKey: {
+        type: 'STRING',
+        description:
+          'Only for a single-valued trait such as wohnort, arbeitgeber or beruf. A newer value replaces the older one.',
+      },
     },
     required: ['type', 'content'],
   },

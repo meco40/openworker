@@ -10,7 +10,6 @@ publish.workspace = true
 betaclaw-base = { path = "../betaclaw-base" }
 betaclaw-model-hub = { path = "../betaclaw-model-hub" }
 betaclaw-store = { path = "../betaclaw-store" }
-betaclaw-world-model = { path = "../betaclaw-world-model" }
 betaclaw-memory = { path = "../betaclaw-memory" }
 betaclaw-skills = { path = "../betaclaw-skills" }
 

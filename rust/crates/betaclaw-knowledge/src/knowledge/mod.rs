@@ -15,7 +15,7 @@
 //! | [`token_budget`], [`answer_safety_policy`], [`recall_budget_calculator`], [`recall_scoring`], [`persona_strategies`], [`query_planner`], [`event_answer_computer`] | the same-named `*.ts` at the knowledge root (ported as dependencies of `retrieval/**`) |
 //! | [`retrieval`] | `retrieval/**` |
 //! | [`ingestion`] | `ingestion/**` (World Model seams: [`ingestion::world_model_port`]) |
-//! | [`ingestion_cursor`], [`extractor`], [`prompts`], [`entity_extractor`], [`event_extractor`], [`event_dedup`], [`history_summarizer`], [`text_quality`], [`time_resolver`] | the same-named `*.ts` at the knowledge root |
+//! | [`ingestion_cursor`], [`extractor`], [`prompts`], [`entity_extractor`], [`event_extractor`], [`event_dedup`], [`text_quality`], [`time_resolver`] | the same-named `*.ts` at the knowledge root |
 //! | [`security`] | `security/**` |
 //! | [`runtime`], [`runtime_loop`] | `runtime.ts` (functions only), `runtimeLoop.ts` |
 //! | [`js_compat`] | Rust-only: the JavaScript coercions the TypeScript relies on |
@@ -41,7 +41,6 @@ pub mod answer_safety_policy;
 pub mod cleanup_detector;
 pub mod config;
 pub mod contradiction_detector;
-pub mod conversation_summary_prompts;
 pub mod correction_detector;
 pub mod emotion_tracker;
 pub mod entity_extractor;
@@ -51,20 +50,15 @@ pub mod event_dedup;
 pub mod event_extractor;
 pub mod event_types;
 pub mod extractor;
-pub mod fact_lifecycle;
-pub mod history_summarizer;
 pub mod ingestion;
 pub mod ingestion_cursor;
 pub mod inline_ingestion_policy;
 pub mod js_compat;
-pub mod message_ordering_guard;
 pub mod multilingual_aliases;
 pub mod persona_isolation_policy;
 pub mod persona_strategies;
-pub mod persona_type_detector;
 pub mod project_tracker;
 pub mod prompts;
-pub mod pronoun_resolver;
 pub mod query_planner;
 pub mod recall_budget_calculator;
 pub mod recall_scoring;

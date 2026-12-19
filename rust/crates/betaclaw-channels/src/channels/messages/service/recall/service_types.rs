@@ -13,8 +13,6 @@ pub struct RecallSettings {
     pub knowledge_retrieval_enabled: bool,
     /// `isKnowledgePreIngestOnRecallEnabled()`.
     pub knowledge_pre_ingest_on_recall: bool,
-    /// `isWorldModelCanonical(getWorldModelConfig().mode)`.
-    pub world_model_canonical: bool,
     /// `isStrictEvidenceRecallEnabled()`.
     pub strict_evidence_enabled: bool,
     /// `getChatRecallSlowThresholdMs()`, used only to escalate the trace log.

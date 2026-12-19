@@ -103,7 +103,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = MasterActionRunOutput<T>>,
 {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         let run_result = run().await;
         return Ok(MasterActionBridgeResult {
             attempt_id: format!("direct-{}", input.idempotency_key),

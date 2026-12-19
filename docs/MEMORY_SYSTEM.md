@@ -91,15 +91,10 @@ und Dashboard-Zähler. Der alte GET-Aufruf ohne Pagination bleibt kompatibel,
 ist aber auf die neuesten 200 Einträge begrenzt und kennzeichnet weitere
 Ergebnisse mit `truncated=true`.
 
-Im kanonischen Chat-Recall bleiben die Quellen getrennt: generische Memory-
-Vektoren werden ausschließlich über den lifecycle-bewussten Memory-Pfad
-formatiert; der World-Model-Vektorpfad liefert nur strukturierte Evidenz.
-Identische parallele Query-Embeddings werden während des laufenden Requests
-zusammengeführt, aber nicht dauerhaft gecacht.
-Auch die internen World-Model-Lanes (Events, Volltext, typisierte Domänen,
-Vektor und optional Graphiti) starten parallel und fallen unabhängig aus; eine
-nicht erreichbare Projektion verwirft damit keine Treffer der kanonischen
-Quellen.
+Der kanonische Chat-Recall läuft ausschließlich über Hindsight
+(`docs/HINDSIGHT.md`). Es gibt keine zweite Abruf-Lane: Die World-Model-Lanes
+(Events, Volltext, typisierte Domänen, Vektor) und der Embedding-Worker sind
+entfernt. Die Suche des PostgreSQL-Memory-Clients ist lexikalisch.
 
 ### POST Body (Beispiel)
 

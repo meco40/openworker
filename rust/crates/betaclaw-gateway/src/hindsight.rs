@@ -3,8 +3,8 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use betaclaw_core::world_model::{
     db::{scoped_query, NormalizedScope, PgError, PgExecutor, PgRow, PgStatement, PgValue},
-    embeddings::embedding_worker::ScopeProvider,
     repositories::normalized_scope,
+    scope::ScopeProvider,
 };
 use reqwest::{Client, StatusCode, Url};
 use serde::Deserialize;
@@ -81,7 +81,16 @@ struct Revision {
 }
 
 impl Hindsight {
-    pub(crate) fn configured() -> Result<Self> {
+    /// The process-wide client. The environment is fixed at startup, so the
+    /// connection pool is built once and reused by every request.
+    pub(crate) fn shared() -> Result<&'static Self> {
+        static CLIENT: std::sync::OnceLock<Result<Hindsight>> = std::sync::OnceLock::new();
+        CLIENT
+            .get_or_init(Self::configured)
+            .as_ref()
+            .map_err(|error| *error)
+    }
+    fn configured() -> Result<Self> {
         let url = std::env::var("HINDSIGHT_URL").map_err(|_| UNAVAILABLE)?;
         let key = std::env::var("HINDSIGHT_API_KEY").map_err(|_| UNAVAILABLE)?;
         Self::new(&url, key)
@@ -112,6 +121,18 @@ impl Hindsight {
             .join(&format!("/v1/default/banks/{}/{path}", bank(scope)))
             .map_err(unavailable)
     }
+    /// Whether the service answers its health endpoint within the connect timeout.
+    pub(crate) async fn reachable(&self) -> bool {
+        let Ok(url) = self.url.join("/health") else {
+            return false;
+        };
+        self.client
+            .get(url)
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success())
+    }
     pub(crate) async fn recall(
         &self,
         db: &dyn PgExecutor,
@@ -136,7 +157,8 @@ impl Hindsight {
         query: &str,
         limit: usize,
     ) -> Result<Vec<Value>> {
-        self.ranked_evidence(db, scope, query, limit, 0.001).await
+        self.ranked_evidence(db, scope, query, limit, 0.001, true)
+            .await
     }
 
     // Strict answers are delivered directly to the user, without a model
@@ -147,7 +169,8 @@ impl Hindsight {
         scope: &NormalizedScope,
         query: &str,
     ) -> Result<Vec<Value>> {
-        self.ranked_evidence(db, scope, query, 3, 0.15).await
+        // No graph neighbours: they are not checked against the question.
+        self.ranked_evidence(db, scope, query, 3, 0.15, false).await
     }
 
     async fn ranked_evidence(
@@ -157,6 +180,7 @@ impl Hindsight {
         query: &str,
         limit: usize,
         floor: f64,
+        expand: bool,
     ) -> Result<Vec<Value>> {
         let body = json!({
             "query":query,
@@ -208,7 +232,11 @@ impl Hindsight {
             vec![PgValue::TextArray(ids)],
         )
         .await?;
-        let facts = ranking::context(hits, &data, query, limit);
+        let mut facts = ranking::context(hits, &data, query, limit);
+        if expand {
+            let related = self.neighbours(db, scope, &data, &facts).await?;
+            ranking::extend(&mut facts, &related, query, limit);
+        }
         if !facts.is_empty() {
             let selected = facts
                 .iter()
@@ -223,6 +251,55 @@ impl Hindsight {
             }
         }
         Ok(facts)
+    }
+
+    /// Current, indexed relations of the entities that the selected facts are about:
+    /// one hop through the graph, under the same RLS and revision checks as a hit.
+    async fn neighbours(
+        &self,
+        db: &dyn PgExecutor,
+        scope: &NormalizedScope,
+        data: &[PgRow],
+        facts: &[Value],
+    ) -> Result<Vec<PgRow>> {
+        let selected: Vec<String> = facts
+            .iter()
+            .filter_map(|f| f["source"].as_str().map(str::to_owned))
+            .collect();
+        let subjects: Vec<String> = data
+            .iter()
+            .filter(|row| selected.iter().any(|id| row["document_id"] == id.as_str()))
+            .filter_map(|row| row["subject"].as_str().map(str::to_owned))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if subjects.is_empty() {
+            return Ok(vec![]);
+        }
+        let sql = format!(
+            // Edges of the ranked subjects first; a sparse neighbourhood is filled
+            // from the edges of their neighbours.
+            "WITH near AS (SELECT id,source_entity_id,target_entity_id FROM world_model_entity_relations
+               WHERE {SCOPE} AND known_to IS NULL
+                 AND (source_entity_id=ANY($4::uuid[]) OR target_entity_id=ANY($4::uuid[]))),
+             entity AS (SELECT source_entity_id AS id FROM near UNION SELECT target_entity_id FROM near),
+             edge AS (SELECT 'relation-'||id AS document_id,1 AS hop FROM near
+               UNION ALL SELECT 'relation-'||id,2 FROM world_model_entity_relations
+               WHERE {SCOPE} AND known_to IS NULL AND id NOT IN (SELECT id FROM near)
+                 AND (source_entity_id IN (SELECT id FROM entity) OR target_entity_id IN (SELECT id FROM entity)))
+             SELECT document_id,content,kind,purpose,support,stamp
+             FROM world_model_hindsight_current JOIN edge USING (document_id)
+             WHERE {SCOPE} AND NOT document_id=ANY($5::text[]) AND revision=fingerprint AND revision<>''
+             ORDER BY hop,confidence DESC NULLS LAST,document_id LIMIT {}",
+            ranking::NEIGHBOURS
+        );
+        rows(
+            db,
+            scope,
+            &sql,
+            vec![PgValue::TextArray(subjects), PgValue::TextArray(selected)],
+        )
+        .await
     }
 
     async fn project(&self, scope: &NormalizedScope, batch: &[PgRow]) -> Result<()> {
@@ -390,14 +467,13 @@ pub(crate) fn start(
 ) -> crate::background::BackgroundTask {
     let (stop, mut signal) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move {
-        let client = match Hindsight::configured() {
+        let client = match Hindsight::shared() {
             Ok(c) => c,
             Err(error) => {
                 tracing::error!(error, "Hindsight sync disabled by configuration error");
                 return;
             }
         };
-        let client = Arc::new(client);
         let (wake, mut changes) = tokio::sync::watch::channel(false);
         let mut listener = tokio::task::JoinSet::new();
         listener.spawn(betaclaw_core::world_model::driver::watch_hindsight_changes(
@@ -423,7 +499,6 @@ pub(crate) fn start(
                 while jobs.len() < 3 {
                     let Some(scope) = queue.pop() else { break };
                     let db = db.clone();
-                    let client = client.clone();
                     jobs.spawn(async move {
                         client
                             .sync_one(db.as_ref(), &normalized_scope(&scope))

@@ -189,7 +189,7 @@ async fn correlate_inbound(
     let Some(persona_id) = effective.persona_id.clone() else {
         return Ok(());
     };
-    if !(flags.enabled || flags.e2e_enabled) {
+    if !(flags.enabled) {
         return Ok(());
     }
 

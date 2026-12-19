@@ -260,8 +260,8 @@ pub trait PgExecutor: Send + Sync {
 pub const UNCONFIGURED_EXECUTOR_MESSAGE: &str =
     "No PostgreSQL executor is configured for the canonical memory provider.";
 
-/// An executor that fails every statement, mirroring
-/// [`UnreachableTransport`](crate::model_hub::http::UnreachableTransport).
+/// An executor that fails every statement, like the Model Hub's
+/// `UnreachableTransport`.
 ///
 /// It is the explicit "no pool configured" answer for callers that build a state
 /// without a database. A productive caller uses
@@ -279,40 +279,6 @@ impl PgExecutor for UnconfiguredPgExecutor {
         _statement: PgStatement,
     ) -> BoxFuture<'a, Result<PgQueryResult, PgError>> {
         Box::pin(async { Err(PgError::new(UNCONFIGURED_EXECUTOR_MESSAGE)) })
-    }
-}
-
-/// A query vector and the model that defines its vector space.
-#[derive(Debug, Clone)]
-pub struct QueryEmbedding {
-    pub values: Vec<f64>,
-    pub model: String,
-    pub model_version: String,
-}
-
-/// The embedding step of a semantic search branch —
-/// `getConfiguredEmbeddingProvider()` plus `generateEmbeddingOnce`
-/// (`embeddings/provider.ts:17-34`, `:92-95`).
-///
-/// The port folds the two calls into one: `Ok(None)` is "no provider is
-/// configured" (the `if (provider && …)` guard) and `Err` is the throw the
-/// surrounding `catch` logs before the lexical fallback.
-pub trait QueryEmbedder: Send + Sync {
-    fn embed<'a>(&'a self, text: &'a str)
-        -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>>;
-}
-
-/// The embedder of an installation without a configured provider: every query
-/// takes the lexical path, like `getConfiguredEmbeddingProvider() === null`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoQueryEmbedder;
-
-impl QueryEmbedder for NoQueryEmbedder {
-    fn embed<'a>(
-        &'a self,
-        _text: &'a str,
-    ) -> BoxFuture<'a, Result<Option<QueryEmbedding>, PgError>> {
-        Box::pin(async { Ok(None) })
     }
 }
 
@@ -721,14 +687,6 @@ mod tests {
             Err(error) => error,
         };
         assert_eq!(error.message, UNCONFIGURED_EXECUTOR_MESSAGE);
-    }
-
-    #[test]
-    fn the_no_embedder_takes_the_lexical_path() {
-        let value = drive_sync(NoQueryEmbedder.embed("hello"))
-            .expect("bridge")
-            .expect("no provider");
-        assert!(value.is_none());
     }
 
     #[test]

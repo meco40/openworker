@@ -31,12 +31,29 @@ pub type LoopTask =
 pub struct KnowledgeRuntimeLoopOptions {
     pub enabled: bool,
     pub interval: Duration,
+    /// Wait between [`request_ingestion`] and its tick, [`WAKE_DEBOUNCE`] in production.
+    pub wake_debounce: Duration,
     pub run_ingestion: LoopTask,
     pub run_cleanup: Option<LoopTask>,
     pub run_reconciliation: Option<LoopTask>,
     pub run_summarization: Option<LoopTask>,
     /// `maintenanceEveryNthTick`, default 10 in the TypeScript.
     pub maintenance_every_nth_tick: u64,
+}
+
+/// Wait after a wake-up so a burst of chat turns becomes one ingestion tick.
+pub const WAKE_DEBOUNCE: Duration = Duration::from_secs(20);
+
+/// Every started loop subscribes, so a wake-up reaches each one and none takes it
+/// from another.
+static WAKE: std::sync::LazyLock<tokio::sync::watch::Sender<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(()).0);
+
+/// Runs the next ingestion tick soon instead of at the next interval. Storing a
+/// chat message calls this, so new facts become recallable without waiting for the
+/// interval.
+pub fn request_ingestion() {
+    WAKE.send_replace(());
 }
 
 /// The state that the timer and the ticks share.
@@ -117,7 +134,7 @@ impl KnowledgeRuntimeLoop {
     }
 
     /// `start()` (`runtimeLoop.ts:22-31`): a first tick at once, then one per
-    /// interval. Does nothing when disabled or already started. Needs a running
+    /// interval, and one `wake_debounce` after [`request_ingestion`]. Does nothing when disabled or already started. Needs a running
     /// tokio runtime.
     pub fn start(&self) {
         if !self.shared.options.enabled {
@@ -129,13 +146,23 @@ impl KnowledgeRuntimeLoop {
         }
         let shared = Arc::clone(&self.shared);
         let interval = self.shared.options.interval;
+        let debounce = self.shared.options.wake_debounce;
+        let mut wake = WAKE.subscribe();
         *timer = Some(tokio::spawn(async move {
             // `tokio::time::interval` completes its first tick at once, like the
             // immediate `void this.tick()` of the TypeScript.
             let mut ticker = tokio::time::interval(interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                ticker.tick().await;
+                tokio::select! {
+                    _ = ticker.tick() => {}
+                    Ok(()) = wake.changed() => {
+                        tokio::time::sleep(debounce).await;
+                        // Wake-ups during the wait belong to this tick.
+                        wake.borrow_and_update();
+                        ticker.reset();
+                    }
+                }
                 let shared = Arc::clone(&shared);
                 // Each tick is its own task, so a slow one does not delay the
                 // timer; `in_flight` skips the overlap.
@@ -180,6 +207,7 @@ mod tests {
         KnowledgeRuntimeLoopOptions {
             enabled,
             interval: Duration::from_secs(3600),
+            wake_debounce: Duration::from_millis(50),
             run_ingestion: counting_task(ingestion),
             run_cleanup: Some(counting_task(cleanup)),
             run_reconciliation: None,
@@ -236,6 +264,37 @@ mod tests {
         loop_.start();
         assert!(loop_.timer.lock().expect("lock").is_none());
     }
+    #[tokio::test]
+    async fn request_ingestion_runs_one_tick_after_the_debounce() {
+        let mut config = options(
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicUsize::new(0)),
+            true,
+        );
+        let debounce = config.wake_debounce;
+        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        config.run_ingestion = Arc::new(move || {
+            let _ = sent.send(std::time::Instant::now());
+            Box::pin(async { Ok(()) })
+        });
+        let worker = KnowledgeRuntimeLoop::new(config);
+        worker.start();
+        let wait = Duration::from_secs(5);
+        let first = tokio::time::timeout(wait, received.recv()).await;
+        assert!(first.expect("first tick in time").is_some());
+
+        let woken = std::time::Instant::now();
+        request_ingestion();
+        request_ingestion();
+        let ticked = tokio::time::timeout(wait, received.recv()).await;
+        let ticked = ticked.expect("wake-up tick in time").expect("tick");
+        assert!(ticked - woken >= debounce);
+        // The burst of two wake-ups ran one tick; the next one waits for the interval.
+        let more = tokio::time::timeout(debounce * 4, received.recv()).await;
+        worker.stop();
+        assert!(more.is_err(), "a second tick ran for one burst");
+    }
+
     /// Stopping the loop takes its timer, so no tick is scheduled afterwards.
     #[tokio::test]
     async fn stop_takes_the_timer_so_no_further_tick_is_scheduled() {

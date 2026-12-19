@@ -5,7 +5,7 @@
 //! | ------------------------------------------------- | ------------------------------------- |
 //! | `src/core/memory/types.ts`                         | [`MemoryType`], [`MemoryNode`]         |
 //! | `src/server/memory/types.ts`                       | [`MemorySubject`], [`MemoryFeedbackSignal`], [`MemoryRecallMatch`], [`MemoryRecallResult`], [`MemoryHistoryRecord`] |
-//! | `src/server/memory/mem0/types.ts`                  | [`MemoryProviderKind`], [`Mem0Scope`], [`Mem0MemoryInput`], [`Mem0SearchInput`], [`Mem0ListInput`], [`Mem0MemoryRecord`], [`Mem0SearchHit`], [`Mem0ListMemoryResult`], [`Mem0HistoryEntry`] |
+//! | `src/server/memory/mem0/types.ts`                  | [`MemoryProviderKind`], [`MemoryScope`], [`MemoryInput`], [`MemorySearchInput`], [`MemoryListInput`], [`MemoryRecord`], [`MemorySearchHit`], [`MemoryListResult`], [`MemoryHistoryEntry`] |
 //! | `src/server/memory/repository.ts`                  | [`MemoryListPageInput`], [`MemoryListPageResult`] |
 //! | `src/server/memory/sqliteMemoryRepository.ts`      | [`MemoryNodeWithScope`], [`MemoryStorageSnapshot`] |
 //!
@@ -293,15 +293,15 @@ impl MemoryProviderKind {
 
 // ─── The provider contract ──────────────────────────────────────────────────
 
-/// `Mem0Scope` from `mem0/types.ts:82-86`.
+/// `MemoryScope` from `mem0/types.ts:82-86`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Mem0Scope {
+pub struct MemoryScope {
     pub user_id: String,
     pub persona_id: String,
     pub workspace_id: Option<String>,
 }
 
-impl Mem0Scope {
+impl MemoryScope {
     pub fn new(user_id: impl Into<String>, persona_id: impl Into<String>) -> Self {
         Self {
             user_id: user_id.into(),
@@ -316,9 +316,9 @@ impl Mem0Scope {
     }
 }
 
-/// `Mem0MemoryInput` from `mem0/types.ts:23-29`.
+/// `MemoryInput` from `mem0/types.ts:23-29`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0MemoryInput {
+pub struct MemoryInput {
     pub user_id: String,
     pub persona_id: String,
     pub workspace_id: Option<String>,
@@ -326,9 +326,9 @@ pub struct Mem0MemoryInput {
     pub metadata: MemoryMetadata,
 }
 
-/// `Mem0SearchInput` from `mem0/types.ts:31-39`.
+/// `MemorySearchInput` from `mem0/types.ts:31-39`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0SearchInput {
+pub struct MemorySearchInput {
     pub user_id: String,
     pub persona_id: String,
     pub workspace_id: Option<String>,
@@ -337,23 +337,23 @@ pub struct Mem0SearchInput {
     pub filters: Option<MemoryMetadata>,
 }
 
-/// `Mem0ListInput` from `mem0/types.ts:41-49`.
+/// `MemoryListInput` from `mem0/types.ts:41-49`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0ListInput {
+pub struct MemoryListInput {
     pub user_id: String,
     pub persona_id: Option<String>,
     pub workspace_id: Option<String>,
     pub page: i64,
     pub page_size: i64,
     pub query: Option<String>,
-    /// `Mem0ListInput['type']` is a plain `string`, not a `MemoryType`, and the
+    /// `MemoryListInput['type']` is a plain `string`, not a `MemoryType`, and the
     /// v1 fallback compares it against `metadata.type` verbatim.
     pub node_type: Option<String>,
 }
 
-/// `Mem0MemoryRecord` from `mem0/types.ts:51-58`.
+/// `MemoryRecord` from `mem0/types.ts:51-58`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0MemoryRecord {
+pub struct MemoryRecord {
     pub id: String,
     pub content: String,
     pub score: Option<f64>,
@@ -362,27 +362,27 @@ pub struct Mem0MemoryRecord {
     pub updated_at: Option<String>,
 }
 
-/// `Mem0SearchHit` from `mem0/types.ts:60-65`.
+/// `MemorySearchHit` from `mem0/types.ts:60-65`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0SearchHit {
+pub struct MemorySearchHit {
     pub id: String,
     pub content: String,
     pub score: Option<f64>,
     pub metadata: MemoryMetadata,
 }
 
-/// `Mem0ListMemoryResult` from `mem0/types.ts:67-72`.
+/// `MemoryListResult` from `mem0/types.ts:67-72`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0ListMemoryResult {
-    pub memories: Vec<Mem0MemoryRecord>,
+pub struct MemoryListResult {
+    pub memories: Vec<MemoryRecord>,
     pub total: i64,
     pub page: i64,
     pub page_size: i64,
 }
 
-/// `Mem0HistoryEntry` from `mem0/types.ts:74-80`.
+/// `MemoryHistoryEntry` from `mem0/types.ts:74-80`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0HistoryEntry {
+pub struct MemoryHistoryEntry {
     pub action: String,
     pub timestamp: Option<String>,
     pub content: Option<String>,
@@ -395,12 +395,12 @@ pub struct Mem0HistoryEntry {
 /// `HttpMem0Client` returns `{ id: string | null }`, the sqlite client returns
 /// `{ id: string }` and the postgres client (S6) returns `{ id, created }`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0AddResult {
+pub struct MemoryAddResult {
     pub id: Option<String>,
     pub created: bool,
 }
 
-impl Mem0AddResult {
+impl MemoryAddResult {
     pub fn from_id(id: Option<String>) -> Self {
         Self { id, created: true }
     }
@@ -422,13 +422,13 @@ impl Mem0AddResult {
 
 /// `deleteMemoriesByFilter`'s argument, `mem0/types.ts:103-107`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Mem0DeleteByFilterInput {
+pub struct MemoryDeleteByFilterInput {
     pub user_id: String,
     pub persona_id: String,
     pub workspace_id: Option<String>,
 }
 
-/// `Mem0Client` from `src/server/memory/mem0/types.ts:90-108`.
+/// `MemoryClient` from `src/server/memory/mem0/types.ts:90-108`.
 ///
 /// The eight operations are the provider contract every backend implements; the
 /// `scope` parameters of [`Self::get_memory_history`], [`Self::update_memory`]
@@ -443,7 +443,7 @@ pub struct Mem0DeleteByFilterInput {
 ///
 /// Methods are synchronous in this port; the caller decides whether to run them
 /// on a blocking thread.
-pub trait Mem0Client {
+pub trait MemoryClient {
     /// `readonly provider?: MemoryProviderKind` — `mem0/types.ts:92`.
     ///
     /// `None` means "does not declare itself", which the runtime maps to `mem0`.
@@ -452,49 +452,52 @@ pub trait Mem0Client {
     }
 
     /// `addMemory(input, signal?)` — `mem0/types.ts:93-96`.
-    fn add_memory(&self, input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError>;
+    fn add_memory(&self, input: &MemoryInput) -> Result<MemoryAddResult, MemoryError>;
 
     /// `searchMemories(input)` — `mem0/types.ts:97`.
-    fn search_memories(&self, input: &Mem0SearchInput) -> Result<Vec<Mem0SearchHit>, MemoryError>;
+    fn search_memories(
+        &self,
+        input: &MemorySearchInput,
+    ) -> Result<Vec<MemorySearchHit>, MemoryError>;
 
     /// `listMemories(input)` — `mem0/types.ts:98`.
-    fn list_memories(&self, input: &Mem0ListInput) -> Result<Mem0ListMemoryResult, MemoryError>;
+    fn list_memories(&self, input: &MemoryListInput) -> Result<MemoryListResult, MemoryError>;
 
     /// `getMemory(id, scope?)` — `mem0/types.ts:99`.
     fn get_memory(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Option<Mem0MemoryRecord>, MemoryError>;
+        scope: Option<&MemoryScope>,
+    ) -> Result<Option<MemoryRecord>, MemoryError>;
 
     /// `getMemoryHistory(id, scope?)` — `mem0/types.ts:100`.
     fn get_memory_history(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Vec<Mem0HistoryEntry>, MemoryError>;
+        scope: Option<&MemoryScope>,
+    ) -> Result<Vec<MemoryHistoryEntry>, MemoryError>;
 
     /// `updateMemory(id, input, scope?)` — `mem0/types.ts:101`.
     fn update_memory(
         &self,
         id: &str,
-        input: &Mem0MemoryInput,
-        scope: Option<&Mem0Scope>,
+        input: &MemoryInput,
+        scope: Option<&MemoryScope>,
     ) -> Result<(), MemoryError>;
 
     /// `deleteMemory(id, scope?)` — `mem0/types.ts:102`.
-    fn delete_memory(&self, id: &str, scope: Option<&Mem0Scope>) -> Result<(), MemoryError>;
+    fn delete_memory(&self, id: &str, scope: Option<&MemoryScope>) -> Result<(), MemoryError>;
 
     /// `deleteMemoriesByFilter(input)` — `mem0/types.ts:103-107`.
     fn delete_memories_by_filter(
         &self,
-        input: &Mem0DeleteByFilterInput,
+        input: &MemoryDeleteByFilterInput,
     ) -> Result<i64, MemoryError>;
 }
 
 /// `countMemories`'s argument, `postgresMemoryClient.ts:632-637`.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Mem0CountInput {
+pub struct MemoryCountInput {
     pub user_id: Option<String>,
     pub persona_id: Option<String>,
     pub workspace_id: Option<String>,

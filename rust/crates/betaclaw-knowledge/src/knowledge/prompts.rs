@@ -62,7 +62,7 @@ const PROMPT_LINES: &[&str] = &[
     "Wenn jemand eine Geschichte erfragt, ist er nur Zuhoerer. Eine Anrede wie Herr Sommer ist kein Beleg fuer Beteiligung. Er/ihm/sein ohne eindeutigen Bezug nicht durch den Namen des Gespraechspartners ersetzen.",
     "Beispiel: 'Herr Sommer, ich bin mit meinem Bruder gereist.' Beteiligte sind die Sprecherin und ihr Bruder. Herr Sommer ist nur angesprochen.",
     "Schema:",
-    r#"{"facts":[{"text":string,"subject":string|null}],"teaser":string,"episode":string,"meetingLedger":{"topicKey":string,"counterpart":string|null,"participants":string[],"decisions":string[],"negotiatedTerms":string[],"openPoints":string[],"actionItems":string[],"sourceRefs":[{"seq":number,"quote":string}],"confidence":number},"events":[{"eventType":string,"speakerRole":"assistant"|"user","subject":string,"counterpart":string,"relationLabel":string|null,"timeExpression":string,"dayCount":number,"isConfirmation":boolean,"confirmationSignals":string[],"sourceSeq":number[]}],"entities":[{"name":string,"category":"person"|"project"|"place"|"organization"|"concept"|"object","owner":"persona"|"user"|"shared","aliases":string[],"relations":[{"targetName":string,"relationType":string,"direction":"outgoing"|"incoming"}],"properties":Record<string,string>,"sourceSeq":number[]}]}"#,
+    r#"{"facts":[{"text":string,"subject":string|null,"key":string|null}],"teaser":string,"episode":string,"meetingLedger":{"topicKey":string,"counterpart":string|null,"participants":string[],"decisions":string[],"negotiatedTerms":string[],"openPoints":string[],"actionItems":string[],"sourceRefs":[{"seq":number,"quote":string}],"confidence":number},"events":[{"eventType":string,"speakerRole":"assistant"|"user","subject":string,"counterpart":string,"relationLabel":string|null,"timeExpression":string,"dayCount":number,"isConfirmation":boolean,"confirmationSignals":string[],"sourceSeq":number[]}],"entities":[{"name":string,"category":"person"|"project"|"place"|"organization"|"concept"|"object","owner":"persona"|"user"|"shared","aliases":string[],"relations":[{"targetName":string,"relationType":string,"direction":"outgoing"|"incoming"}],"properties":Record<string,string>,"sourceSeq":number[]}]}"#,
     "",
     "EVENT EXTRACTION:",
     "Wenn im Gespraech konkrete Ereignisse mit Zeitbezug erwaehnt werden, extrahiere sie als events[].",
@@ -154,6 +154,7 @@ pub fn build_knowledge_extraction_prompt(
         .iter()
         .map(|line| line.replace(NAME, persona_name))
         .collect();
+    lines.push(crate::world_model::vocabulary::prompt_vocabulary());
     lines.push(format!("conversationId={}", input.conversation_id));
     lines.push(format!("userId={}", input.user_id));
     lines.push(format!("personaId={}", input.persona_id));

@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use crate::world_model::config::get_world_model_config;
 use crate::world_model::db::{
     run_scoped, BoxFuture, PgError, PgExecutor, PgQueryResult, PgSession, PgStatement, PgValue,
 };
@@ -83,17 +82,13 @@ pub async fn project_window(
     input: ProjectWindowInput,
 ) -> Result<ProjectWindowOutput, PgError> {
     let normalized = normalized_scope(&input.scope);
-    let graphiti_enabled = {
-        let config = get_world_model_config();
-        config.graphiti_shadow_enabled || config.graphiti_backend_enabled
-    };
     run_scoped(
         executor,
         Some(&normalized),
         Box::new(move |session| {
             Box::pin(async move {
                 let query_executor = ProjectionExecutor(Arc::clone(&session));
-                project_window_in(&query_executor, session.as_ref(), input, graphiti_enabled).await
+                project_window_in(&query_executor, session.as_ref(), input).await
             })
         }),
     )
@@ -104,7 +99,6 @@ async fn project_window_in(
     executor: &dyn PgExecutor,
     session: &dyn PgSession,
     input: ProjectWindowInput,
-    graphiti_enabled: bool,
 ) -> Result<ProjectWindowOutput, PgError> {
     let ProjectWindowInput {
         scope,
@@ -131,32 +125,6 @@ async fn project_window_in(
             .contains_key("rawExtraction")
     {
         return Ok(output);
-    }
-    if observation_result.created && graphiti_enabled {
-        let text = observation_text(&observation.payload);
-        enqueue_outbox_event::<PgError>(
-            executor,
-            None,
-            &OutboxEventInput {
-                event_type: "world.observation.created".into(),
-                aggregate_type: "observation".into(),
-                aggregate_id: stored_observation.id.clone(),
-                payload: [
-                    ("userId".into(), json!(scope.user_id)),
-                    ("personaId".into(), json!(scope.persona_id)),
-                    ("workspaceId".into(), json!(workspace_id)),
-                    ("text".into(), json!(text)),
-                ]
-                .into_iter()
-                .collect(),
-                idempotency_key: None,
-                correlation_id: None,
-                user_id: Some(scope.user_id.clone()),
-                persona_id: Some(scope.persona_id.clone()),
-                workspace_id: Some(workspace_id.clone()),
-            },
-        )
-        .await?;
     }
 
     super::person_identity::reconcile_people(
@@ -409,6 +377,22 @@ struct EntityResolution {
     ambiguous: bool,
 }
 
+/// Exact name or alias first. Without one, a lone first name matches the people
+/// whose full name starts with it; several matches ask which one is meant.
+const RESOLVE_ENTITY_SQL: &str = "WITH candidates AS (
+  SELECT id, canonical_name, category,
+    LOWER(canonical_name) = LOWER($4) OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(properties->'aliases') = 'array'
+        THEN properties->'aliases' ELSE '[]'::jsonb END) AS alias
+      WHERE LOWER(alias) = LOWER($4)) AS exact
+  FROM world_model_entities
+  WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3)
+SELECT id, canonical_name, category FROM candidates
+WHERE exact OR (NOT EXISTS (SELECT 1 FROM candidates WHERE exact)
+  AND category = 'person' AND btrim($4) !~ '\\s'
+  AND split_part(LOWER(canonical_name), ' ', 1) = LOWER(btrim($4)) AND canonical_name ~ '\\s')
+ORDER BY canonical_name ASC LIMIT 10";
+
 async fn resolve_entity(
     executor: &dyn PgExecutor,
     scope: &WorldModelScope,
@@ -417,10 +401,17 @@ async fn resolve_entity(
     source_message_seq: i64,
 ) -> Result<EntityResolution, PgError> {
     let parts = scope.parts();
-    let result = executor.query(PgStatement::with_params(
-        "SELECT id, canonical_name, category FROM world_model_entities\n     WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3\n       AND (LOWER(canonical_name) = LOWER($4) OR EXISTS (\n         SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(properties->'aliases') = 'array' THEN properties->'aliases' ELSE '[]'::jsonb END) AS alias\n         WHERE LOWER(alias) = LOWER($4)))\n     ORDER BY canonical_name ASC LIMIT 10",
-        vec![PgValue::text(parts.user_id), PgValue::text(parts.persona_id), PgValue::text(parts.workspace_id), PgValue::text(name)],
-    )).await?;
+    let result = executor
+        .query(PgStatement::with_params(
+            RESOLVE_ENTITY_SQL,
+            vec![
+                PgValue::text(parts.user_id),
+                PgValue::text(parts.persona_id),
+                PgValue::text(parts.workspace_id),
+                PgValue::text(name),
+            ],
+        ))
+        .await?;
     match result.rows.as_slice() {
         [row] => Ok(EntityResolution {
             id: Some(row_text(row, "id")),
@@ -457,7 +448,7 @@ async fn resolve_entity(
         rows => {
             let candidates = rows
                 .iter()
-                .map(|row| row_text(row, "category"))
+                .map(|row| row_text(row, "canonical_name"))
                 .collect::<Vec<_>>()
                 .join(", ");
             let key = stable_dedup_key(
@@ -515,26 +506,6 @@ fn loop_type_text(value: OpenLoopType) -> &'static str {
         OpenLoopType::MissingContext => "missing_context",
         OpenLoopType::PromisedFollowUp => "promised_follow_up",
     }
-}
-
-fn observation_text(payload: &Map<String, Value>) -> String {
-    payload
-        .get("texts")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|message| {
-            let content = message.get("content");
-            match content {
-                None | Some(Value::Null) => None,
-                Some(value) => {
-                    let text = js_string(value);
-                    (!text.is_empty()).then_some(text)
-                }
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn js_string(value: &Value) -> String {

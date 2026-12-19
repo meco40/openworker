@@ -143,8 +143,8 @@ async fn reconcile(options: &ReconcileOptions, report: &mut ReconcileReport) -> 
     let config = load_config();
     report.mode = config.mode.as_str().to_string();
 
-    if !config.enabled && !config.e2e_enabled {
-        println!("World Model not enabled. Set WORLD_MODEL_ENABLED=true or WORLD_MODEL_E2E=true");
+    if !config.enabled {
+        println!("World Model not enabled. Set WORLD_MODEL_MODE=canonical");
         report.overall = "error".to_string();
         report
             .errors
@@ -310,24 +310,6 @@ async fn reconcile(options: &ReconcileOptions, report: &mut ReconcileReport) -> 
         ),
     });
     report.rows.push(ReconcileRow {
-        domain: "embeddings".into(),
-        old_count: totals.embedding_targets,
-        new_count: totals.embeddings,
-        difference: totals.embeddings - totals.embedding_targets,
-        status: if totals.embeddings == totals.embedding_targets
-            && totals.embeddings_without_text == 0
-        {
-            "ok"
-        } else {
-            "error"
-        }
-        .into(),
-        details: format!(
-            "targets={}, stored={}, without_text={}",
-            totals.embedding_targets, totals.embeddings, totals.embeddings_without_text
-        ),
-    });
-    report.rows.push(ReconcileRow {
         domain: "projection_pending".into(),
         old_count: 0,
         new_count: totals.pending_projections + totals.failed_projections,
@@ -446,9 +428,6 @@ struct Totals {
     active_loops: i64,
     canonical_tasks: i64,
     external_tasks: i64,
-    embeddings: i64,
-    embeddings_without_text: i64,
-    embedding_targets: i64,
     pending_projections: i64,
     failed_projections: i64,
     delivery_receipts: i64,
@@ -582,39 +561,6 @@ async fn scoped_totals(
     if let Some(hash) = hash_of(&rows) {
         totals.task_hashes.push(hash);
     }
-
-    let rows = read(
-        "SELECT
-           COUNT(*) AS total,
-           COUNT(*) FILTER (WHERE target_content IS NULL OR target_content = '') AS without_text
-         FROM world_model_embeddings WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3
-           AND created_at <= $4",
-    )
-    .await?;
-    totals.embeddings += first(&rows, "total");
-    totals.embeddings_without_text += first(&rows, "without_text");
-
-    let rows = read(
-        "SELECT COUNT(*) AS count FROM (
-           SELECT id FROM world_model_observations
-           WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3 AND received_at <= $4
-           UNION ALL
-           SELECT id FROM world_model_entities
-           WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3 AND created_at <= $4
-           UNION ALL
-           SELECT id FROM world_model_assertions
-           WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3
-             AND status = 'active' AND known_to IS NULL AND created_at <= $4
-           UNION ALL
-           SELECT id FROM world_model_events
-           WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3 AND created_at <= $4
-           UNION ALL
-           SELECT id FROM world_model_tasks
-           WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3 AND created_at <= $4
-         ) targets",
-    )
-    .await?;
-    totals.embedding_targets += first(&rows, "count");
 
     let rows = read(
         "SELECT COUNT(*) FILTER (WHERE status = 'pending') AS pending,

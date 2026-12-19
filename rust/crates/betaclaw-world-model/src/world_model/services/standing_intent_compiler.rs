@@ -150,7 +150,7 @@ pub async fn process_incoming_standing_intents(
     config: &WorldModelConfig,
     input: &CompileStandingIntentInput,
 ) -> Option<Vec<StandingIntentRecord>> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return None;
     }
     if !COMPILER_ENABLED {

@@ -117,6 +117,42 @@ pub(super) fn budget(query: &str, limit: usize) -> (usize, usize) {
     (limit.min(cap), bytes)
 }
 
+/// Below this reranker score a hit needs a word in common with the query. Measured
+/// with 300 near-miss distractors: 5 of 10 questions without evidence stay empty
+/// instead of none, for 2 of 100 first places (docs/HINDSIGHT.md).
+const WEAK_SCORE: f64 = 0.05;
+
+/// At most this many graph neighbours join the ranked facts.
+pub(super) const NEIGHBOURS: usize = 3;
+
+fn entry(row: &PgRow) -> Value {
+    json!({"source":text(row,"document_id"),"content":text(row,"content"),"kind":text(row,"kind"),
+        "purpose":text(row,"purpose"),"support":row.get("support"),"at":row.get("stamp")})
+}
+
+/// Appends graph neighbours of the ranked facts within the byte budget of the query.
+/// They follow the ranked facts and are marked, so the model can weigh them lower.
+pub(super) fn extend(facts: &mut Vec<Value>, related: &[PgRow], query: &str, limit: usize) {
+    if facts.is_empty() {
+        return;
+    }
+    let used: usize = facts.iter().map(|f| f.to_string().len() + 1).sum();
+    let mut remaining = budget(query, limit).1.saturating_sub(used);
+    for row in related.iter().take(NEIGHBOURS) {
+        if text(row, "content").trim().is_empty() {
+            continue;
+        }
+        let mut item = entry(row);
+        item["via"] = json!("graph");
+        let size = item.to_string().len() + 1;
+        if size > remaining {
+            continue;
+        }
+        remaining -= size;
+        facts.push(item);
+    }
+}
+
 pub(super) fn context(hits: Hits, rows: &[PgRow], query: &str, limit: usize) -> Vec<Value> {
     let (cap, mut remaining) = budget(query, limit);
     let q = terms(query);
@@ -131,7 +167,10 @@ pub(super) fn context(hits: Hits, rows: &[PgRow], query: &str, limit: usize) -> 
             continue;
         }
         let base = hit.scores.reranker;
-        if !base.is_finite() || base < 0.001 {
+        if !base.is_finite()
+            || base < 0.001
+            || (base < WEAK_SCORE && terms(text(row, "content")).is_disjoint(&q))
+        {
             continue;
         }
         ranked.push((relevance(row, base, &q), *row));
@@ -153,8 +192,7 @@ pub(super) fn context(hits: Hits, rows: &[PgRow], query: &str, limit: usize) -> 
         if !seen.insert(key) {
             continue;
         }
-        let entry = json!({"source":text(row,"document_id"),"content":content,"kind":text(row,"kind"),
-            "purpose":text(row,"purpose"),"support":row.get("support"),"at":row.get("stamp")});
+        let entry = entry(row);
         let size = entry.to_string().len() + 1;
         if size > remaining {
             continue;

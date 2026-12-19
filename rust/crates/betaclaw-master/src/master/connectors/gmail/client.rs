@@ -653,8 +653,12 @@ mod tests {
         assert!(is_detail_fetch_enabled(&env));
     }
 
+    /// The mock mailbox is process-wide; the tests that reset it run one at a time.
+    static MAILBOX_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn a_mock_token_sends_and_lists() {
+        let _lock = MAILBOX_LOCK.lock().await;
         reset_gmail_client_state();
         let transport: Arc<dyn HttpTransport> = StubTransport::new(Vec::new());
         let client = GmailClient::new("mock:abc", transport, MasterEnv::new()).unwrap();
@@ -889,6 +893,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_filters_the_mock_mailbox() {
+        let _lock = MAILBOX_LOCK.lock().await;
         reset_gmail_client_state();
         let transport: Arc<dyn HttpTransport> = StubTransport::new(Vec::new());
         let client = GmailClient::new("test-token", transport, MasterEnv::new()).unwrap();
@@ -905,6 +910,7 @@ mod tests {
 
     #[tokio::test]
     async fn reset_clears_the_mailbox() {
+        let _lock = MAILBOX_LOCK.lock().await;
         let transport: Arc<dyn HttpTransport> = StubTransport::new(Vec::new());
         let client = GmailClient::new("test-token", transport, MasterEnv::new()).unwrap();
         client.send_message("r1", &draft()).await.unwrap();

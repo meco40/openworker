@@ -101,7 +101,6 @@ pub struct StrictRecallReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorldModelFlags {
     pub enabled: bool,
-    pub e2e_enabled: bool,
     pub required: bool,
 }
 
@@ -261,26 +260,6 @@ pub struct SubagentToolCallParams {
     pub user_id: String,
     pub platform: ChannelType,
     pub external_chat_id: String,
-}
-
-/// One candidate of `buildAutoMemoryCandidates` (`autoMemory.ts`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct AutoMemoryCandidate {
-    pub memory_type: String,
-    pub content: String,
-    pub importance: f64,
-}
-
-/// Argument of `memoryService.storeMemory` (`summaryService.ts:209-225`). `metadata`
-/// carries `subject`, `sourceRole`, `sourceType` and `idempotencyKey`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StoreMemoryInput {
-    pub persona_id: String,
-    pub memory_type: String,
-    pub content: String,
-    pub importance: f64,
-    pub user_id: String,
-    pub metadata: Value,
 }
 
 /// `resolveKnowledgeConfig()` fields read by `summaryService.ts:335-338`.
@@ -563,24 +542,15 @@ pub trait ToolBackend: Send + Sync {
     ) -> BoxFuture<'_, PortResult<Value>>;
 }
 
-/// Summary, auto session memory and knowledge ingestion (`summary.ts`,
-/// `autoMemory.ts`, `memory/runtime.ts`, `knowledge/*`). Targets: S5, S7 and
-/// `channels/messages` (other slices).
+/// Summary and knowledge ingestion (`summary.ts`, `knowledge/*`). The regex heuristic of
+/// `autoMemory.ts` is not ported: the knowledge extraction covers the same facts.
 pub trait SummaryPort: Send + Sync {
     /// `isAiSummaryEnabled()`.
     fn is_ai_summary_enabled(&self) -> bool;
     /// `buildFallbackSummary(previousSummary, messages)`.
     fn build_fallback_summary(&self, previous: &str, messages: &[(String, String)]) -> String;
-    /// `isAutoSessionMemoryEnabled()`.
-    fn is_auto_session_memory_enabled(&self) -> bool;
-    /// `getAutoSessionMemoryMode()`.
-    fn auto_session_memory_mode(&self) -> String;
-    /// `buildAutoMemoryCandidates(messages)`.
-    fn build_auto_memory_candidates(&self, messages: &[StoredMessage]) -> Vec<AutoMemoryCandidate>;
     /// `resolveMemoryScopedUserId({ userId, channelType, externalChatId })`.
     fn resolve_memory_user_id(&self, conversation: &Conversation) -> String;
-    /// `memoryService.storeMemory(...)`, raced against a timeout by the caller.
-    fn store_memory(&self, input: StoreMemoryInput) -> BoxFuture<'_, PortResult<()>>;
     /// `isInlineKnowledgeIngestionEnabled()`.
     fn is_inline_knowledge_ingestion_enabled(&self) -> bool;
     /// `resolveKnowledgeConfig()` flags.
@@ -590,8 +560,6 @@ pub trait SummaryPort: Send + Sync {
         &self,
         input: ConversationWindowInput,
     ) -> BoxFuture<'_, PortResult<()>>;
-    /// `logAutoSessionMemoryTrace(name, fields)`. Log-only.
-    fn trace_auto_session_memory(&self, name: &str, fields: Value);
     /// `SummaryService.clearInFlight` (`maintenance/operations.ts`): drops the cache entry.
     fn clear_in_flight(&self, conversation_id: &str);
     /// `maybeRefreshConversationSummary(...)`, which the TS callers start without awaiting.

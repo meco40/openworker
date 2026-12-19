@@ -162,6 +162,7 @@ impl MessageRepositoryPort for MessagesRepo {
                 client_message_id: None,
             })
         })
+        .inspect(|_| betaclaw_core::knowledge::runtime_loop::request_ingestion())
     }
 
     fn delete_message(&self, id: &str, user_id: &str) -> Result<bool, PortError> {

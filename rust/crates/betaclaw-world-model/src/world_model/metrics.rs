@@ -44,9 +44,6 @@
 //!   caller's, and consults only four of the six fields (`:71-76`).
 //! * The alert list has a fixed order and uses strict `>` comparisons, so the
 //!   boundary value of a threshold emits no alert (`:265-306`).
-//! * The Graphiti health probe runs only for `graphitiShadowEnabled`, and a
-//!   failure sets `graphitiReachable: false` (`:243-250`); with the check off the
-//!   property stays absent, which is `None` here.
 //!
 //! Numbers are JavaScript `number`s, so the metric fields are `f64` and the
 //! rounding uses [`js_round`] (`floor(value + 0.5)`) rather than `f64::round`,
@@ -55,10 +52,8 @@
 use crate::js::{js_number_str, js_round};
 use crate::world_model::config::WorldModelConfig;
 use crate::world_model::db::{
-    scoped_query, BoxFuture, NormalizedScope, PgError, PgExecutor, PgQueryResult, PgRow,
-    PgStatement,
+    scoped_query, NormalizedScope, PgError, PgExecutor, PgQueryResult, PgRow, PgStatement,
 };
-use crate::world_model::graphiti::client::{GraphitiHealthStatus, GraphitiRestClient};
 
 /// `WorldModelMetricsInput` from `metrics.ts:5-11`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -80,8 +75,6 @@ pub struct WorldModelMetrics {
     pub outbox_dead_letters: f64,
     pub due_open_loops: f64,
     pub mode: String,
-    /// Absent unless the shadow health probe ran (`:243-250`).
-    pub graphiti_reachable: Option<bool>,
     pub embeddings_total: f64,
     pub embeddings_without_text: f64,
     pub pending_projections: f64,
@@ -151,20 +144,6 @@ pub struct WorldModelAlert {
     pub threshold: f64,
 }
 
-/// The Graphiti health probe — `checkGraphitiHealth()` of
-/// `graphiti/client.ts:273-289`, which never throws: a failed probe is a
-/// `reachable: false` result, so the `catch` of `metrics.ts:247-249` has no Rust
-/// counterpart.
-pub trait GraphitiHealthCheck: Send + Sync {
-    fn probe<'a>(&'a self) -> BoxFuture<'a, GraphitiHealthStatus>;
-}
-
-impl GraphitiHealthCheck for GraphitiRestClient {
-    fn probe<'a>(&'a self) -> BoxFuture<'a, GraphitiHealthStatus> {
-        Box::pin(self.health())
-    }
-}
-
 /// `Math.max(0, value)` — `NaN` stays `NaN`, unlike `f64::max(0.0, NaN)`.
 fn non_negative(value: f64) -> f64 {
     if value.is_nan() {
@@ -211,7 +190,6 @@ pub fn summarize_world_model_metrics(
         outbox_dead_letters: non_negative(input.outbox_dead_letters),
         due_open_loops: non_negative(input.due_open_loops),
         mode: mode.to_string(),
-        graphiti_reachable: None,
         embeddings_total: 0.0,
         embeddings_without_text: 0.0,
         pending_projections: 0.0,
@@ -434,28 +412,19 @@ pub async fn collect_world_model_metrics(
 
 /// `getWorldModelMetrics()` — `metrics.ts:224-253`.
 ///
-/// The aggregate is read through [`collect_world_model_metrics`]; the Graphiti
-/// probe is added only for `graphitiShadowEnabled` and a failing probe reports
-/// `false` (`:243-250`).
+/// The aggregate is read through [`collect_world_model_metrics`]. The Graphiti
+/// probe of the TypeScript source was removed together with the backend.
 pub async fn get_world_model_metrics(
     executor: &dyn PgExecutor,
     config: &WorldModelConfig,
     scope: Option<&NormalizedScope>,
-    graphiti: &dyn GraphitiHealthCheck,
 ) -> WorldModelMetrics {
     let raw = collect_world_model_metrics(executor, scope).await;
-
-    let mut metrics = metrics_from_raw(&raw, config.mode.as_str());
-    if config.graphiti_shadow_enabled {
-        metrics.graphiti_reachable = Some(graphiti.probe().await.reachable);
-    }
-
-    metrics
+    metrics_from_raw(&raw, config.mode.as_str())
 }
 
 /// The field mapping of `getWorldModelMetrics()` (`metrics.ts:231-244`) and of the
-/// health route (`route.ts`, the `metrics` object). `graphitiReachable` stays
-/// absent: only the shadow probe sets it.
+/// health route (`route.ts`, the `metrics` object).
 pub fn metrics_from_raw(raw: &RawWorldModelMetrics, mode: &str) -> WorldModelMetrics {
     WorldModelMetrics {
         ingestion_lag_ms: raw.projection_lag_ms,
@@ -465,7 +434,6 @@ pub fn metrics_from_raw(raw: &RawWorldModelMetrics, mode: &str) -> WorldModelMet
         outbox_dead_letters: raw.outbox_failed,
         due_open_loops: raw.due_open_loops,
         mode: mode.to_string(),
-        graphiti_reachable: None,
         embeddings_total: raw.embeddings_total,
         embeddings_without_text: raw.embeddings_without_text,
         pending_projections: raw.pending_projections,
@@ -476,14 +444,12 @@ pub fn metrics_from_raw(raw: &RawWorldModelMetrics, mode: &str) -> WorldModelMet
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::world_model::db::{PgSession, UnconfiguredPgExecutor};
-    use crate::world_model::mode::WorldModelMode;
+    use crate::world_model::db::{BoxFuture, PgSession, UnconfiguredPgExecutor};
 
     /// Answers each statement with the first fixture whose needle it contains.
     struct Fixtures(Vec<(&'static str, Result<PgQueryResult, PgError>)>);
@@ -541,45 +507,6 @@ mod tests {
         ]
     }
 
-    /// A probe double that counts its calls.
-    struct Probe {
-        status: GraphitiHealthStatus,
-        calls: AtomicUsize,
-    }
-
-    impl Probe {
-        fn new(reachable: bool, error: Option<&str>) -> Self {
-            Self {
-                status: GraphitiHealthStatus {
-                    reachable,
-                    latency_ms: 4,
-                    error: error.map(str::to_string),
-                },
-                calls: AtomicUsize::new(0),
-            }
-        }
-
-        fn calls(&self) -> usize {
-            self.calls.load(Ordering::SeqCst)
-        }
-    }
-
-    impl GraphitiHealthCheck for Probe {
-        fn probe<'a>(&'a self) -> BoxFuture<'a, GraphitiHealthStatus> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let status = self.status.clone();
-            Box::pin(async move { status })
-        }
-    }
-
-    fn config(shadow: bool) -> WorldModelConfig {
-        WorldModelConfig {
-            mode: WorldModelMode::Shadow,
-            graphiti_shadow_enabled: shadow,
-            ..WorldModelConfig::default()
-        }
-    }
-
     fn metrics_with(edit: impl FnOnce(&mut WorldModelMetrics)) -> WorldModelMetrics {
         let mut metrics = metrics_from_raw(&RawWorldModelMetrics::default(), "canonical");
         edit(&mut metrics);
@@ -602,7 +529,6 @@ mod tests {
         assert_eq!(metrics.due_open_loops, 0.0);
         assert_eq!(metrics.ingestion_lag_ms, 30.0);
         assert_eq!(metrics.mode, "canonical");
-        assert_eq!(metrics.graphiti_reachable, None);
     }
 
     #[test]
@@ -731,27 +657,5 @@ mod tests {
     async fn without_a_pool_every_figure_is_zero() {
         let raw = collect_world_model_metrics(&UnconfiguredPgExecutor, None).await;
         assert_eq!(raw, RawWorldModelMetrics::default());
-    }
-
-    #[tokio::test]
-    async fn the_shadow_probe_runs_only_when_graphiti_shadow_is_on() {
-        let off = Probe::new(true, None);
-        let metrics =
-            get_world_model_metrics(&UnconfiguredPgExecutor, &config(false), None, &off).await;
-        assert_eq!(metrics.graphiti_reachable, None);
-        assert_eq!(metrics.mode, "shadow");
-        assert_eq!(metrics.outbox_dead_letters, 0.0);
-        assert_eq!(off.calls(), 0);
-
-        let up = Probe::new(true, None);
-        let metrics =
-            get_world_model_metrics(&UnconfiguredPgExecutor, &config(true), None, &up).await;
-        assert_eq!(metrics.graphiti_reachable, Some(true));
-
-        let down = Probe::new(false, Some("connection refused"));
-        let metrics =
-            get_world_model_metrics(&UnconfiguredPgExecutor, &config(true), None, &down).await;
-        assert_eq!(metrics.graphiti_reachable, Some(false));
-        assert_eq!(down.calls(), 1);
     }
 }

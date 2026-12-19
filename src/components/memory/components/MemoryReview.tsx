@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   pinned: 'Angeheftet',
   ready: 'Aktiv',
   conflict: 'Widersprüche',
+  superseded: 'Abgelöst',
   archived: 'Archiviert',
   inactive: 'Inaktiv',
   duplicate: 'Zusammengeführt',
@@ -52,6 +53,7 @@ type Report = {
     pending: number;
     errors: number;
     conflicts: number;
+    superseded: number;
     duplicates: number;
     archived: number;
     protected: number;
@@ -243,13 +245,13 @@ function ReviewPanel({ personaId, onStored, onChanged }: Props) {
             ausstehend · {stats.errors} Fehler
           </p>
           <p>
-            {stats.duplicates} zusammengeführt · {stats.conflicts} im Widerspruch · {stats.archived}{' '}
-            archiviert oder inaktiv · {stats.protected} geschützt
+            {stats.duplicates} zusammengeführt · {stats.superseded} abgelöst · {stats.conflicts} im
+            Widerspruch · {stats.archived} archiviert oder inaktiv · {stats.protected} geschützt
           </p>
           {stats.conflicts > 0 && (
             <p className="text-amber-300">
-              Widersprüchliche Belege bleiben gesperrt. Archiviere überholte Angaben, um den
-              Widerspruch aufzulösen.
+              Gleichzeitige widersprüchliche Belege bleiben gesperrt. Archiviere die falsche Angabe,
+              um den Widerspruch aufzulösen. Ältere Angaben löst die neuere ab.
             </p>
           )}
         </div>

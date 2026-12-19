@@ -334,6 +334,7 @@ fn entity_from_json(entity: &Value) -> ExtractionEntity {
                     .map(|relation| ExtractionRelation {
                         target_name: js_string(relation.get("targetName")),
                         relation_type: js_string(relation.get("relationType")),
+                        incoming: js_string(relation.get("direction")) == "incoming",
                     })
                     .collect()
             })
@@ -353,6 +354,7 @@ pub fn extraction_from_json(value: &Value) -> Result<KnowledgeExtraction, String
     Ok(KnowledgeExtraction {
         fact_evidence: serde_json::from_value(value["factEvidence"].clone()).unwrap_or_default(),
         fact_subjects: serde_json::from_value(value["factSubjects"].clone()).unwrap_or_default(),
+        fact_keys: serde_json::from_value(value["factKeys"].clone()).unwrap_or_default(),
         facts: string_list(value.get("facts")).ok_or_else(|| missing("facts"))?,
         events: value
             .get("events")

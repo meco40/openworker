@@ -229,6 +229,144 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 
 ## 7. Fortschrittsnotizen
 
+### Graph-Vokabular, Ablösung und Aufräumen (2026-12-19)
+
+- **Festes Vokabular.** `world_model/vocabulary.rs` führt Beziehungstypen mit
+  Synonymen und die Schlüssel einwertiger Fakten. Der Extraktions-Prompt nennt beide
+  Listen; `facts[].key` ist neu. `normalize_extraction` bildet Typen ab
+  (`canonical_relation_type`) und setzt einen Faktschlüssel als Prädikat, außer beim
+  Sammelsubjekt `Gesprächskontext`. Der Schlüssel wandert als `factKeys` durch das
+  gespeicherte Extraktionsergebnis, Retry-Worker und Scheduler-Replay.
+- **Ablösung nach Bedeutung.** `SQL_SUPERSEDE_RELATIONS` schloss jedes vorige Ziel
+  außer bei Familienrollen, also auch weitere Freunde oder Kollegen. Jetzt schließt
+  ein neues Ziel nur bei einwertigen Typen (`is_single_valued_relation`). Fakten mit
+  Schlüssel werden über das vorhandene Prädikats-Supersede abgelöst.
+- **Richtung.** Der Adapter zum World Model verwarf `direction: incoming`; solche
+  Kanten lagen verkehrt herum. `ExtractionRelation::incoming` trägt sie bis zur
+  Projektion.
+- **Migration 025** bringt gespeicherte Typen auf das Vokabular. Eine Zeile, die
+  sonst den Unique-Index einer Beobachtung verletzt, wird geschlossen statt
+  umbenannt. Bei einwertigen Typen bleibt je Start nur das neueste Ziel aktuell.
+  Ein Test prüft die Abbildung der Migration gegen `vocabulary.rs`. Probelauf auf der
+  lokalen Datenbank in einer zurückgerollten Transaktion.
+- **Entitäten.** Ein einzelner Vorname passt zur einen Person desselben Besitzers,
+  deren Name damit beginnt (`person_identity::matches_known`, `RESOLVE_ENTITY_SQL`).
+  Mehrere Treffer erzeugen eine Rückfrage, die jetzt Namen statt Kategorien nennt.
+- **Recall.** `Hindsight::neighbours` nutzt nur aktuelle Kanten und füllt bei
+  weniger als drei direkten Kanten aus der zweiten Stufe auf.
+- **Health.** In `canonical` prüft `/api/health/world-model` `GET /health` von
+  Hindsight (`checks.hindsight`); ein Ausfall degradiert den Bericht.
+- **Entfernt (ohne Aufrufer):** `memory/core_memory/` (Port der Frontend-Werkzeuge),
+  `world_model/services/{assertion_service,clarification_service,correction_resolver,entity_service}`,
+  `knowledge/{fact_lifecycle,history_summarizer,message_ordering_guard,persona_type_detector,pronoun_resolver,conversation_summary_prompts}`.
+- **`factKey` im Werkzeug.** `core_memory_store` (`src/core/memory/tools.ts`) bietet
+  `factKey` an; `/api/memory` übernimmt nur Schlüssel aus `vocabulary::FACT_KEYS`.
+- **Abrufschwelle.** Erste Messung mit 300 Ablenkungen (Mock-LLM, siehe
+  `docs/HINDSIGHT.md`): Gateway-Ranking 89/100 auf Platz 1, mehrdeutige Fragen
+  berücksichtigt, aber 0/10 Negativfragen abgewiesen. `ranking::WEAK_SCORE` (0,05)
+  verlangt für schwache Treffer ein gemeinsames Wort mit der Frage: 87/100 und 5/10.
+- **Tests:** Container-Lauf 3.632 bestanden, 0 fehlgeschlagen, 6 ignoriert (weniger als 3.676, weil die Tests der entfernten Module wegfallen); fmt und clippy grün. Nach `WEAK_SCORE` mit einem Test: Container-Lauf 3.633 bestanden, 0 fehlgeschlagen, 6 ignoriert.
+
+### Chat und Multi-Channel Inbox (2026-12-19)
+
+- **Wissensaufnahme nach der Zusammenfassung.** `SummaryPort::ingest_conversation_window`
+  läuft über `recall::Knowledge::ingest_window`, denselben Weg wie die Voraufnahme der
+  Recall-Pipeline. Sie ist mit `KNOWLEDGE_INLINE_INGESTION_ENABLED=true` aktiv. Ist der
+  World Model eingeschaltet und der Pool nicht erreichbar, schlägt die Aufnahme fehl.
+  Vorher schaltete sie den World Model stillschweigend ab.
+- **Automatische Sitzungserinnerung entfernt.** Die Regex-Heuristik aus `autoMemory.ts`
+  war nicht portiert und doppelte die Wissensextraktion. Fünf Methoden von `SummaryPort`
+  (`store_memory` und vier Hilfen), `AutoMemoryCandidate`, `StoreMemoryInput` und der
+  Speicherblock in `summary_service.rs` sind entfernt. Ein Start mit
+  `CHAT_AUTO_SESSION_MEMORY` an schlägt fehl und nennt die Ersatzeinstellung.
+- **OP-1 erledigt.** Das HTTP-Löschen bricht die Generierung ab. Das WS-Löschen löscht
+  zuerst und bricht nur ab, wenn die Konversation dem Nutzer gehörte. Vorher konnte eine
+  fremde Konversations-ID die Generierung eines anderen Nutzers abbrechen.
+- **Multi-Agent-E2E.** `tests/e2e/chat/multi-agent-collaboration.spec.ts` ist entfernt.
+  Sie lag außerhalb von `testDir` (`tests/e2e/browser`), lief also nie, und prüfte die
+  entfernte Agent-Room-Funktion. `tests/e2e/chat/ws-subagents.e2e.test.ts` startet über
+  den Chat einen Subagenten und prüft dessen Lauf in `/subagents list`.
+- **Aufräumen.** `chat_runtime/unwired.rs` heißt `subagents.rs`. Die Tests von
+  `messages_store/repository.rs` liegen in `repository_tests.rs`. Die Gmail-Mock-Tests
+  teilen sich eine Sperre, weil sie dasselbe Prozess-Postfach leeren.
+- **Offen.** `ExecutionPort::run_build_workspace_preflight`,
+  `HandlersPort::handle_inferred_shell_question` und `ToolBackend::dispatch_skill` für
+  nicht fest verdrahtete Skills melden weiter `not wired`. Die übrigen `.spec.ts` unter
+  `tests/e2e/{agent,channel,chat}` liegen ebenfalls außerhalb von `testDir`.
+- **Tests:** Container-Lauf 3.634 bestanden, 0 fehlgeschlagen, 6 ignoriert; fmt und clippy grün; `ws-subagents.e2e.test.ts` grün.
+
+### Memory-Recall gehärtet, Nicht-kanonische Pfade entfernt (2026-12-19)
+
+- **Nur noch `off` und `canonical`.** `WorldModelMode` hat zwei Werte. Gateway und
+  Scheduler prüfen beim Start in `background::validate_job_switches()` mit
+  `removed_world_model_setting` und lehnen ab: `WORLD_MODEL_MODE=shadow|required`,
+  wahre Werte von `WORLD_MODEL_INGESTION_BRIDGE`, `WORLD_MODEL_E2E`,
+  `WORLD_MODEL_MEM0_PREFERENCES_ONLY` sowie `WORLD_MODEL_ENABLED=true` ohne
+  `canonical`. Fail-soft-Pfade sind weg: Ein fehlgeschlagener Chat-Bridge-Write
+  und ein ungültiger Mission-Control-Übergang sind Fehler. Der Produktions-Guard
+  `E2eInProduction` entfällt mit dem Schalter.
+- **Keine zweite Abruf-Lane.** Entfernt: `world_model/retrieval/` (Planner,
+  Volltext, Vektor, Hybrid, Assertions, Relations, Tasks, Open Loops,
+  `retrieve_context`), die World-Lane im `RecallService` samt `RecallWorldModel`,
+  `WorldRetrieval` und `[World Model]`-Fusionsblock, `world_model/embeddings/`
+  (Embedding-Worker, Provider, Embedding-Text), `model_hub_embedding.rs`, der
+  Unterbefehl `rebuild-projections` (`world-model:rebuild-projections`), das
+  Drill-Szenario `embedder-outage`, der Reconcile-Bereich `embeddings` und
+  Health-Check 6 (`checks.embeddings`, meldete in `canonical` immer `degraded`).
+  `PostgresMemoryClient` sucht nur lexikalisch. `ScopeProvider` liegt jetzt in
+  `world_model::scope`. Channels hängt nicht mehr von `betaclaw-world-model` ab,
+  World-Model nicht mehr von `betaclaw-model-hub`. Tabelle
+  `world_model_embeddings`, Metrik `embeddingsTotal` und die Löschpfade bleiben.
+- **Gespeicherte Prüfentscheidung (Migration 024).** `world_model_hindsight` trägt
+  `decision`, `assessed` und die Rangmerkmale. `wm_hindsight_assess` läuft vor
+  jedem `wm_hindsight_claim`; `world_model_hindsight_current` liest die
+  gespeicherte Entscheidung und gibt nur frei, wenn `assessed` zum aktuellen
+  Inhalt passt. Eine neuere Angabe zum selben Merkmal löst die ältere ab
+  (`superseded`, UI „Abgelöst“); nur gleichzeitige Widersprüche bleiben gesperrt.
+- **Graph im Recall.** Nach dem Ranking ergänzt `Hindsight::neighbours` bis zu drei
+  freigegebene Beziehungen der Entitäten der gewählten Fakten (`"via":"graph"`,
+  innerhalb des restlichen Byte-Budgets). Strikte Belegantworten nicht.
+- **Frische.** `save_message` ruft `runtime_loop::request_ingestion()`; die
+  Knowledge-Ingestion läuft nach 20 s Ruhe einmal (`watch`-Kanal, ein Lauf je Ruhephase).
+- **Kleinkram.** Ein Hindsight-Client je Prozess (`Hindsight::shared`, `OnceLock`).
+  `PgHandle` baut den Pool mit `connect_lazy` statt `block_in_place`. Mem0-Namen
+  ersetzt: `MemoryClient`, `MemoryScope`, `MemoryInput` usw.,
+  `world_model::memory_policy::is_factual_memory_write_blocked`. Gespeicherte und
+  Wire-Namen (`mem0Id`, `legacyMem0Id`, `mem0_fact`, `MEM0_STORE_FACT_TIMEOUT_MS`)
+  bleiben. `hindsight-benchmark.ps1 -Distractors` (Standard 300) legt ähnliche
+  Ablenkungen in einer eigenen Bank an.
+- **Offen:** Der `MemoryService` bleibt synchron (`drive_sync` im
+  Postgres-Client). Ein asynchroner Trait verlangt `Send`-Futures, und
+  `SqliteMemoryClient` ist nicht `Sync`; das ist ein eigener Umbau. Benchmark mit
+  Ablenkungen noch nicht gemessen (braucht Hindsight auf 58889 und ein Modell).
+- Workspace-Tests: 3.676 grün, 6 ignoriert (vorher 3.791; die entfallenen Tests
+  prüften entfernte Lanes, Embedding-Worker, Rebuild und Fail-soft-Modi). Die
+  isolierten Hindsight-Tests gegen PostgreSQL auf 55394 (9, inklusive
+  `review_lifecycle` und Graph-Nachbarn) liefen grün; `synthetic_roundtrip` nicht.
+
+### Graphiti-Backend entfernt (2026-12-19)
+
+- Im kanonischen Modus war Graphiti fest abgeschaltet; der Recall läuft über Hindsight.
+  Entfernt: Modul `world_model/graphiti/` (REST-Client, Projektor, Shadow-Handler,
+  Retrieval, Evaluator), die Graphiti-Lane in `retrieval/index.rs`
+  (`GraphitiRecall`, `RetrievalSource::Graphiti`), die Schalter
+  `GRAPHITI_SHADOW_ENABLED`, `GRAPHITI_PROJECTOR_ENABLED`/`GRAPHITI_ENABLED` und
+  `GRAPHITI_RECALL_ENABLED`, die Outbox-Registrierungen und das Einreihen von
+  `world.observation.created` für Graphiti, der Health-Check `checks.graphiti` und
+  `graphitiReachable` in den Metriken, der Ops-Befehl `graphiti-evaluate`, das
+  Drill-Szenario `graphiti-outage` und `rebuild-projections --type graphiti` samt
+  `--resume` und `--include-observations`.
+- Gelöscht: `docker-compose.graphiti.yml`, `docker/graphiti/`,
+  `docs/runbooks/GRAPHITI_BACKEND.md`, die npm-Skripte `graphiti:local:*` und
+  `world-model:graphiti-evaluate`, der Graphiti-Block in `.env.local.example`.
+- Bleibt: der Model-Hub-Adapter `/api/internal/model-hub/graphiti/*`, das Profil
+  `p1-graphiti` und `GRAPHITI_MODEL_HUB_TOKEN`. Hindsight nutzt sie für die
+  Extraktion. Die Migrationen 002/010 und die Tabelle `world_model_graphiti_shadow`
+  bleiben; Rollen-Grants, Export und Scope-Löschung behandeln sie weiter. Ein
+  `DROP TABLE` ist nicht Teil dieser Änderung.
+- Workspace-Tests: 3.791 grün, 6 ignoriert (vorher 3.807 und 7; die entfallenen Tests
+  prüften Graphiti-Code).
+
 ### Mem0 entfernt, Aufräumen (2026-12-19)
 
 - Mem0 ist kein Memory-Provider mehr. Entfernt: HTTP-Client (`memory/mem0.rs`),
@@ -2044,7 +2182,7 @@ slice-übergreifend nachverfolgbar bleiben.
 
 | ID    | Punkt                                                                                                                                                                                                                                                                                                                                  | Herkunft              | Status                                                                                                                                   |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| OP-1  | `DELETE /api/channels/conversations` bricht in TS die laufende Generierung ab und leert Summary-/Recall-Zustand; der Zustand liegt im Node-Prozess                                                                                                                                                                                     | S3                    | offen bis S8                                                                                                                             |
+| OP-1  | `DELETE /api/channels/conversations` bricht die laufende Generierung ab, wie das WS-Löschen. Das WS-Löschen prüft den Besitzer vor dem Abbruch                                                                                                                                                                                         | S3                    | erledigt 2026-12-19                                                                                                                      |
 | OP-2  | TS-Metriken und Trace-Logs (`recordInbox*`, `logChatDisplayTrace`) fehlen; `resync` hat keine Wirkung                                                                                                                                                                                                                                  | S3                    | offen bis S8                                                                                                                             |
 | OP-3  | Ungültiges JSON im Body: Rust-Text von `serde_json` weicht vom V8-Text ab (Personas S2, Messages S3); Status und Form stimmen                                                                                                                                                                                                          | S2/S3                 | bewusst, akzeptiert                                                                                                                      |
 | OP-4  | `GET /api/channels/messages?limit=abc`: TS reicht `NaN` durch, Rust nimmt 100                                                                                                                                                                                                                                                          | S3                    | bewusst, akzeptiert                                                                                                                      |

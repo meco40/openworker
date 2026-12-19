@@ -19,10 +19,8 @@
 //! 2. **The wall clock is passed in.** `:80` writes
 //!    `new Date().toISOString()` when a message carries no `createdAt`; the port
 //!    takes `now` for that fallback.
-//! 3. **The fail-soft catch is kept, the re-throw becomes the error value.**
-//!    `:114-118` counts a skipped message, re-throws in a required mode and logs
-//!    otherwise; the port answers `Err(PgError)` for the required mode and counts
-//!    the skip in every other mode (there is no logger in this crate).
+//! 3. **A failed write is an error.** The fail-soft branch of `:114-118` served the
+//!    removed rollout modes; the canonical store answers `Err(PgError)`.
 //! 4. **Config is a parameter.** `:54` and `:124` read `getWorldModelConfig()`;
 //!    the port takes `&WorldModelConfig`.
 //! 5. **The `SELECT 1` probe is unscoped.** `:128` calls `getWorldModelDb()`,
@@ -34,7 +32,6 @@ use serde_json::{Map, Value};
 
 use crate::world_model::config::WorldModelConfig;
 use crate::world_model::db::{PgError, PgExecutor, PgStatement};
-use crate::world_model::mode::WorldModelMode;
 use crate::world_model::scope::WorldModelScope;
 use crate::world_model::services::observation_service::record_observation;
 use crate::world_model::services::prospective_engine::match_standing_intents;
@@ -101,7 +98,7 @@ pub async fn bridge_can_reach_world_model(
     executor: &dyn PgExecutor,
     config: &WorldModelConfig,
 ) -> bool {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return false;
     }
     executor
@@ -109,11 +106,6 @@ pub async fn bridge_can_reach_world_model(
         .await
         .map(|_| true)
         .unwrap_or(false)
-}
-
-/// `isWorldModelRequired(config.mode)` — `bridge.ts:116`.
-fn mode_is_required(mode: WorldModelMode) -> bool {
-    mode.is_required()
 }
 
 /// `bridgeChatMessagesInScope(input)` — `bridge.ts:47-121`.
@@ -124,19 +116,12 @@ pub async fn bridge_chat_messages_in_scope(
     scope: &WorldModelScope,
     now: Option<&str>,
 ) -> Result<BridgeChatResult, PgError> {
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         return Ok(BridgeChatResult {
             written: 0,
             skipped: input.messages.len(),
         });
     }
-    if !config.ingestion_bridge_enabled {
-        return Ok(BridgeChatResult {
-            written: 0,
-            skipped: input.messages.len(),
-        });
-    }
-
     let mut written = 0;
     let mut skipped = 0;
     for message in &input.messages {
@@ -156,14 +141,8 @@ pub async fn bridge_chat_messages_in_scope(
         let outcome = bridge_one_message(executor, config, input, scope, message, &text, now).await;
         match outcome {
             Ok(()) => written += 1,
-            Err(error) => {
-                skipped += 1;
-                if mode_is_required(config.mode) {
-                    return Err(error);
-                }
-                // Fail-soft (`:117`): the message stays out of the canonical
-                // store and the loop continues.
-            }
+            // The canonical store is the system of record: a failed write stops the batch.
+            Err(error) => return Err(error),
         }
     }
     Ok(BridgeChatResult { written, skipped })
@@ -283,7 +262,6 @@ mod tests {
     fn config() -> WorldModelConfig {
         WorldModelConfig {
             enabled: true,
-            ingestion_bridge_enabled: true,
             ..Default::default()
         }
     }
@@ -316,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_or_disabled_ingestion_bridge_skips_every_message() {
+    fn a_disabled_world_model_skips_every_message() {
         let executor = RecordingExecutor::new(vec![]);
         let disabled = drive_sync(bridge_chat_messages(
             &executor,
@@ -334,25 +312,6 @@ mod tests {
             }
         );
 
-        let no_ingestion = WorldModelConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        let skipped = drive_sync(bridge_chat_messages(
-            &executor,
-            &no_ingestion,
-            &input(vec![message()]),
-            Some("2026-10-10T10:00:00.000Z"),
-        ))
-        .expect("bridge")
-        .expect("skipped");
-        assert_eq!(
-            skipped,
-            BridgeChatResult {
-                written: 0,
-                skipped: 1
-            }
-        );
         assert!(executor.calls().is_empty());
     }
 
@@ -430,39 +389,20 @@ mod tests {
     }
 
     #[test]
-    fn a_scope_mismatch_is_fail_soft_but_throws_in_a_required_mode() {
+    fn a_scope_mismatch_is_an_error() {
         let mut foreign = message();
         foreign.persona_id = "p2".into();
         let executor = RecordingExecutor::new(vec![]);
-        let soft = drive_sync(bridge_chat_messages(
-            &executor,
-            &config(),
-            &input(vec![foreign.clone()]),
-            Some("2026-10-10T10:00:00.000Z"),
-        ))
-        .expect("bridge")
-        .expect("fail-soft");
-        assert_eq!(
-            soft,
-            BridgeChatResult {
-                written: 0,
-                skipped: 1
-            }
-        );
-
-        let required = WorldModelConfig {
-            mode: WorldModelMode::Canonical,
-            ..config()
-        };
         let error = drive_sync(bridge_chat_messages(
             &executor,
-            &required,
+            &config(),
             &input(vec![foreign]),
             Some("2026-10-10T10:00:00.000Z"),
         ))
         .expect("bridge")
-        .expect_err("required mode");
+        .expect_err("canonical store refuses a foreign scope");
         assert_eq!(error.message, MESSAGE_SCOPE_MESSAGE);
+        assert!(executor.calls().is_empty());
     }
 
     #[test]

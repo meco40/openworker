@@ -51,7 +51,7 @@ use betaclaw_core::memory::runtime::{
 };
 use betaclaw_core::memory::service::{MemoryService, MemoryServiceDependencies};
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
-use betaclaw_core::memory::types::{Mem0Client, MemoryNode};
+use betaclaw_core::memory::types::{MemoryClient, MemoryNode};
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::security::status::{
     build_security_status_snapshot, CommandPermission, SecurityStatusSnapshot, SnapshotInput,
@@ -127,16 +127,16 @@ impl MemoryClientFactory for DiagnosticsMemoryFactory {
     fn create(
         &self,
         provider: ConfiguredProvider,
-    ) -> Result<Box<dyn Mem0Client>, MemoryRuntimeError> {
+    ) -> Result<Box<dyn MemoryClient>, MemoryRuntimeError> {
         match provider {
             ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
-                .map(|client| Box::new(client) as Box<dyn Mem0Client>)
+                .map(|client| Box::new(client) as Box<dyn MemoryClient>)
                 .map_err(|error| MemoryRuntimeError::Configuration(error.to_string())),
             ConfiguredProvider::Postgres => self
                 .postgres
                 .as_ref()
                 .map(|executor| {
-                    Box::new(crate::model_hub_embedding::canonical_memory_client(Arc::clone(executor))) as Box<dyn Mem0Client>
+                    Box::new(betaclaw_core::memory::postgres::PostgresMemoryClient::new(Arc::clone(executor))) as Box<dyn MemoryClient>
                 })
                 .ok_or_else(|| {
                     MemoryRuntimeError::Configuration(

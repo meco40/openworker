@@ -1,5 +1,5 @@
 //! Port of `src/server/memory/sqliteMemoryClient.ts` — the SQLite provider of
-//! the `Mem0Client` contract.
+//! the `MemoryClient` contract.
 //!
 //! | TypeScript                                              | Rust |
 //! | ------------------------------------------------------- | ---- |
@@ -17,7 +17,7 @@
 //! | `sqliteMemoryClient.ts:200-211` (`updateMemory`)         | [`SqliteMemoryClient::update_memory`] |
 //! | `sqliteMemoryClient.ts:213-228` (`deleteMemory`)         | [`SqliteMemoryClient::delete_memory`] |
 //! | `sqliteMemoryClient.ts:230-245` (`deleteMemoriesByFilter`)| [`SqliteMemoryClient::delete_memories_by_filter`] |
-//! | `mem0/types.ts:90-108` (`Mem0Client`)                    | [`Mem0Client`] |
+//! | `mem0/types.ts:90-108` (`MemoryClient`)                    | [`MemoryClient`] |
 //! | `sqliteMemoryRepository.ts:54-55` (database path)        | [`default_memory_db_path`] (re-exported for [`super`]) |
 //!
 //! The client is the only place in this slice that resolves the tenant scope: the
@@ -29,7 +29,7 @@
 //!
 //! # Why the trait is synchronous
 //!
-//! Every method of the TypeScript `Mem0Client` returns a `Promise`, because the
+//! Every method of the TypeScript `MemoryClient` returns a `Promise`, because the
 //! HTTP provider awaits `fetch`. The SQLite provider only ever walks an
 //! in-process database, so the port declares the trait synchronously and leaves
 //! `tokio::task::spawn_blocking` to the caller; an `async` trait method without
@@ -38,9 +38,9 @@
 //! # Deviations
 //!
 //! 1. **Search hits lose their stamps.** `searchMemories` is declared as
-//!    `Promise<Mem0SearchHit[]>` but its runtime objects are `toRecord(…)`
+//!    `Promise<MemorySearchHit[]>` but its runtime objects are `toRecord(…)`
 //!    results, i.e. they *also* carry `createdAt` and `updatedAt`.
-//!    [`Mem0SearchHit`](crate::memory::types::Mem0SearchHit) has no such fields
+//!    [`MemorySearchHit`](crate::memory::types::MemorySearchHit) has no such fields
 //!    and the port keeps the declared type so the trait stays substitutable for
 //!    the HTTP and postgres providers. Nothing observable is lost in this slice:
 //!    [`to_memory_node_from_hit`](crate::memory::mappers::to_memory_node_from_hit)
@@ -80,7 +80,7 @@
 //!    `updateMemory(id, input)` with fewer arguments than the interface declares.
 //!    Rust cannot overload, so the trait keeps the `scope` parameter and the
 //!    SQLite implementation ignores it, like the source does.
-//! 8. **`addMemory` returns [`Mem0AddResult`].** The TypeScript returns
+//! 8. **`addMemory` returns [`MemoryAddResult`].** The TypeScript returns
 //!    `{ id: string }`; the shared crate type also carries `created`, which this
 //!    provider always reports as `true` (it inserts unconditionally, the
 //!    idempotency key lives in the memory service).
@@ -93,10 +93,10 @@ use serde_json::Value;
 
 use crate::memory::errors::MemoryError;
 use crate::memory::types::{
-    js_number, js_string, Mem0AddResult, Mem0DeleteByFilterInput, Mem0HistoryEntry, Mem0ListInput,
-    Mem0ListMemoryResult, Mem0MemoryInput, Mem0MemoryRecord, Mem0Scope, Mem0SearchHit,
-    Mem0SearchInput, MemoryListPageInput, MemoryMetadata, MemoryNode, MemoryNodeWithScope,
-    MemoryProviderKind, MemoryType,
+    js_number, js_string, MemoryAddResult, MemoryDeleteByFilterInput, MemoryHistoryEntry,
+    MemoryInput, MemoryListInput, MemoryListPageInput, MemoryListResult, MemoryMetadata,
+    MemoryNode, MemoryNodeWithScope, MemoryProviderKind, MemoryRecord, MemoryScope,
+    MemorySearchHit, MemorySearchInput, MemoryType,
 };
 use crate::memory::utils::now_iso;
 use crate::memory::validators::{as_memory_type, resolve_user_id};
@@ -108,10 +108,10 @@ use super::repository::SqliteMemoryRepository;
 /// (`sqliteMemoryRepository.ts:54-55`).
 pub use super::repository::default_memory_db_path;
 
-// The `Mem0Client` contract lives in `crate::memory::types` (open point OP-15).
+// The `MemoryClient` contract lives in `crate::memory::types` (open point OP-15).
 // It is re-exported here under its original path so existing callers and
 // `crate::memory::sqlite::client` imports keep working unchanged.
-pub use crate::memory::types::Mem0Client;
+pub use crate::memory::types::MemoryClient;
 
 /// `SqliteMemoryClient` from `sqliteMemoryClient.ts:88-91`.
 pub struct SqliteMemoryClient {
@@ -191,7 +191,7 @@ fn json_f64(value: f64) -> Value {
 /// `confidence`, `source`, `memoryProvider`, `mem0Id`; a key that was already in
 /// the bag keeps its position and takes the new value, which is what
 /// `{ ...metadata, key: value }` does.
-fn to_record(scoped: &MemoryNodeWithScope, score: Option<f64>) -> Mem0MemoryRecord {
+fn to_record(scoped: &MemoryNodeWithScope, score: Option<f64>) -> MemoryRecord {
     let verified = last_verified_text(&scoped.node).trim().to_string();
     let updated_at = if !verified.is_empty() {
         verified
@@ -215,7 +215,7 @@ fn to_record(scoped: &MemoryNodeWithScope, score: Option<f64>) -> Mem0MemoryReco
     );
     metadata.insert("mem0Id".to_string(), Value::String(scoped.node.id.clone()));
 
-    Mem0MemoryRecord {
+    MemoryRecord {
         id: scoped.node.id.clone(),
         content: scoped.node.content.clone(),
         score,
@@ -237,7 +237,7 @@ fn matches_workspace(entry: &MemoryNodeWithScope, workspace_id: Option<&str>) ->
 }
 
 /// `nodeFromInput(id, input)` — `sqliteMemoryClient.ts:48-70`.
-fn node_from_input(id: &str, input: &Mem0MemoryInput) -> MemoryNode {
+fn node_from_input(id: &str, input: &MemoryInput) -> MemoryNode {
     let mut metadata = input.metadata.clone();
     let node_type = as_memory_type(metadata.get("type"));
     let raw_importance = js_number(metadata.get("importance"));
@@ -312,7 +312,7 @@ fn score_content(content: &str, query: &str) -> f64 {
     matches as f64 / terms.len() as f64
 }
 
-impl Mem0Client for SqliteMemoryClient {
+impl MemoryClient for SqliteMemoryClient {
     /// `readonly provider = 'sqlite' as const` — `sqliteMemoryClient.ts:89`.
     fn provider(&self) -> Option<MemoryProviderKind> {
         Some(MemoryProviderKind::Sqlite)
@@ -322,14 +322,14 @@ impl Mem0Client for SqliteMemoryClient {
     ///
     /// The id is a fresh UUID; the node is built from the input and inserted
     /// under the caller's persona and user, both resolved by the repository.
-    fn add_memory(&self, input: &Mem0MemoryInput) -> Result<Mem0AddResult, MemoryError> {
+    fn add_memory(&self, input: &MemoryInput) -> Result<MemoryAddResult, MemoryError> {
         let id = uuid::Uuid::new_v4().to_string();
         self.repository.insert_node(
             &input.persona_id,
             &node_from_input(&id, input),
             Some(&input.user_id),
         )?;
-        Ok(Mem0AddResult::created(id))
+        Ok(MemoryAddResult::created(id))
     }
 
     /// `searchMemories(input)` — `sqliteMemoryClient.ts:99-116`.
@@ -339,7 +339,10 @@ impl Mem0Client for SqliteMemoryClient {
     /// [`score_content`], and sorted by score descending with the `lastVerified`
     /// text descending as the tie-breaker. The limit is clamped to `1..=200`, so a
     /// `limit` of `0` still returns the best hit.
-    fn search_memories(&self, input: &Mem0SearchInput) -> Result<Vec<Mem0SearchHit>, MemoryError> {
+    fn search_memories(
+        &self,
+        input: &MemorySearchInput,
+    ) -> Result<Vec<MemorySearchHit>, MemoryError> {
         let resolved_user_id = resolve_user_id(Some(&input.user_id));
         let mut scored: Vec<(MemoryNodeWithScope, f64, String)> = self
             .repository
@@ -371,7 +374,7 @@ impl Mem0Client for SqliteMemoryClient {
             .take(limit)
             .map(|(entry, score, _)| {
                 let record = to_record(&entry, Some(score));
-                Mem0SearchHit {
+                MemorySearchHit {
                     id: record.id,
                     content: record.content,
                     score: record.score,
@@ -391,7 +394,7 @@ impl Mem0Client for SqliteMemoryClient {
     ///    in SQL, and the *requested* page bounds are echoed back unclamped.
     /// 3. no persona: the user's nodes (workspace filtered) are sliced with the
     ///    clamped page bounds.
-    fn list_memories(&self, input: &Mem0ListInput) -> Result<Mem0ListMemoryResult, MemoryError> {
+    fn list_memories(&self, input: &MemoryListInput) -> Result<MemoryListResult, MemoryError> {
         let resolved_user_id = resolve_user_id(Some(&input.user_id));
 
         if let Some(persona_id) = input
@@ -425,7 +428,7 @@ impl Mem0Client for SqliteMemoryClient {
                 let page = input.page.max(1);
                 let page_size = input.page_size.clamp(1, 200);
                 let start = ((page - 1) * page_size) as usize;
-                return Ok(Mem0ListMemoryResult {
+                return Ok(MemoryListResult {
                     memories: all
                         .iter()
                         .skip(start)
@@ -444,7 +447,7 @@ impl Mem0Client for SqliteMemoryClient {
                     None => {
                         // `type = ?` with a spelling the enum cannot express matches
                         // no row, so the page is empty with a zero total.
-                        return Ok(Mem0ListMemoryResult {
+                        return Ok(MemoryListResult {
                             memories: Vec::new(),
                             total: 0,
                             page: input.page,
@@ -464,7 +467,7 @@ impl Mem0Client for SqliteMemoryClient {
                 },
                 Some(&resolved_user_id),
             )?;
-            return Ok(Mem0ListMemoryResult {
+            return Ok(MemoryListResult {
                 memories: page
                     .nodes
                     .iter()
@@ -495,7 +498,7 @@ impl Mem0Client for SqliteMemoryClient {
         let page = input.page.max(1);
         let page_size = input.page_size.clamp(1, 200);
         let start = ((page - 1) * page_size) as usize;
-        Ok(Mem0ListMemoryResult {
+        Ok(MemoryListResult {
             memories: all
                 .iter()
                 .skip(start)
@@ -516,8 +519,8 @@ impl Mem0Client for SqliteMemoryClient {
     fn get_memory(
         &self,
         id: &str,
-        scope: Option<&Mem0Scope>,
-    ) -> Result<Option<Mem0MemoryRecord>, MemoryError> {
+        scope: Option<&MemoryScope>,
+    ) -> Result<Option<MemoryRecord>, MemoryError> {
         let found = self.repository.get_node_by_id(id)?;
         if let (Some(entry), Some(scope)) = (found.as_ref(), scope) {
             if entry.user_id != resolve_user_id(Some(&scope.user_id))
@@ -537,13 +540,13 @@ impl Mem0Client for SqliteMemoryClient {
     fn get_memory_history(
         &self,
         id: &str,
-        _scope: Option<&Mem0Scope>,
-    ) -> Result<Vec<Mem0HistoryEntry>, MemoryError> {
+        _scope: Option<&MemoryScope>,
+    ) -> Result<Vec<MemoryHistoryEntry>, MemoryError> {
         Ok(self
             .repository
             .list_node_history(id)?
             .into_iter()
-            .map(|entry| Mem0HistoryEntry {
+            .map(|entry| MemoryHistoryEntry {
                 action: entry.action,
                 timestamp: Some(entry.timestamp),
                 content: Some(entry.content),
@@ -561,8 +564,8 @@ impl Mem0Client for SqliteMemoryClient {
     fn update_memory(
         &self,
         id: &str,
-        input: &Mem0MemoryInput,
-        _scope: Option<&Mem0Scope>,
+        input: &MemoryInput,
+        _scope: Option<&MemoryScope>,
     ) -> Result<(), MemoryError> {
         let found = self
             .repository
@@ -587,7 +590,7 @@ impl Mem0Client for SqliteMemoryClient {
     /// instead of disappearing. The delete runs on the *stored* scope, so a node
     /// inserted under the legacy id is removed even when the caller passed a
     /// blank user id.
-    fn delete_memory(&self, id: &str, scope: Option<&Mem0Scope>) -> Result<(), MemoryError> {
+    fn delete_memory(&self, id: &str, scope: Option<&MemoryScope>) -> Result<(), MemoryError> {
         let found = self
             .repository
             .get_node_by_id(id)?
@@ -612,7 +615,7 @@ impl Mem0Client for SqliteMemoryClient {
     /// deleted one by one and the number of *entries* is returned.
     fn delete_memories_by_filter(
         &self,
-        input: &Mem0DeleteByFilterInput,
+        input: &MemoryDeleteByFilterInput,
     ) -> Result<i64, MemoryError> {
         let Some(workspace_id) = input.workspace_id.as_deref() else {
             return self
@@ -644,8 +647,8 @@ mod tests {
         SqliteMemoryClient::open(":memory:").expect("open the in-memory client")
     }
 
-    fn input(content: &str) -> Mem0MemoryInput {
-        Mem0MemoryInput {
+    fn input(content: &str) -> MemoryInput {
+        MemoryInput {
             user_id: "user-a".to_string(),
             persona_id: "persona-a".to_string(),
             workspace_id: None,
@@ -661,13 +664,13 @@ mod tests {
             .collect()
     }
 
-    fn workspace(mut input: Mem0MemoryInput, workspace_id: &str) -> Mem0MemoryInput {
+    fn workspace(mut input: MemoryInput, workspace_id: &str) -> MemoryInput {
         input.workspace_id = Some(workspace_id.to_string());
         input
     }
 
-    fn search(query: &str, limit: i64) -> Mem0SearchInput {
-        Mem0SearchInput {
+    fn search(query: &str, limit: i64) -> MemorySearchInput {
+        MemorySearchInput {
             user_id: "user-a".to_string(),
             persona_id: "persona-a".to_string(),
             workspace_id: None,
@@ -677,8 +680,8 @@ mod tests {
         }
     }
 
-    fn list(page: i64, page_size: i64) -> Mem0ListInput {
-        Mem0ListInput {
+    fn list(page: i64, page_size: i64) -> MemoryListInput {
+        MemoryListInput {
             user_id: "user-a".to_string(),
             persona_id: None,
             workspace_id: None,
@@ -689,7 +692,7 @@ mod tests {
         }
     }
 
-    fn record_metadata(record: &Mem0MemoryRecord, key: &str) -> Value {
+    fn record_metadata(record: &MemoryRecord, key: &str) -> Value {
         record.metadata.get(key).cloned().unwrap_or(Value::Null)
     }
 
@@ -697,7 +700,7 @@ mod tests {
     fn the_provider_declares_itself_as_sqlite() {
         let client = client();
         assert_eq!(client.provider(), Some(MemoryProviderKind::Sqlite));
-        let contract: &dyn Mem0Client = &client;
+        let contract: &dyn MemoryClient = &client;
         assert_eq!(contract.provider(), Some(MemoryProviderKind::Sqlite));
         assert_eq!(client.db_path(), ":memory:");
     }
@@ -744,7 +747,7 @@ mod tests {
 
         // The metadata bag is carried through and the stamped keys win.
         let request = input("Scored memory");
-        let request = Mem0MemoryInput {
+        let request = MemoryInput {
             metadata: metadata(&[
                 ("type", json!("preference")),
                 ("importance", json!(4)),
@@ -788,12 +791,12 @@ mod tests {
             json!("workspace-a")
         );
 
-        let matching = Mem0Scope::new("user-a", "persona-a").with_workspace(Some("workspace-a"));
+        let matching = MemoryScope::new("user-a", "persona-a").with_workspace(Some("workspace-a"));
         assert!(client
             .get_memory(&scoped_id, Some(&matching))
             .expect("get")
             .is_some());
-        let other = Mem0Scope::new("user-a", "persona-a").with_workspace(Some("workspace-b"));
+        let other = MemoryScope::new("user-a", "persona-a").with_workspace(Some("workspace-b"));
         assert!(
             client
                 .get_memory(&scoped_id, Some(&other))
@@ -803,7 +806,7 @@ mod tests {
         );
         // `undefined` accepts everything, including a node without the key.
         assert!(client
-            .get_memory(&unscoped_id, Some(&Mem0Scope::new("user-a", "persona-a")))
+            .get_memory(&unscoped_id, Some(&MemoryScope::new("user-a", "persona-a")))
             .expect("get")
             .is_some());
         // A *requested* workspace never matches a node that has none.
@@ -837,18 +840,18 @@ mod tests {
         assert_eq!(client.list_memories(&other_list).expect("list").total, 0);
 
         assert!(client
-            .get_memory(&id, Some(&Mem0Scope::new("user-b", "persona-a")))
+            .get_memory(&id, Some(&MemoryScope::new("user-b", "persona-a")))
             .expect("get")
             .is_none());
         assert!(client
-            .get_memory(&id, Some(&Mem0Scope::new("user-a", "persona-b")))
+            .get_memory(&id, Some(&MemoryScope::new("user-a", "persona-b")))
             .expect("get")
             .is_none());
 
         // A blank scope id resolves to the legacy local user, so a blank caller
         // reads a node that was stored under the legacy id.
         let blank = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "   ".to_string(),
                 persona_id: "persona-legacy".to_string(),
                 workspace_id: None,
@@ -858,11 +861,14 @@ mod tests {
             .expect("add");
         let blank_id = blank.id.expect("id");
         assert!(client
-            .get_memory(&blank_id, Some(&Mem0Scope::new("", "persona-legacy")))
+            .get_memory(&blank_id, Some(&MemoryScope::new("", "persona-legacy")))
             .expect("get")
             .is_some());
         assert!(client
-            .get_memory(&blank_id, Some(&Mem0Scope::new("user-a", "persona-legacy")))
+            .get_memory(
+                &blank_id,
+                Some(&MemoryScope::new("user-a", "persona-legacy"))
+            )
             .expect("get")
             .is_none());
     }
@@ -870,7 +876,7 @@ mod tests {
     #[test]
     fn search_scores_orders_and_limits_the_lexical_matches() {
         let client = client();
-        let verified = |content: &str, node_type: &str, stamp: &str| Mem0MemoryInput {
+        let verified = |content: &str, node_type: &str, stamp: &str| MemoryInput {
             metadata: metadata(&[("type", json!(node_type)), ("lastVerified", json!(stamp))]),
             ..workspace(input(content), "workspace-a")
         };
@@ -913,13 +919,13 @@ mod tests {
             .add_memory(&verified("Tea is nice", "fact", "2026-10-03T00:00:00.000Z"))
             .expect("add");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 persona_id: "persona-b".to_string(),
                 ..input("Coffee in another persona")
             })
             .expect("add");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 user_id: "user-b".to_string(),
                 ..input("Coffee for another user")
             })
@@ -982,7 +988,7 @@ mod tests {
     fn list_memories_filters_by_persona_workspace_type_and_query() {
         let client = client();
         let coffee = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[("type", json!("preference"))]),
                 ..workspace(input("Coffee for Alice"), "workspace-a")
             })
@@ -990,19 +996,19 @@ mod tests {
             .id
             .expect("id");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[("type", json!("fact"))]),
                 ..workspace(input("Coffee for Bob"), "workspace-a")
             })
             .expect("add");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[("type", json!("preference"))]),
                 ..workspace(input("Tea for Alice"), "workspace-b")
             })
             .expect("add");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 persona_id: "persona-b".to_string(),
                 ..input("Coffee elsewhere")
             })
@@ -1010,7 +1016,7 @@ mod tests {
 
         // Persona plus workspace: in-memory filters, clamped page bounds.
         let filtered = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 persona_id: Some("persona-a".to_string()),
                 workspace_id: Some("workspace-a".to_string()),
                 page: 0,
@@ -1034,7 +1040,7 @@ mod tests {
 
         // Persona without workspace: the SQL page runs, the bounds are echoed.
         let page = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 persona_id: Some("persona-a".to_string()),
                 page: 1,
                 page_size: 10,
@@ -1056,7 +1062,7 @@ mod tests {
         // A type spelling the enum cannot express matches no row, exactly like
         // the `type = ?` predicate it stands in for.
         let unknown_type = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 persona_id: Some("persona-a".to_string()),
                 page: 3,
                 page_size: 7,
@@ -1071,7 +1077,7 @@ mod tests {
 
         // No persona: the workspace filter is the only predicate.
         let all = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 page: 0,
                 page_size: 0,
                 ..list(1, 10)
@@ -1083,7 +1089,7 @@ mod tests {
         assert_eq!(all.memories.len(), 1);
 
         let by_workspace = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 workspace_id: Some("workspace-a".to_string()),
                 page: 1,
                 page_size: 10,
@@ -1096,7 +1102,7 @@ mod tests {
 
         // A query that matches nothing in the persona page.
         let unmatched = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 persona_id: Some("persona-a".to_string()),
                 query: Some("missing".to_string()),
                 ..list(1, 10)
@@ -1110,7 +1116,7 @@ mod tests {
     fn update_and_delete_reject_a_foreign_scope_with_the_typescript_messages() {
         let client = client();
         let added = client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 metadata: metadata(&[("lastVerified", json!("2026-10-01T00:00:00.000Z"))]),
                 ..workspace(input("Initial memory"), "workspace-a")
             })
@@ -1123,15 +1129,15 @@ mod tests {
         assert_eq!(missing.to_string(), "Memory node not found: missing");
 
         let mismatches = [
-            Mem0MemoryInput {
+            MemoryInput {
                 user_id: "other-user".to_string(),
                 ..workspace(input("Rejected update"), "workspace-a")
             },
-            Mem0MemoryInput {
+            MemoryInput {
                 persona_id: "other-persona".to_string(),
                 ..workspace(input("Rejected update"), "workspace-a")
             },
-            Mem0MemoryInput {
+            MemoryInput {
                 workspace_id: Some("workspace-b".to_string()),
                 ..input("Rejected update")
             },
@@ -1153,14 +1159,14 @@ mod tests {
         );
 
         // The third parameter is ignored, like the TypeScript implementation.
-        let accepted = Mem0MemoryInput {
+        let accepted = MemoryInput {
             metadata: metadata(&[
                 ("type", json!("preference")),
                 ("lastVerified", json!("2026-10-02T00:00:00.000Z")),
             ]),
             ..workspace(input("Updated memory"), "workspace-a")
         };
-        let ignored_scope = Mem0Scope::new("other-user", "other-persona");
+        let ignored_scope = MemoryScope::new("other-user", "other-persona");
         client
             .update_memory(&id, &accepted, Some(&ignored_scope))
             .expect("the input scope decides, not the parameter");
@@ -1194,13 +1200,13 @@ mod tests {
         let delete_mismatch = client
             .delete_memory(
                 &id,
-                Some(&Mem0Scope::new("user-a", "persona-a").with_workspace(Some("workspace-b"))),
+                Some(&MemoryScope::new("user-a", "persona-a").with_workspace(Some("workspace-b"))),
             )
             .expect_err("a foreign workspace is rejected");
         assert_eq!(delete_mismatch.to_string(), "Memory node scope mismatch.");
 
         client
-            .delete_memory(&id, Some(&Mem0Scope::new("user-a", "persona-a")))
+            .delete_memory(&id, Some(&MemoryScope::new("user-a", "persona-a")))
             .expect("the matching scope deletes");
         assert!(client.get_memory(&id, None).expect("get").is_none());
     }
@@ -1215,7 +1221,7 @@ mod tests {
             .add_memory(&workspace(input("Workspace B"), "workspace-b"))
             .expect("add");
         client
-            .add_memory(&Mem0MemoryInput {
+            .add_memory(&MemoryInput {
                 persona_id: "persona-b".to_string(),
                 ..workspace(input("Another persona"), "workspace-a")
             })
@@ -1223,7 +1229,7 @@ mod tests {
 
         assert_eq!(
             client
-                .delete_memories_by_filter(&Mem0DeleteByFilterInput {
+                .delete_memories_by_filter(&MemoryDeleteByFilterInput {
                     user_id: "user-a".to_string(),
                     persona_id: "persona-a".to_string(),
                     workspace_id: Some("workspace-a".to_string()),
@@ -1232,7 +1238,7 @@ mod tests {
             1
         );
         let remaining = client
-            .list_memories(&Mem0ListInput {
+            .list_memories(&MemoryListInput {
                 persona_id: Some("persona-a".to_string()),
                 ..list(1, 10)
             })
@@ -1243,7 +1249,7 @@ mod tests {
         // Without a workspace the whole persona goes, in one statement.
         assert_eq!(
             client
-                .delete_memories_by_filter(&Mem0DeleteByFilterInput {
+                .delete_memories_by_filter(&MemoryDeleteByFilterInput {
                     user_id: "user-a".to_string(),
                     persona_id: "persona-a".to_string(),
                     workspace_id: None,

@@ -98,6 +98,11 @@ pub fn scope_where(scope: &WorldModelScope, start_index: usize) -> ScopeWhere {
     }
 }
 
+/// Lists the scopes a background worker visits on each pass.
+pub type ScopeProvider = std::sync::Arc<
+    dyn Fn() -> crate::world_model::db::BoxFuture<'static, Vec<WorldModelScope>> + Send + Sync,
+>;
+
 #[cfg(test)]
 mod tests {
     use super::*;

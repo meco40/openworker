@@ -1,9 +1,9 @@
 //! Port of `src/server/channels/messages/service/recall/index.ts` (`RecallService`).
 //!
-//! `build_recall_context` runs the world-model, knowledge and memory recalls in
-//! parallel, as the TypeScript `Promise.allSettled` does. Chat recall is
-//! synchronous. A failed world-model read counts as an empty source. The
-//! knowledge and memory recalls catch their own errors, as in TypeScript.
+//! `build_recall_context` runs the knowledge and memory recalls in parallel. Chat
+//! recall is synchronous. Both recalls catch their own errors. This service serves
+//! the `off` mode with its local stores; the canonical mode recalls through
+//! Hindsight in the gateway and never reaches it.
 //!
 //! Deviations:
 //! - The optional `searchMessagesOverride` argument of `recallFromChat` is not
@@ -15,17 +15,14 @@
 
 use std::time::Instant;
 
-use futures_util::future::join3;
+use futures_util::future::join;
 
 use crate::memory::service::{RecallMode, RecallRequest};
 use crate::messages_store::{ChannelType, Conversation, StoredMessage};
-use crate::world_model::retrieval::index::{format_world_model_context, RetrieveContextInput};
 
 use super::evidence::{build_strict_evidence_reply, EvidenceReply};
 use super::fusion::{fuse_recall_sources, RecallSourcesInput};
-use super::ports::{
-    RecallChatSearch, RecallKnowledge, RecallMemory, RecallSourceError, RecallWorldModel,
-};
+use super::ports::{RecallChatSearch, RecallKnowledge, RecallMemory};
 use super::search::{recall_from_knowledge, KnowledgeRecallOptions};
 use super::service_types::RecallSettings;
 use super::utils::memory_user_ids;
@@ -40,8 +37,7 @@ type MemoryGate = Box<dyn Fn(&Conversation) -> bool + Send + Sync>;
 
 /// `RecallService`. `chat` is `None` where the TypeScript constructor leaves
 /// `searchMessages` undefined. The recall then returns no chat hits.
-pub struct RecallService<W, K, M, C> {
-    world_model: W,
+pub struct RecallService<K, M, C> {
     knowledge: K,
     memory: M,
     chat: Option<C>,
@@ -49,22 +45,14 @@ pub struct RecallService<W, K, M, C> {
     memory_gate: Option<MemoryGate>,
 }
 
-impl<W, K, M, C> RecallService<W, K, M, C>
+impl<K, M, C> RecallService<K, M, C>
 where
-    W: RecallWorldModel,
     K: RecallKnowledge,
     M: RecallMemory,
     C: RecallChatSearch,
 {
-    pub fn new(
-        world_model: W,
-        knowledge: K,
-        memory: M,
-        chat: Option<C>,
-        settings: RecallSettings,
-    ) -> Self {
+    pub fn new(knowledge: K, memory: M, chat: Option<C>, settings: RecallSettings) -> Self {
         Self {
-            world_model,
             knowledge,
             memory,
             chat,
@@ -107,9 +95,8 @@ where
         let settings = self.settings;
         let user_ids = memory_user_ids(conversation);
         let explicit = is_explicit_recall_command(user_input);
-        let knowledge_active = settings.knowledge_layer_enabled
-            && settings.knowledge_retrieval_enabled
-            && !settings.world_model_canonical;
+        let knowledge_active =
+            settings.knowledge_layer_enabled && settings.knowledge_retrieval_enabled;
         let knowledge = knowledge_active.then_some(&self.knowledge);
 
         let memory_mode = if explicit {
@@ -124,13 +111,7 @@ where
         };
 
         let started = Instant::now();
-        let (world_model_result, knowledge_context, memory_context) = join3(
-            self.world_model_context(
-                persona_id,
-                conversation.workspace_id.as_deref(),
-                &user_ids,
-                user_input,
-            ),
+        let (knowledge_context, memory_context) = join(
             recall_from_knowledge(
                 knowledge,
                 &user_ids,
@@ -144,19 +125,7 @@ where
         .await;
         let chat_hits = self.recall_from_chat(conversation, user_input);
 
-        let (world_model_context, world_failed) = match world_model_result {
-            Ok(context) => (context, false),
-            Err(error) => {
-                tracing::error!(
-                    error = %crate::safe_error_message(&error),
-                    "World model recall failed"
-                );
-                (None, true)
-            }
-        };
-
         let fused = fuse_recall_sources(&RecallSourcesInput {
-            world_model: world_model_context.as_deref(),
             knowledge: knowledge_context.as_deref(),
             memory: memory_context.as_deref(),
             chat_hits: &chat_hits,
@@ -165,11 +134,9 @@ where
 
         let duration_ms = started.elapsed().as_millis() as i64;
         let slow = duration_ms >= settings.slow_threshold_ms;
-        if slow || world_failed {
+        if slow {
             tracing::warn!(
                 duration_ms,
-                slow,
-                world_failed,
                 chat_hits = chat_hits.len(),
                 fused = fused.is_some(),
                 "chat recall context completed"
@@ -212,31 +179,6 @@ where
         user_input: &str,
     ) -> Vec<StoredMessage> {
         super::search::recall_from_chat(self.chat.as_ref(), conversation, user_input)
-    }
-
-    /// The world-model source. The first user id with a non-empty context
-    /// wins. An error stops the source, which then counts as failed.
-    async fn world_model_context(
-        &self,
-        persona_id: &str,
-        workspace_id: Option<&str>,
-        user_ids: &[String],
-        user_input: &str,
-    ) -> Result<Option<String>, RecallSourceError> {
-        for user_id in user_ids {
-            let input = RetrieveContextInput {
-                user_id: user_id.clone(),
-                persona_id: persona_id.to_string(),
-                workspace_id: Some(workspace_id.unwrap_or("").to_string()),
-                query: user_input.to_string(),
-                ..Default::default()
-            };
-            let result = self.world_model.retrieve_context(&input).await?;
-            if let Some(context) = format_world_model_context(&result) {
-                return Ok(Some(context));
-            }
-        }
-        Ok(None)
     }
 
     /// `recallFromMemory`. Errors are logged and the next user id is tried. The
@@ -298,29 +240,22 @@ mod tests {
     use super::*;
     use crate::channels::messages::service::recall::testing::{
         conversation, memory_result, no_memory, settings, stored, FakeChat, FakeKnowledge,
-        FakeMemory, FakeWorldModel,
+        FakeMemory,
     };
 
-    type TestService = RecallService<FakeWorldModel, FakeKnowledge, FakeMemory, FakeChat>;
+    type TestService = RecallService<FakeKnowledge, FakeMemory, FakeChat>;
 
     fn service(
-        world: FakeWorldModel,
         knowledge: FakeKnowledge,
         memory: FakeMemory,
         chat: FakeChat,
         settings: RecallSettings,
     ) -> TestService {
-        RecallService::new(world, knowledge, memory, Some(chat), settings)
+        RecallService::new(knowledge, memory, Some(chat), settings)
     }
 
     fn default_service(memory: FakeMemory, chat: FakeChat) -> TestService {
-        service(
-            FakeWorldModel::empty(),
-            FakeKnowledge::with_context(""),
-            memory,
-            chat,
-            settings(),
-        )
+        service(FakeKnowledge::with_context(""), memory, chat, settings())
     }
 
     #[tokio::test]
@@ -338,9 +273,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn memory_and_chat_are_fused_and_world_model_failure_is_tolerated() {
+    async fn memory_and_chat_are_fused() {
         let svc = service(
-            FakeWorldModel::failing("db down"),
             FakeKnowledge::with_context(""),
             FakeMemory::answering(Ok(memory_result("Mag kein Obst", vec![]))),
             FakeChat::returning(vec![stored(
@@ -358,7 +292,6 @@ mod tests {
             .expect("fused context");
         assert!(fused.contains("[Memory]\nMag kein Obst"), "{fused}");
         assert!(fused.contains("[Chat History]"), "{fused}");
-        assert!(!fused.contains("[World Model]"), "{fused}");
         assert_eq!(
             svc.chat
                 .as_ref()
@@ -375,31 +308,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn canonical_world_model_disables_the_knowledge_layer() {
-        let mut canonical = settings();
-        canonical.knowledge_layer_enabled = true;
-        canonical.knowledge_retrieval_enabled = true;
-        canonical.knowledge_pre_ingest_on_recall = true;
-        canonical.world_model_canonical = true;
-        let svc = service(
-            FakeWorldModel::empty(),
-            FakeKnowledge::with_context("Meeting am Montag"),
-            FakeMemory::answering(Ok(no_memory())),
-            FakeChat::returning(vec![]),
-            canonical,
-        );
-        let conv = conversation("WebChat", Some("p1"));
-        svc.build_recall_context(&conv, "Was haben wir gestern besprochen?")
-            .await;
-        assert!(svc.knowledge.ingested_users.lock().unwrap().is_empty());
-    }
-
-    #[tokio::test]
     async fn strict_reply_uses_the_chat_hits_and_the_flag() {
         let mut strict = settings();
         strict.strict_evidence_enabled = true;
         let svc = service(
-            FakeWorldModel::empty(),
             FakeKnowledge::with_context(""),
             FakeMemory::answering(Ok(no_memory())),
             FakeChat::returning(vec![stored(

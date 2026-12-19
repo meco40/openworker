@@ -12,15 +12,13 @@
 //!   `Number('abc')` is `NaN` and does fall back.
 //! * `quietHours` is **not** rounded (`config.ts:182-189`): `22.5-6` yields
 //!   `{start: 22.5, end: 6}`. The port keeps `f64` for both bounds.
-//! * The mode wins over the legacy flags when `WORLD_MODEL_MODE` is set, and the
-//!   legacy flags still feed three fields (`config.ts:95-101`, `:109`, `:135`,
-//!   `:157`), which is why this resolver cannot be replaced by
-//!   [`WorldModelMode`](crate::world_model::mode::WorldModelMode) alone.
+//! * `enabled` follows the mode alone: the World Model runs exactly in `canonical`.
+//!   The legacy activators are refused by [`removed_world_model_setting`].
 
 use std::collections::HashMap;
 
 use crate::js::{js_number_str, js_round};
-use crate::world_model::mode::{mode_from_legacy_flags, parse_world_model_mode, WorldModelMode};
+use crate::world_model::mode::{parse_world_model_mode, WorldModelMode, REMOVED_WORLD_MODEL_MODES};
 
 /// `DEFAULT_DATABASE_URL` from `config.ts:34`.
 pub const WORLD_MODEL_DEFAULT_DATABASE_URL: &str =
@@ -65,13 +63,7 @@ pub struct WorldModelConfig {
     pub pool_idle_timeout_ms: i64,
     pub outbox_poll_interval_ms: i64,
     pub outbox_batch_size: i64,
-    pub ingestion_bridge_enabled: bool,
     pub heartbeat_interval_ms: i64,
-    pub e2e_enabled: bool,
-    pub graphiti_shadow_enabled: bool,
-    pub graphiti_backend_enabled: bool,
-    pub graphiti_recall_enabled: bool,
-    pub mem0_preferences_only: bool,
     pub mode: WorldModelMode,
     pub prospective_interval_ms: i64,
     pub user_active_window_ms: i64,
@@ -91,13 +83,7 @@ impl Default for WorldModelConfig {
             pool_idle_timeout_ms: 30_000,
             outbox_poll_interval_ms: 10_000,
             outbox_batch_size: 100,
-            ingestion_bridge_enabled: false,
             heartbeat_interval_ms: 60_000,
-            e2e_enabled: false,
-            graphiti_shadow_enabled: false,
-            graphiti_backend_enabled: false,
-            graphiti_recall_enabled: false,
-            mem0_preferences_only: false,
             mode: WorldModelMode::Off,
             prospective_interval_ms: 60_000,
             user_active_window_ms: 300_000,
@@ -178,26 +164,7 @@ pub fn resolve_world_model_config(env: &HashMap<String, String>) -> WorldModelCo
     let get = |key: &str| env.get(key).map(String::as_str);
     let defaults = WorldModelConfig::default();
 
-    let legacy_enabled = parse_boolean(get("WORLD_MODEL_ENABLED"), defaults.enabled);
-    let legacy_bridge_enabled = parse_boolean(
-        get("WORLD_MODEL_INGESTION_BRIDGE"),
-        defaults.ingestion_bridge_enabled,
-    );
-    let legacy_mem0_preferences_only = parse_boolean(
-        get("WORLD_MODEL_MEM0_PREFERENCES_ONLY"),
-        defaults.mem0_preferences_only,
-    );
-    // `env.WORLD_MODEL_MODE?.trim() ? parse(...) : modeFromLegacyFlags(...)`
-    // (`config.ts:95-101`): a blank value takes the legacy path, and the mode is
-    // parsed from the trimmed text.
-    let mode = match get("WORLD_MODEL_MODE").map(str::trim) {
-        Some(trimmed) if !trimmed.is_empty() => parse_world_model_mode(Some(trimmed)),
-        _ => mode_from_legacy_flags(
-            legacy_enabled,
-            legacy_bridge_enabled,
-            legacy_mem0_preferences_only,
-        ),
-    };
+    let mode = parse_world_model_mode(get("WORLD_MODEL_MODE"));
     let runtime_role = if get("WORLD_MODEL_RUNTIME_ROLE") == Some("worker") {
         RuntimeRole::Worker
     } else {
@@ -212,7 +179,7 @@ pub fn resolve_world_model_config(env: &HashMap<String, String>) -> WorldModelCo
     };
 
     WorldModelConfig {
-        enabled: legacy_enabled || mode.is_active(),
+        enabled: mode.is_canonical(),
         runtime_role,
         database_url: first_non_empty(&[
             role_database_url,
@@ -240,31 +207,12 @@ pub fn resolve_world_model_config(env: &HashMap<String, String>) -> WorldModelCo
             1,
             5_000,
         ),
-        ingestion_bridge_enabled: legacy_bridge_enabled || mode.is_active(),
         heartbeat_interval_ms: parse_number(
             get("WORLD_MODEL_HEARTBEAT_INTERVAL_MS"),
             defaults.heartbeat_interval_ms,
             5_000,
             3_600_000,
         ),
-        e2e_enabled: parse_boolean(get("WORLD_MODEL_E2E"), defaults.e2e_enabled),
-        graphiti_shadow_enabled: !mode.is_canonical()
-            && parse_boolean(
-                get("GRAPHITI_SHADOW_ENABLED"),
-                defaults.graphiti_shadow_enabled,
-            ),
-        // `GRAPHITI_PROJECTOR_ENABLED ?? GRAPHITI_ENABLED` (`config.ts:148`).
-        graphiti_backend_enabled: !mode.is_canonical()
-            && parse_boolean(
-                get("GRAPHITI_PROJECTOR_ENABLED").or_else(|| get("GRAPHITI_ENABLED")),
-                defaults.graphiti_backend_enabled,
-            ),
-        graphiti_recall_enabled: !mode.is_canonical()
-            && parse_boolean(
-                get("GRAPHITI_RECALL_ENABLED"),
-                defaults.graphiti_recall_enabled,
-            ),
-        mem0_preferences_only: legacy_mem0_preferences_only || mode.is_canonical(),
         mode,
         prospective_interval_ms: parse_number(
             get("WORLD_MODEL_PROSPECTIVE_INTERVAL_MS"),
@@ -287,6 +235,38 @@ pub fn resolve_world_model_config(env: &HashMap<String, String>) -> WorldModelCo
         quiet_hours: parse_quiet_hours(get("WORLD_MODEL_QUIET_HOURS")),
         canary_scopes: parse_canary_scopes(get("WORLD_MODEL_CANARY_SCOPES")),
     }
+}
+
+/// Switches that selected a non-canonical World Model. They were removed; a set value
+/// stops the process at startup with this message instead of changing the behaviour.
+const REMOVED_SWITCHES: [&str; 3] = [
+    "WORLD_MODEL_INGESTION_BRIDGE",
+    "WORLD_MODEL_E2E",
+    "WORLD_MODEL_MEM0_PREFERENCES_ONLY",
+];
+
+/// The message for a removed World-Model setting, or `None` when the environment uses
+/// only `off` and `canonical`.
+pub fn removed_world_model_setting(env: &HashMap<String, String>) -> Option<String> {
+    let get = |key: &str| env.get(key).map(String::as_str);
+    let mode = get("WORLD_MODEL_MODE").unwrap_or("").trim().to_lowercase();
+    if REMOVED_WORLD_MODEL_MODES.contains(&mode.as_str()) {
+        return Some(format!(
+            "WORLD_MODEL_MODE={mode} was removed. Use WORLD_MODEL_MODE=canonical or off."
+        ));
+    }
+    if let Some(name) = REMOVED_SWITCHES
+        .into_iter()
+        .find(|name| parse_boolean(get(name), false))
+    {
+        return Some(format!(
+            "{name} was removed. Use WORLD_MODEL_MODE=canonical or off."
+        ));
+    }
+    if parse_boolean(get("WORLD_MODEL_ENABLED"), false) && mode != "canonical" {
+        return Some("WORLD_MODEL_ENABLED=true requires WORLD_MODEL_MODE=canonical.".to_string());
+    }
+    None
 }
 
 /// `getWorldModelConfig` (`config.ts:191-193`).
@@ -321,13 +301,7 @@ mod tests {
         assert_eq!(defaults.pool_idle_timeout_ms, 30_000);
         assert_eq!(defaults.outbox_poll_interval_ms, 10_000);
         assert_eq!(defaults.outbox_batch_size, 100);
-        assert!(!defaults.ingestion_bridge_enabled);
         assert_eq!(defaults.heartbeat_interval_ms, 60_000);
-        assert!(!defaults.e2e_enabled);
-        assert!(!defaults.graphiti_shadow_enabled);
-        assert!(!defaults.graphiti_backend_enabled);
-        assert!(!defaults.graphiti_recall_enabled);
-        assert!(!defaults.mem0_preferences_only);
         assert_eq!(defaults.mode, WorldModelMode::Off);
         assert_eq!(defaults.prospective_interval_ms, 60_000);
         assert_eq!(defaults.user_active_window_ms, 300_000);
@@ -407,33 +381,47 @@ mod tests {
     }
 
     #[test]
-    fn the_explicit_mode_supersedes_the_legacy_flags() {
-        // `WORLD_MODEL_ENABLED=true` alone is still `off` in the legacy mapping.
-        let enabled_only = resolve_world_model_config(&env(&[("WORLD_MODEL_ENABLED", "true")]));
-        assert_eq!(enabled_only.mode, WorldModelMode::Off);
-        assert!(!enabled_only.ingestion_bridge_enabled);
-
+    fn only_the_canonical_mode_enables_the_world_model() {
         let canonical = resolve_world_model_config(&env(&[("WORLD_MODEL_MODE", "canonical")]));
         assert_eq!(canonical.mode, WorldModelMode::Canonical);
         assert!(canonical.enabled);
-        assert!(canonical.ingestion_bridge_enabled);
-        assert!(canonical.mem0_preferences_only);
+        let legacy = resolve_world_model_config(&env(&[("WORLD_MODEL_ENABLED", "true")]));
+        assert!(!legacy.enabled);
+    }
 
-        let shadow = resolve_world_model_config(&env(&[
-            ("WORLD_MODEL_ENABLED", "true"),
-            ("WORLD_MODEL_INGESTION_BRIDGE", "true"),
-        ]));
-        assert_eq!(shadow.mode, WorldModelMode::Shadow);
-        assert!(shadow.enabled);
-        assert!(shadow.ingestion_bridge_enabled);
-        assert!(!shadow.mem0_preferences_only);
-
-        // A blank mode value takes the legacy path (`config.ts:95`).
-        let blank = resolve_world_model_config(&env(&[
-            ("WORLD_MODEL_MODE", "   "),
-            ("WORLD_MODEL_INGESTION_BRIDGE", "1"),
-        ]));
-        assert_eq!(blank.mode, WorldModelMode::Shadow);
+    #[test]
+    fn removed_settings_are_refused_instead_of_ignored() {
+        for pairs in [
+            vec![("WORLD_MODEL_MODE", " Shadow ")],
+            vec![("WORLD_MODEL_MODE", "required")],
+            vec![("WORLD_MODEL_E2E", "true")],
+            vec![("WORLD_MODEL_INGESTION_BRIDGE", "1")],
+            vec![("WORLD_MODEL_MEM0_PREFERENCES_ONLY", "yes")],
+            vec![("WORLD_MODEL_ENABLED", "true")],
+            vec![("WORLD_MODEL_ENABLED", "true"), ("WORLD_MODEL_MODE", "off")],
+        ] {
+            assert!(
+                removed_world_model_setting(&env(&pairs)).is_some(),
+                "{pairs:?}"
+            );
+        }
+        for pairs in [
+            vec![],
+            vec![
+                ("WORLD_MODEL_MODE", "off"),
+                ("WORLD_MODEL_ENABLED", "false"),
+            ],
+            vec![
+                ("WORLD_MODEL_E2E", "false"),
+                ("WORLD_MODEL_INGESTION_BRIDGE", "false"),
+            ],
+            vec![
+                ("WORLD_MODEL_MODE", "canonical"),
+                ("WORLD_MODEL_ENABLED", "true"),
+            ],
+        ] {
+            assert_eq!(removed_world_model_setting(&env(&pairs)), None, "{pairs:?}");
+        }
     }
 
     #[test]
@@ -473,26 +461,12 @@ mod tests {
     }
 
     #[test]
-    fn graphiti_projector_wins_over_the_general_enabled_switch() {
-        let projector = resolve_world_model_config(&env(&[
-            ("GRAPHITI_PROJECTOR_ENABLED", "0"),
-            ("GRAPHITI_ENABLED", "true"),
-        ]));
-        // `?? ` only skips `null`/`undefined`, so an explicit `0` wins.
-        assert!(!projector.graphiti_backend_enabled);
-
-        let enabled = resolve_world_model_config(&env(&[("GRAPHITI_ENABLED", "true")]));
-        assert!(enabled.graphiti_backend_enabled);
-    }
-
-    #[test]
     fn scoped_values_are_read_from_the_matching_keys() {
         let config = resolve_world_model_config(&env(&[
             ("WORLD_MODEL_POOL_MAX", "25"),
             ("WORLD_MODEL_DAILY_PROACTIVE_BUDGET", "3"),
             ("WORLD_MODEL_CANARY_SCOPES", "u:p,w:q"),
             ("WORLD_MODEL_QUIET_HOURS", "23-7"),
-            ("WORLD_MODEL_E2E", "true"),
         ]));
         assert_eq!(config.pool_max, 25);
         assert_eq!(config.daily_proactive_budget, 3);
@@ -507,6 +481,5 @@ mod tests {
                 end: 7.0
             })
         );
-        assert!(config.e2e_enabled);
     }
 }

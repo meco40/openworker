@@ -16,15 +16,12 @@
 //! | [`role_provisioning`] | `scripts/world-model-provision-roles.ts` |
 //! | [`role_verification`] | `scripts/world-model-verify-rls.ts` |
 //! | [`production_guard`] | `productionGuard.ts` |
-//! | [`mem0_policy`] | `mem0Policy.ts` |
+//! | [`memory_policy`] | `mem0Policy.ts` |
 //! | [`consolidation`] | `consolidation/policy.ts`, `consolidation/service.ts` |
 //! | [`runtime`] | `runtime/*.ts` |
 //! | [`repositories`] | `repositories/*.ts` |
-//! | [`retrieval`] | `retrieval/*.ts` |
-//! | [`graphiti`] | `graphiti/*.ts` |
 //! | [`projector`] | `projector/*.ts` |
 //! | [`services`] | `services/*.ts` |
-//! | [`embeddings`] | `embeddings/*.ts` |
 //! | [`bridge`] | `bridge.ts` |
 //! | [`live_chat_bridge`] | `liveChatBridge.ts` |
 //! | [`outbox_dispatcher`] | `outboxDispatcher.ts` |
@@ -64,10 +61,8 @@ pub mod consolidation;
 pub mod data_lifecycle;
 pub mod db;
 pub mod driver;
-pub mod embeddings;
-pub mod graphiti;
 pub mod live_chat_bridge;
-pub mod mem0_policy;
+pub mod memory_policy;
 pub mod metrics;
 pub mod migrations;
 pub mod mode;
@@ -75,13 +70,13 @@ pub mod outbox_dispatcher;
 pub mod production_guard;
 pub mod projector;
 pub mod repositories;
-pub mod retrieval;
 pub mod role_provisioning;
 pub mod role_verification;
 pub mod runtime;
 pub mod scope;
 pub mod services;
 pub mod types;
+pub mod vocabulary;
 // The TypeScript barrel is `worldModel.ts`, so the port file is
 // `world_model/world_model.rs`; the deliberate name clash with its parent
 // module is the port contract, not an accident.

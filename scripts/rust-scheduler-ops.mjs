@@ -26,7 +26,7 @@ loadEnvConfig(repoRoot);
 const subcommandArgs = process.argv.slice(2);
 if (subcommandArgs.length === 0) {
   console.error(
-    'usage: node scripts/rust-scheduler-ops.mjs <migrate|provision-roles|verify-rls|reconcile|rebuild-projections|backfill|workspaces-cleanup|attachments-consistency|knowledge-ingest|memory-reset|memory-cleanup-noise|memory-backfill-channel-scope|memory-migrate-to-postgres|graphiti-evaluate|drill> [args]',
+    'usage: node scripts/rust-scheduler-ops.mjs <migrate|provision-roles|verify-rls|reconcile|backfill|workspaces-cleanup|attachments-consistency|knowledge-ingest|memory-reset|memory-cleanup-noise|memory-backfill-channel-scope|memory-migrate-to-postgres|drill> [args]',
   );
   process.exit(2);
 }

@@ -8,7 +8,6 @@ export default defineConfig({
     env: {
       WORLD_MODEL_MODE: 'off',
       WORLD_MODEL_ENABLED: 'false',
-      WORLD_MODEL_INGESTION_BRIDGE: 'false',
     },
     globalSetup: ['tests/setup/test-artifacts.global-setup.ts'],
     setupFiles: ['tests/setup/test-artifacts.setup.ts'],

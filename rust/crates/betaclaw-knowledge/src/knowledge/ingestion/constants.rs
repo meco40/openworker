@@ -2,11 +2,11 @@
 //!
 //! | TypeScript | Rust |
 //! | --- | --- |
-//! | `MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW` (`:5`) | [`MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW`] |
-//! | `MEM0_MAX_GLOBAL_FAILURES_PER_CYCLE` (`:10`) | [`MEM0_MAX_GLOBAL_FAILURES_PER_CYCLE`] |
-//! | `MEM0_RATE_LIMIT_DELAY_MS` (`:16`) | [`MEM0_RATE_LIMIT_DELAY_MS`] |
-//! | `MEM0_FAILURE_BACKOFF_BASE_MS` (`:22`) | [`MEM0_FAILURE_BACKOFF_BASE_MS`] |
-//! | `MEM0_STORE_FACT_TIMEOUT_MS` (`:34-38`) | [`mem0_store_fact_timeout_ms`] |
+//! | `MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW` (`:5`) | [`MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW`] |
+//! | `MEMORY_MAX_GLOBAL_FAILURES_PER_CYCLE` (`:10`) | [`MEMORY_MAX_GLOBAL_FAILURES_PER_CYCLE`] |
+//! | `MEMORY_RATE_LIMIT_DELAY_MS` (`:16`) | [`MEMORY_RATE_LIMIT_DELAY_MS`] |
+//! | `MEMORY_FAILURE_BACKOFF_BASE_MS` (`:22`) | [`MEMORY_FAILURE_BACKOFF_BASE_MS`] |
+//! | `MEM0_STORE_FACT_TIMEOUT_MS` (`:34-38`) | [`MEM0_STORE_FACT_TIMEOUT_MS`], [`memory_store_fact_timeout_ms_from`] |
 //! | `DEFAULT_RELATION_CONFIDENCE` (`:40-43`) | [`DEFAULT_RELATION_CONFIDENCE`] |
 //! | `DEFAULT_EVENT_CONFIDENCE` (`:45-48`) | [`DEFAULT_EVENT_CONFIDENCE`] |
 //! | `DEFAULT_TOPIC_KEY` (`:50-53`) | [`DEFAULT_TOPIC_KEY`] |
@@ -26,22 +26,22 @@ use crate::knowledge::js_compat::js_number;
 
 /// Consecutive Mem0 failures before the circuit opens for a window
 /// (`constants.ts:5`).
-pub const MEM0_MAX_CONSECUTIVE_FAILURES_PER_WINDOW: usize = 2;
+pub const MEMORY_MAX_CONSECUTIVE_FAILURES_PER_WINDOW: usize = 2;
 
 /// Cumulative Mem0 failures across one `runOnce()` cycle (`constants.ts:10`).
-pub const MEM0_MAX_GLOBAL_FAILURES_PER_CYCLE: usize = 5;
+pub const MEMORY_MAX_GLOBAL_FAILURES_PER_CYCLE: usize = 5;
 
 /// Delay between Mem0 store calls, in milliseconds (`constants.ts:16`).
-pub const MEM0_RATE_LIMIT_DELAY_MS: u64 = 250;
+pub const MEMORY_RATE_LIMIT_DELAY_MS: u64 = 250;
 
 /// Base backoff after a Mem0 store failure, in milliseconds. It doubles per
 /// consecutive failure (`constants.ts:22`).
-pub const MEM0_FAILURE_BACKOFF_BASE_MS: u64 = 2000;
+pub const MEMORY_FAILURE_BACKOFF_BASE_MS: u64 = 2000;
 
 /// The per-fact timeout as the TypeScript computes it (`constants.ts:34-38`):
 /// `MEM0_STORE_FACT_TIMEOUT_MS` from the environment, default 60 000, clamped to
 /// `1 000..=300 000`. A non-finite value gives the default.
-pub fn mem0_store_fact_timeout_ms_from(env_value: Option<&str>) -> u64 {
+pub fn memory_store_fact_timeout_ms_from(env_value: Option<&str>) -> u64 {
     const DEFAULT: u64 = 60_000;
     // `process.env.X ?? 60_000`: an unset variable gives the default, while an
     // empty string gives `Number("") = 0`, which clamps up to 1 000.
@@ -58,7 +58,7 @@ pub fn mem0_store_fact_timeout_ms_from(env_value: Option<&str>) -> u64 {
 
 /// `MEM0_STORE_FACT_TIMEOUT_MS`, read from the environment once.
 pub static MEM0_STORE_FACT_TIMEOUT_MS: LazyLock<u64> = LazyLock::new(|| {
-    mem0_store_fact_timeout_ms_from(std::env::var("MEM0_STORE_FACT_TIMEOUT_MS").ok().as_deref())
+    memory_store_fact_timeout_ms_from(std::env::var("MEM0_STORE_FACT_TIMEOUT_MS").ok().as_deref())
 });
 
 /// Default confidence of an entity relation (`constants.ts:40-43`).
@@ -82,12 +82,12 @@ mod tests {
 
     #[test]
     fn the_timeout_defaults_and_clamps() {
-        assert_eq!(mem0_store_fact_timeout_ms_from(None), 60_000);
-        assert_eq!(mem0_store_fact_timeout_ms_from(Some("15000")), 15_000);
-        assert_eq!(mem0_store_fact_timeout_ms_from(Some("5")), 1_000);
-        assert_eq!(mem0_store_fact_timeout_ms_from(Some("999999")), 300_000);
-        assert_eq!(mem0_store_fact_timeout_ms_from(Some("abc")), 60_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(None), 60_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(Some("15000")), 15_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(Some("5")), 1_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(Some("999999")), 300_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(Some("abc")), 60_000);
         // `Number("")` is 0, which clamps up to the minimum, as in JavaScript.
-        assert_eq!(mem0_store_fact_timeout_ms_from(Some("")), 1_000);
+        assert_eq!(memory_store_fact_timeout_ms_from(Some("")), 1_000);
     }
 }

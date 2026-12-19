@@ -169,8 +169,7 @@ mod tests {
     };
     use crate::channels::messages::service::execution::ports::PortResult;
     use crate::channels::messages::service::ports::{
-        AutoMemoryCandidate, ConversationWindowInput, KnowledgeLayerFlags, StoreMemoryInput,
-        StrictRecallReply, SummaryRefreshedEvent,
+        ConversationWindowInput, KnowledgeLayerFlags, StrictRecallReply, SummaryRefreshedEvent,
     };
     use crate::messages_store::types::Conversation;
     use crate::model_hub::http::BoxFuture;
@@ -213,26 +212,7 @@ mod tests {
             unreachable!("not used by the maintenance tests")
         }
 
-        fn is_auto_session_memory_enabled(&self) -> bool {
-            unreachable!("not used by the maintenance tests")
-        }
-
-        fn auto_session_memory_mode(&self) -> String {
-            unreachable!("not used by the maintenance tests")
-        }
-
-        fn build_auto_memory_candidates(
-            &self,
-            _messages: &[StoredMessage],
-        ) -> Vec<AutoMemoryCandidate> {
-            unreachable!("not used by the maintenance tests")
-        }
-
         fn resolve_memory_user_id(&self, _conversation: &Conversation) -> String {
-            unreachable!("not used by the maintenance tests")
-        }
-
-        fn store_memory(&self, _input: StoreMemoryInput) -> BoxFuture<'_, PortResult<()>> {
             unreachable!("not used by the maintenance tests")
         }
 
@@ -248,10 +228,6 @@ mod tests {
             &self,
             _input: ConversationWindowInput,
         ) -> BoxFuture<'_, PortResult<()>> {
-            unreachable!("not used by the maintenance tests")
-        }
-
-        fn trace_auto_session_memory(&self, _name: &str, _fields: Value) {
             unreachable!("not used by the maintenance tests")
         }
     }

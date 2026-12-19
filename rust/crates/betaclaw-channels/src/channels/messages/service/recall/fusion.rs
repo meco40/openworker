@@ -15,7 +15,6 @@ use super::utils::{utf16_len, utf16_prefix};
 /// `RECALL_FUSION_TOTAL_BUDGET`.
 pub const RECALL_FUSION_TOTAL_BUDGET: usize = 5000;
 
-const WORLD_MODEL_BUDGET: usize = 1800;
 const KNOWLEDGE_BUDGET: usize = 1800;
 const MEMORY_BUDGET: usize = 1200;
 const CHAT_BUDGET: usize = 2000;
@@ -24,7 +23,6 @@ const CHAT_LINE_BUDGET: usize = 400;
 /// `RecallSources` (`recallFusion.ts:20-33`). Each field is one source's text.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RecallSourcesInput<'a> {
-    pub world_model: Option<&'a str>,
     pub knowledge: Option<&'a str>,
     pub memory: Option<&'a str>,
     pub chat_hits: &'a [StoredMessage],
@@ -37,12 +35,6 @@ pub fn fuse_recall_sources(sources: &RecallSourcesInput<'_>) -> Option<String> {
 
     if let Some(text) = non_empty_trimmed(sources.computed_answer) {
         sections.push(format!("[Computed Answer]\n{text}"));
-    }
-    if let Some(text) = non_empty_trimmed(sources.world_model) {
-        sections.push(format!(
-            "[World Model]\n{}",
-            truncate(text, WORLD_MODEL_BUDGET)
-        ));
     }
     if !sources.chat_hits.is_empty() {
         let chat_block = sources
@@ -109,8 +101,7 @@ mod tests {
     #[test]
     fn nothing_to_fuse_yields_none() {
         let sources = RecallSourcesInput {
-            world_model: Some("   "),
-            knowledge: None,
+            knowledge: Some("   "),
             memory: Some(""),
             chat_hits: &[],
             computed_answer: None,
@@ -127,7 +118,6 @@ mod tests {
             "2026-10-05T10:00:00.000Z",
         )];
         let sources = RecallSourcesInput {
-            world_model: Some("Wohnort: Berlin"),
             knowledge: Some("Meeting am Montag"),
             memory: Some("Mag kein Obst"),
             chat_hits: &hits,
@@ -136,7 +126,6 @@ mod tests {
         let fused = fuse_recall_sources(&sources).expect("content");
         let order: Vec<usize> = [
             "[Computed Answer]",
-            "[World Model]",
             "[Chat History]",
             "[Knowledge]",
             "[Memory]",
@@ -154,14 +143,14 @@ mod tests {
 
     #[test]
     fn source_budget_truncates_with_ellipsis() {
-        let long = "a".repeat(WORLD_MODEL_BUDGET + 50);
+        let long = "a".repeat(KNOWLEDGE_BUDGET + 50);
         let sources = RecallSourcesInput {
-            world_model: Some(&long),
+            knowledge: Some(&long),
             ..Default::default()
         };
         let fused = fuse_recall_sources(&sources).expect("content");
-        let body = fused.strip_prefix("[World Model]\n").expect("label");
-        assert_eq!(utf16_len(body), WORLD_MODEL_BUDGET);
+        let body = fused.strip_prefix("[Knowledge]\n").expect("label");
+        assert_eq!(utf16_len(body), KNOWLEDGE_BUDGET);
         assert!(body.ends_with('\u{2026}'));
     }
 

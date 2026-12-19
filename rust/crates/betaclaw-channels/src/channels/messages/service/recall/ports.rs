@@ -4,12 +4,11 @@
 //!
 //! | Port | Slice | TypeScript caller |
 //! | --- | --- | --- |
-//! | [`RecallWorldModel`] | S6 World Model | `retrieveContext` in `recall/index.ts` |
 //! | [`RecallKnowledge`] | S7 Knowledge | `ensureKnowledgeIngestedForConversation`, `KnowledgeRetrievalServiceLike.retrieve` in `recall/search/knowledge.ts` |
 //! | [`RecallMemory`] | S5 Memory | `getMemoryService()` in `recall/index.ts`, `search/strict.ts` |
 //! | [`RecallChatSearch`] | `messages_store` | `searchMessages` injected into `RecallService` |
 //!
-//! The memory and world-model ports are async because the TypeScript callers
+//! The memory and knowledge ports are async because the TypeScript callers
 //! await them. A synchronous backend (for example
 //! [`crate::memory::service::MemoryService`]) fits behind them by returning its
 //! result directly. The chat search is synchronous because the Rust store is.
@@ -22,7 +21,6 @@ use std::future::Future;
 use crate::memory::service::RecallRequest;
 use crate::memory::types::MemoryRecallResult;
 use crate::messages_store::{MessageRepositoryError, SearchMessagesOptions, StoredMessage};
-use crate::world_model::retrieval::index::{RetrievalContextResult, RetrieveContextInput};
 
 /// A failure reported by one of the source ports.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,16 +36,6 @@ pub struct KnowledgeRetrieveInput<'a> {
     pub conversation_id: &'a str,
     pub query: &'a str,
     pub include_semantic: bool,
-}
-
-/// World-model retrieval (S6).
-pub trait RecallWorldModel: Send + Sync {
-    /// `retrieveContext(input)`. An `Err` is a failed source in the parallel
-    /// fan-out, which the caller treats as an empty source.
-    fn retrieve_context(
-        &self,
-        input: &RetrieveContextInput,
-    ) -> impl Future<Output = Result<RetrievalContextResult, RecallSourceError>> + Send;
 }
 
 /// Knowledge layer (S7).

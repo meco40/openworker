@@ -201,12 +201,17 @@ impl WsMessageService for WsMessages {
         conversation_id: &str,
         user_id: &str,
     ) -> Result<bool, HandlerError> {
-        // `deleteConversation` (`operations.ts:41-51`): abort, clear the caches, delete.
-        self.abort_active(conversation_id);
-        self.summary.clear_in_flight(conversation_id);
-        self.repo
+        // `deleteConversation` (`operations.ts:41-51`): delete, then abort and clear the
+        // caches. The delete checks the owner first, so another user's id aborts nothing.
+        let deleted = self
+            .repo
             .run(|store| store.delete_conversation(conversation_id, user_id))
-            .map_err(port_error)
+            .map_err(port_error)?;
+        if deleted {
+            self.abort_active(conversation_id);
+            self.summary.clear_in_flight(conversation_id);
+        }
+        Ok(deleted)
     }
 
     fn set_model_override(

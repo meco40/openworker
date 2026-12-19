@@ -4,7 +4,7 @@ This document describes the complete memory system architecture, covering the fu
 
 ## Overview
 
-The memory system is a multi-layered architecture that enables the AI assistant to maintain context across conversations and learn from interactions. PostgreSQL/pgvector in the World Model is the canonical system of record for memory items, structured facts, embeddings and history. Graphiti and Knowledge are derived projections; SQLite is a local store for tests and experiments.
+The memory system is a multi-layered architecture that enables the AI assistant to maintain context across conversations and learn from interactions. PostgreSQL/pgvector in the World Model is the canonical system of record for memory items, structured facts, embeddings and history. Hindsight and Knowledge are derived projections; SQLite is a local store for tests and experiments.
 
 ## Current canonical state
 
@@ -304,7 +304,7 @@ and chat history are queried in parallel. In canonical mode Knowledge remains a
 compatibility projection and does not duplicate canonical truth.
 
 Within the World Model, structured events, assertion full-text, typed domain
-searches, vectors, and optional Graphiti are also started together. Each lane is
+searches and vectors are also started together. Each lane is
 failure-isolated, so the aggregate remains useful when a derived or individual
 search backend is unavailable.
 
@@ -534,14 +534,15 @@ async function ingestConversationWindow(messages: Message[]) {
 
 ### PostgreSQL World Model (Canonical Memory)
 
-Primary storage for vector-based semantic search and generic long-term memory.
-The canonical tables are `world_model_memory_items` and
-`world_model_memory_item_history`; vectors are rebuilt into
-`world_model_embeddings` by the World-Model embedding worker.
+Primary storage for generic long-term memory. The canonical tables are
+`world_model_memory_items` and `world_model_memory_item_history`. Search in
+`PostgresMemoryClient` is lexical; the chat recall ranks through Hindsight
+(`docs/HINDSIGHT.md`). The embedding worker and its `world_model_embeddings`
+projection are removed; the table stays in the schema, and deletions still
+clean its old rows.
 
 The existing `MemoryService` keeps its public API stable while its default
-adapter is `PostgresMemoryClient`. The client trait still carries its historic
-name `Mem0Client`.
+adapter is `PostgresMemoryClient`, behind the provider trait `MemoryClient`.
 
 ### Knowledge Repository (Episodic Memory)
 
@@ -1202,7 +1203,7 @@ Not-found conditions are **not** signaled by exceptions — affected methods ret
 
 1. **Batching**: Multiple auto-memories are batched into single write
 2. **Async Ingestion**: Knowledge extraction runs asynchronously
-3. **Lazy Projection**: Graphiti/Knowledge projections are rebuilt asynchronously
+3. **Lazy Projection**: Hindsight/Knowledge projections are rebuilt asynchronously
 
 ### Query Patterns
 

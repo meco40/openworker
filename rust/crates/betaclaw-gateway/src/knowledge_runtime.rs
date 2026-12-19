@@ -42,7 +42,7 @@ use betaclaw_core::memory::service::{
     MemoryUpdateInput,
 };
 use betaclaw_core::memory::sqlite::client::SqliteMemoryClient;
-use betaclaw_core::memory::types::{Mem0Client, MemoryType};
+use betaclaw_core::memory::types::{MemoryClient, MemoryType};
 use betaclaw_core::messages_store::{
     Conversation, MessageRepositoryError, MessagesStore, StoredMessage,
 };
@@ -63,7 +63,7 @@ use betaclaw_core::personas::repository::PersonaRepository;
 use betaclaw_core::personas::PersonaWorkspace;
 use betaclaw_core::world_model::config::{resolve_world_model_config, WorldModelConfig};
 use betaclaw_core::world_model::db::PgExecutor;
-use betaclaw_core::world_model::mem0_policy::is_mem0_factual_write_blocked;
+use betaclaw_core::world_model::memory_policy::is_factual_memory_write_blocked;
 use tracing::warn;
 
 const MODEL_HUB_DB_FALLBACK: &str = "model-hub.db";
@@ -78,6 +78,7 @@ pub fn build_knowledge_runtime_loop(state: SharedState) -> KnowledgeRuntimeLoop 
     KnowledgeRuntimeLoop::new(KnowledgeRuntimeLoopOptions {
         enabled: knowledge_loop_enabled(&config),
         interval: Duration::from_millis(config.ingest_interval_ms.max(1) as u64),
+        wake_debounce: betaclaw_core::knowledge::runtime_loop::WAKE_DEBOUNCE,
         run_ingestion: task(state.clone(), run_ingestion_once),
         run_cleanup: Some(task(state.clone(), run_cleanup_once)),
         run_reconciliation: Some(task(state, run_reconciliation_once)),
@@ -232,7 +233,7 @@ impl IngestionPass {
         env: &HashMap<String, String>,
     ) -> Result<PassService<'_>, String> {
         let world_model_config = resolve_world_model_config(env);
-        let world_model_active = world_model_config.enabled || world_model_config.e2e_enabled;
+        let world_model_active = world_model_config.enabled;
         let executor =
             if world_model_active || configured_provider(env) == ConfiguredProvider::Postgres {
                 Some(
@@ -332,7 +333,7 @@ async fn build_memory_adapter(
     world_model_config: &WorldModelConfig,
     executor: Option<Arc<dyn PgExecutor>>,
 ) -> Option<Arc<KnowledgeMemoryAdapter>> {
-    let client: Result<Box<dyn Mem0Client + Send>, String> = match configured_provider(env) {
+    let client: Result<Box<dyn MemoryClient + Send>, String> = match configured_provider(env) {
         ConfiguredProvider::Postgres => {
             let executor = match executor {
                 Some(executor) => executor,
@@ -342,11 +343,11 @@ async fn build_memory_adapter(
                 },
             };
             Ok(Box::new(
-                crate::model_hub_embedding::canonical_memory_client(executor),
+                betaclaw_core::memory::postgres::PostgresMemoryClient::new(executor),
             ))
         }
         ConfiguredProvider::Sqlite => SqliteMemoryClient::new()
-            .map(|client| Box::new(client) as Box<dyn Mem0Client + Send>)
+            .map(|client| Box::new(client) as Box<dyn MemoryClient + Send>)
             .map_err(|error| error.to_string()),
     };
     match client {
@@ -406,7 +407,7 @@ impl MessageMemoryMarker for SyncMessagesStore {
 }
 
 struct KnowledgeMemoryAdapter {
-    client: Arc<Mutex<Box<dyn Mem0Client + Send>>>,
+    client: Arc<Mutex<Box<dyn MemoryClient + Send>>>,
     lifecycle: MemoryLifecycleBus,
 }
 
@@ -641,16 +642,15 @@ impl WorldModelPort for GatewayWorldModelPort {
             Self::Postgres(port) => port.config(),
             Self::Disabled(config) => WorldModelConfigView {
                 enabled: config.enabled,
-                e2e_enabled: config.e2e_enabled,
-                required: config.mode.is_required(),
+                required: config.mode.is_canonical(),
             },
         }
     }
 
-    fn is_mem0_factual_write_blocked(&self) -> bool {
+    fn is_factual_memory_write_blocked(&self) -> bool {
         match self {
-            Self::Postgres(port) => port.is_mem0_factual_write_blocked(),
-            Self::Disabled(config) => is_mem0_factual_write_blocked(config),
+            Self::Postgres(port) => port.is_factual_memory_write_blocked(),
+            Self::Disabled(config) => is_factual_memory_write_blocked(config),
         }
     }
 

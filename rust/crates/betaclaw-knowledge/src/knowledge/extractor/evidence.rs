@@ -250,6 +250,7 @@ agent spricht als Persona. user ist ihr Gesprächspartner. Anrede ist KEINE Teil
     }
     result.facts.retain(|f| evidence.contains_key(f));
     result.fact_subjects.retain(|f, _| evidence.contains_key(f));
+    result.fact_keys.retain(|f, _| evidence.contains_key(f));
     result.fact_evidence = evidence;
     Ok(())
 }

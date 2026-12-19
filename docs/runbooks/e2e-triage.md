@@ -24,8 +24,8 @@
 - On Windows, bind-mounted source can cause import and repository-scan timeouts.
   Reproduce using the same working-tree files in the container filesystem before
   changing application code or test timeouts.
-- Graphiti live tests require its configured Model-Hub adapter to be running;
-  Graphiti's health endpoint alone does not verify that the adapter is reachable.
+- Hindsight live tests require the `p1-graphiti` Model-Hub adapter to be running;
+  the Hindsight health endpoint alone does not verify that the adapter is reachable.
 
 ## 4. Decision
 

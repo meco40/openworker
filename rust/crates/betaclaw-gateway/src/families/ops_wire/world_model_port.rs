@@ -1,6 +1,8 @@
 //! World-Model health and metrics of the ops family.
 //!
-//! Ports the body of `app/api/health/world-model/route.ts` (checks 1 to 9;
+//! Ports the body of `app/api/health/world-model/route.ts` (checks 1 to 9
+//! without check 6, the removed embedding coverage, and check 7, the removed
+//! Graphiti probe;
 //! `health.rs` sets the status code from the body) and the `getWorldModelMetrics()`
 //! projection that `app/api/control-plane/metrics/route.ts` copies into its
 //! `worldModel` field. The figures come from `betaclaw_core::world_model::metrics`,
@@ -20,24 +22,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::world_model::config::{resolve_world_model_config, WorldModelConfig};
 use betaclaw_core::world_model::db::{
     BoxFuture, PgError, PgExecutor, PgQueryResult, PgSession, PgStatement, UnconfiguredPgExecutor,
 };
 use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
-use betaclaw_core::world_model::embeddings::provider::configured_embedding_provider;
-use betaclaw_core::world_model::graphiti::client::GraphitiRestClient;
 use betaclaw_core::world_model::metrics::{
     collect_world_model_metrics, counted, evaluate_world_model_alerts, get_world_model_metrics,
-    metrics_from_raw, world_model_health_status, GraphitiHealthCheck, WorldModelHealthStatus,
+    metrics_from_raw, world_model_health_status, WorldModelHealthStatus,
     DEFAULT_WM_ALERT_THRESHOLDS,
 };
 use serde_json::{json, Map, Value};
 
 use super::now_iso;
 use super::ports::{PortFuture, WorldModelPort};
-use crate::model_hub_transport::ReqwestTransport;
 use crate::scheduler_runtime::DEFAULT_AUTOMATION_LEASE_TTL_MS;
 
 /// How long one health or metrics query waits for a connection. `pg` has no
@@ -103,77 +101,36 @@ EXTRACT(EPOCH FROM (NOW() - MIN(created_at)))::text AS oldest_age_seconds
 FROM world_model_outbox_events
 WHERE status IN ('pending', 'failed')";
 
-/// Check 6 of the route: the canonical targets that have no embedding row.
-const SQL_EMBEDDING_COVERAGE: &str = "SELECT
-COUNT(*) AS total,
-COUNT(*) FILTER (WHERE NOT EXISTS (
-SELECT 1 FROM world_model_embeddings e
-WHERE e.target_type = targets.target_type AND e.target_id = targets.target_id
-)) AS without_embedding
-FROM (
-SELECT 'observation'::text AS target_type, id::text AS target_id
-FROM world_model_observations
-UNION ALL
-SELECT 'assertion'::text, id::text FROM world_model_assertions
-WHERE status = 'active' AND known_to IS NULL
-UNION ALL
-SELECT 'event'::text, id::text FROM world_model_events
-UNION ALL
-SELECT 'task'::text, id::text FROM world_model_tasks
-UNION ALL
-SELECT 'entity'::text, id::text FROM world_model_entities
-UNION ALL
-SELECT 'memory'::text, id::text FROM world_model_memory_items
-WHERE deleted_at IS NULL
-) AS targets";
-
 /// World-Model port: the health body and the control-plane projection.
 pub struct WorldModelHealth {
     executor: Arc<dyn PgExecutor>,
     config: WorldModelConfig,
-    graphiti: Arc<dyn GraphitiHealthCheck>,
-    embedding_provider_configured: bool,
     /// `AUTOMATION_LEASE_TTL_MS`, read once at startup (route.ts check 8).
     lease_ttl_ms: i64,
+    /// Probe the Hindsight service in canonical mode. Off in unit tests.
+    probe_hindsight: bool,
 }
 
 impl WorldModelHealth {
-    pub fn new(
-        executor: Arc<dyn PgExecutor>,
-        config: WorldModelConfig,
-        graphiti: Arc<dyn GraphitiHealthCheck>,
-        embedding_provider_configured: bool,
-    ) -> Self {
+    pub fn new(executor: Arc<dyn PgExecutor>, config: WorldModelConfig) -> Self {
         Self {
             executor,
             config,
-            graphiti,
-            embedding_provider_configured,
             lease_ttl_ms: DEFAULT_AUTOMATION_LEASE_TTL_MS,
+            probe_hindsight: false,
         }
     }
 
-    /// The wiring of `assemble`: the configuration and the embedding provider from
-    /// `process.env`, the Graphiti client, and a lazy PostgreSQL pool when configured.
+    /// The wiring of `assemble`: the configuration from `process.env`, and a lazy
+    /// PostgreSQL pool when configured.
     pub fn from_process_env() -> Self {
         let env: HashMap<String, String> = std::env::vars().collect();
         let config = resolve_world_model_config(&env);
-        let transport: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
-        let embedding_provider_configured = configured_embedding_provider(
-            &env,
-            Arc::clone(&transport),
-            Some(&|| {
-                crate::model_hub_embedding::model_hub_embedding_provider(reqwest::Client::new())
-            }),
-        )
-        .is_some();
-        let graphiti = Arc::new(GraphitiRestClient::from_env(transport));
-        let executor: Arc<dyn PgExecutor> =
-            if (config.enabled || config.e2e_enabled) && !config.database_url.is_empty() {
-                Arc::new(LazyPgExecutor::new(&config))
-            } else {
-                Arc::new(UnconfiguredPgExecutor)
-            };
+        let executor: Arc<dyn PgExecutor> = if (config.enabled) && !config.database_url.is_empty() {
+            Arc::new(LazyPgExecutor::new(&config))
+        } else {
+            Arc::new(UnconfiguredPgExecutor)
+        };
         let lease_ttl_ms = std::env::var("AUTOMATION_LEASE_TTL_MS")
             .ok()
             .and_then(|value| value.trim().parse::<i64>().ok())
@@ -181,16 +138,17 @@ impl WorldModelHealth {
             .unwrap_or(DEFAULT_AUTOMATION_LEASE_TTL_MS);
         Self {
             lease_ttl_ms,
-            ..Self::new(executor, config, graphiti, embedding_provider_configured)
+            probe_hindsight: true,
+            ..Self::new(executor, config)
         }
     }
 
     /// `GET /api/health/world-model` without the status code (`route.ts`, checks 1
-    /// to 7 and 9).
+    /// to 5, 8 and 9).
     async fn report(&self, scheduler: Result<Value, String>) -> Value {
         let config = &self.config;
         let mode = config.mode.as_str();
-        if !config.enabled && !config.e2e_enabled {
+        if !config.enabled {
             return json!({
                 "status": "unavailable",
                 "mode": mode,
@@ -313,58 +271,6 @@ impl WorldModelHealth {
         };
         checks.insert("outbox".into(), outbox);
 
-        // Check 6: embedding coverage and the configured provider.
-        let embeddings = match executor
-            .query(PgStatement::new(SQL_EMBEDDING_COVERAGE))
-            .await
-        {
-            Ok(result) => {
-                let row = result.first();
-                let total = counted(row, "total");
-                let without = counted(row, "without_embedding");
-                let mostly_missing = total > 0.0 && without / total > 0.5;
-                let healthy = !mostly_missing && self.embedding_provider_configured;
-                if !healthy {
-                    degrade(&mut overall);
-                }
-                let provider = if self.embedding_provider_configured {
-                    "configured"
-                } else {
-                    "missing"
-                };
-                check(
-                    level(healthy),
-                    format!(
-                        "{}/{} canonical targets embedded; provider={provider}",
-                        total - without,
-                        total
-                    ),
-                )
-            }
-            Err(_) => {
-                degrade(&mut overall);
-                check("degraded", "embedding check failed")
-            }
-        };
-        checks.insert("embeddings".into(), embeddings);
-
-        // Check 7: Graphiti, when the shadow or the backend flag is on.
-        let graphiti = if config.graphiti_shadow_enabled || config.graphiti_backend_enabled {
-            let probe = self.graphiti.probe().await;
-            if !probe.reachable {
-                degrade(&mut overall);
-            }
-            let detail = if probe.reachable {
-                format!("reachable, latency={}ms", probe.latency_ms)
-            } else {
-                probe.error.unwrap_or_else(|| "unreachable".to_string())
-            };
-            check(level(probe.reachable), detail)
-        } else {
-            check("ok", "shadow disabled")
-        };
-        checks.insert("graphiti".into(), graphiti);
-
         // Check 8: automation scheduler lease/heartbeat (route.ts check 8). A lease
         // older than twice its TTL is degraded; a failed read is unavailable.
         let scheduler = match scheduler {
@@ -393,6 +299,26 @@ impl WorldModelHealth {
         };
         checks.insert("scheduler".into(), scheduler);
 
+        // Check 6: canonical recall needs the Hindsight service. Without it every
+        // recall fails, so the report degrades.
+        if self.probe_hindsight && config.mode.is_canonical() {
+            let reachable = match crate::hindsight::Hindsight::shared() {
+                Ok(client) => client.reachable().await,
+                Err(_) => false,
+            };
+            if !reachable {
+                degrade(&mut overall);
+            }
+            checks.insert(
+                "hindsight".into(),
+                if reachable {
+                    check("ok", "reachable")
+                } else {
+                    check("unavailable", "Hindsight is not reachable")
+                },
+            );
+        }
+
         // Check 9: mode.
         checks.insert("mode".into(), check("ok", mode));
 
@@ -418,12 +344,10 @@ impl WorldModelHealth {
     }
 
     /// The fields of `getWorldModelMetrics()` that the control-plane route copies
-    /// (`route.ts`, `worldModelMetrics`). `graphitiReachable` is present only when
-    /// the shadow probe ran, as the TypeScript object omits an unset property.
+    /// (`route.ts`, `worldModelMetrics`).
     async fn metrics_projection(&self) -> Value {
-        let metrics =
-            get_world_model_metrics(&*self.executor, &self.config, None, &*self.graphiti).await;
-        let mut body = json!({
+        let metrics = get_world_model_metrics(&*self.executor, &self.config, None).await;
+        json!({
             "mode": metrics.mode,
             "status": world_model_health_status(&metrics).as_str(),
             "pendingObservations": metrics.pending_observations,
@@ -432,12 +356,7 @@ impl WorldModelHealth {
             "dueOpenLoops": metrics.due_open_loops,
             "projectionLagMs": metrics.projection_lag_ms,
             "embeddingsTotal": metrics.embeddings_total,
-        });
-        if let (Some(reachable), Some(fields)) = (metrics.graphiti_reachable, body.as_object_mut())
-        {
-            fields.insert("graphitiReachable".to_string(), Value::Bool(reachable));
-        }
-        body
+        })
     }
 }
 
@@ -474,7 +393,6 @@ fn degrade(overall: &mut &'static str) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     use axum::http::{Method, StatusCode};
@@ -482,8 +400,6 @@ mod tests {
         BoxFuture, PgError, PgExecutor, PgQueryResult, PgRow, PgSession, PgStatement,
         UnconfiguredPgExecutor,
     };
-    use betaclaw_core::world_model::graphiti::client::GraphitiHealthStatus;
-    use betaclaw_core::world_model::metrics::GraphitiHealthCheck;
     use betaclaw_core::world_model::mode::WorldModelMode;
     use serde_json::json;
 
@@ -555,42 +471,7 @@ mod tests {
                 "without_text",
                 rows(json!({ "total": "10", "without_text": "0" })),
             ),
-            (
-                "without_embedding",
-                rows(json!({ "total": "10", "without_embedding": "0" })),
-            ),
         ]
-    }
-
-    /// A probe double that counts its calls.
-    struct Probe {
-        status: GraphitiHealthStatus,
-        calls: AtomicUsize,
-    }
-
-    impl Probe {
-        fn calls(&self) -> usize {
-            self.calls.load(Ordering::SeqCst)
-        }
-    }
-
-    impl GraphitiHealthCheck for Probe {
-        fn probe<'a>(&'a self) -> BoxFuture<'a, GraphitiHealthStatus> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let status = self.status.clone();
-            Box::pin(async move { status })
-        }
-    }
-
-    fn probe_with(reachable: bool, error: Option<&str>) -> Arc<Probe> {
-        Arc::new(Probe {
-            status: GraphitiHealthStatus {
-                reachable,
-                latency_ms: 4,
-                error: error.map(str::to_string),
-            },
-            calls: AtomicUsize::new(0),
-        })
     }
 
     /// `getAutomationService().getMetrics()` with a lease renewed 2 s ago.
@@ -604,11 +485,10 @@ mod tests {
         }))
     }
 
-    fn config(enabled: bool, shadow: bool) -> WorldModelConfig {
+    fn config(enabled: bool) -> WorldModelConfig {
         WorldModelConfig {
             enabled,
             mode: WorldModelMode::Canonical,
-            graphiti_shadow_enabled: shadow,
             ..WorldModelConfig::default()
         }
     }
@@ -616,14 +496,13 @@ mod tests {
     fn port(
         answers: Vec<(&'static str, Result<PgQueryResult, PgError>)>,
         config: WorldModelConfig,
-        graphiti: Arc<dyn GraphitiHealthCheck>,
     ) -> WorldModelHealth {
-        WorldModelHealth::new(Arc::new(Fixtures(answers)), config, graphiti, true)
+        WorldModelHealth::new(Arc::new(Fixtures(answers)), config)
     }
 
     #[tokio::test]
     async fn a_healthy_installation_reports_every_check_ok() {
-        let wm = port(healthy(), config(true, false), probe_with(true, None));
+        let wm = port(healthy(), config(true));
         let body = wm.health(lease_ok()).await.expect("the port answers");
         assert_eq!(body["status"], "healthy");
         assert_eq!(body["mode"], "canonical");
@@ -650,14 +529,8 @@ mod tests {
             body["checks"]["outbox"],
             json!({ "status": "ok", "detail": "pending=2, failed=0" })
         );
-        assert_eq!(
-            body["checks"]["embeddings"],
-            json!({ "status": "ok", "detail": "10/10 canonical targets embedded; provider=configured" })
-        );
-        assert_eq!(
-            body["checks"]["graphiti"],
-            json!({ "status": "ok", "detail": "shadow disabled" })
-        );
+        assert!(body["checks"].get("embeddings").is_none());
+        assert!(body["checks"].get("graphiti").is_none());
         assert_eq!(
             body["checks"]["mode"],
             json!({ "status": "ok", "detail": "canonical" })
@@ -673,7 +546,7 @@ mod tests {
             "deadLetterRuns": 1,
             "leaseAgeSeconds": 61,
         }));
-        let wm = port(healthy(), config(true, false), probe_with(true, None));
+        let wm = port(healthy(), config(true));
         let body = wm.health(stale).await.expect("the port answers");
         assert_eq!(body["status"], "degraded");
         assert_eq!(
@@ -687,7 +560,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_scheduler_read_is_unavailable_and_degrades() {
-        let wm = port(healthy(), config(true, false), probe_with(true, None));
+        let wm = port(healthy(), config(true));
         let body = wm
             .health(Err("automation database is locked".to_string()))
             .await
@@ -707,7 +580,7 @@ mod tests {
             "world_model_projection_pending",
             rows(json!({ "pending": "4", "failed": "2" })),
         ));
-        let wm = port(answers, config(true, false), probe_with(true, None));
+        let wm = port(answers, config(true));
         let body = wm.health(lease_ok()).await.expect("the port answers");
         assert_eq!(body["status"], "degraded");
         assert_eq!(
@@ -722,12 +595,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_pool_the_report_is_unhealthy_and_the_figures_are_zero() {
-        let wm = WorldModelHealth::new(
-            Arc::new(UnconfiguredPgExecutor),
-            config(true, false),
-            probe_with(true, None),
-            true,
-        );
+        let wm = WorldModelHealth::new(Arc::new(UnconfiguredPgExecutor), config(true));
         let body = wm.health(lease_ok()).await.expect("the port answers");
         assert_eq!(body["status"], "unhealthy");
         assert_eq!(body["checks"]["postgresql"]["status"], "unavailable");
@@ -743,15 +611,11 @@ mod tests {
             body["checks"]["outbox"],
             json!({ "status": "degraded", "detail": "outbox check failed" })
         );
-        assert_eq!(
-            body["checks"]["embeddings"],
-            json!({ "status": "degraded", "detail": "embedding check failed" })
-        );
     }
 
     #[tokio::test]
     async fn a_disabled_world_model_is_unavailable_and_runs_no_check() {
-        let wm = port(healthy(), config(false, false), probe_with(true, None));
+        let wm = port(healthy(), config(false));
         let body = wm.health(lease_ok()).await.expect("the port answers");
         assert_eq!(
             body,
@@ -765,21 +629,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_graphiti_probe_degrades_the_report_when_shadow_is_on() {
-        let probe = probe_with(false, Some("connection refused"));
-        let wm = port(healthy(), config(true, true), probe.clone());
-        let body = wm.health(lease_ok()).await.expect("the port answers");
-        assert_eq!(body["status"], "degraded");
-        assert_eq!(
-            body["checks"]["graphiti"],
-            json!({ "status": "degraded", "detail": "connection refused" })
-        );
-        assert_eq!(probe.calls(), 1);
-    }
-
-    #[tokio::test]
     async fn the_control_plane_projection_carries_the_route_fields() {
-        let wm = port(healthy(), config(true, false), probe_with(true, None));
+        let wm = port(healthy(), config(true));
         let body = wm.metrics().await.expect("the port answers");
         assert_eq!(
             body,
@@ -797,24 +648,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_projection_reports_graphiti_only_when_the_shadow_probe_ran() {
-        let probe = probe_with(false, Some("down"));
-        let wm = port(healthy(), config(true, true), probe.clone());
-        let body = wm.metrics().await.expect("the port answers");
-        assert_eq!(body["graphitiReachable"], false);
-        assert_eq!(probe.calls(), 1);
-    }
-
-    #[tokio::test]
     async fn the_route_answers_503_for_an_unhealthy_report() {
         let scratch = scratch();
         let state = state_in(&scratch);
         let mut services = services_with_env(&scratch, &[]);
         services.world_model = Arc::new(WorldModelHealth::new(
             Arc::new(UnconfiguredPgExecutor),
-            config(true, false),
-            probe_with(true, None),
-            true,
+            config(true),
         ));
         let services = Arc::new(services);
         let (status, body) = send(
@@ -835,8 +675,7 @@ mod tests {
         let scratch = scratch();
         let state = state_in(&scratch);
         let mut services = services_with_env(&scratch, &[]);
-        services.world_model =
-            Arc::new(port(healthy(), config(true, false), probe_with(true, None)));
+        services.world_model = Arc::new(port(healthy(), config(true)));
         // A healthy installation has a running scheduler, so its lease is fresh.
         let now = chrono::Utc::now().to_rfc3339();
         services
@@ -862,7 +701,7 @@ mod tests {
 
     #[tokio::test]
     async fn lazy_pg_executor_fails_concurrent_queries_within_one_timeout() {
-        let mut cfg = config(true, false);
+        let mut cfg = config(true);
         // A non-routable address: the TCP connect hangs instead of being refused.
         cfg.database_url = "postgresql://u:p@10.255.255.1:5432/x".to_string();
         let lazy = LazyPgExecutor::new(&cfg);

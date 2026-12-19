@@ -96,9 +96,7 @@ const SQL_RELATION_REPLAY: &str =
          LIMIT 1";
 const SQL_SUPERSEDE_RELATIONS: &str = "UPDATE world_model_entity_relations SET known_to = $5
        WHERE user_id = $1 AND persona_id = $2 AND workspace_id = $3 AND source_entity_id = $4
-         AND relation_type = $6 AND known_to IS NULL
-         AND (target_entity_id = $7 OR lower(relation_type) NOT IN
-              ('bruder von','schwester von','mutter von','vater von','sohn von','tochter von'))
+         AND relation_type = $6 AND known_to IS NULL AND (target_entity_id = $7 OR $8)
        RETURNING id";
 const SQL_INSERT_RELATION: &str = "INSERT INTO world_model_entity_relations
         (user_id, persona_id, workspace_id, source_entity_id, target_entity_id, relation_type,
@@ -311,6 +309,9 @@ pub(crate) async fn insert_relation_in<E: From<PgError> + Send + 'static>(
                 PgValue::text(now.as_str()),
                 PgValue::text(input.relation_type.as_str()),
                 PgValue::text(input.target_entity_id.as_str()),
+                PgValue::boolean(crate::world_model::vocabulary::is_single_valued_relation(
+                    &input.relation_type,
+                )),
             ],
         ))
         .await

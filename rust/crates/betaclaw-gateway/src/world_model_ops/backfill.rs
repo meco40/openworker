@@ -332,9 +332,9 @@ async fn backfill(
     stats: &mut BackfillStats,
 ) -> Result<(), String> {
     let config = load_config();
-    if !config.enabled && !config.e2e_enabled {
+    if !config.enabled {
         stats.errors.push(
-            "World Model is disabled; backfill was not executed. Set WORLD_MODEL_ENABLED=true or WORLD_MODEL_E2E=true."
+            "World Model is disabled; backfill was not executed. Set WORLD_MODEL_MODE=canonical."
                 .to_string(),
         );
         return Ok(());

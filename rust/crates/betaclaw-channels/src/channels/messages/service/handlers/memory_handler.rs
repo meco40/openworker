@@ -29,7 +29,7 @@ pub struct MemoryStoreRequest {
 pub trait MemoryWritePort: Send + Sync {
     /// `isMem0FactualWriteBlocked()`. The canonical world-model configuration
     /// decides this, and the adapter holds it.
-    fn is_mem0_factual_write_blocked(&self) -> bool;
+    fn is_factual_memory_write_blocked(&self) -> bool;
     /// `getMemoryService().storeMemory(...)`.
     fn store_memory<'a>(&'a self, request: MemoryStoreRequest) -> BoxFuture<'a, PortResult<()>>;
 }
@@ -96,7 +96,7 @@ pub async fn handle_memory_save(
             .await;
         }
     };
-    if memory.is_mem0_factual_write_blocked() {
+    if memory.is_factual_memory_write_blocked() {
         return reply_only(
             sink,
             params,

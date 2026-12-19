@@ -30,7 +30,7 @@
 //!
 //! `db`, `repositories/*`, `services/*` (event/observation/assertion/action/
 //! canonical-task/prospective/open-loop/standing-intent/correction/entity),
-//! `projector/*`, `retrieval/*`, `embeddings/*`, `graphiti/*`, `outboxDispatcher`,
+//! `projector/*`, `retrieval/*`, `embeddings/*`, `outboxDispatcher`,
 //! `bridge`, `runtime/*`, `consolidation/*`. Each is available as
 //! `crate::world_model::<module>`.
 
@@ -53,4 +53,4 @@ pub use crate::world_model::data_lifecycle::{
     purge_world_model_retention, restore_world_model_scope, retention_cutoff_days,
 };
 // `export { isMem0PrimaryMemory, … }` (`worldModel.ts:152-158`).
-pub use crate::world_model::mem0_policy::*;
+pub use crate::world_model::memory_policy::*;
