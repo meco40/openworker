@@ -299,7 +299,6 @@ dependencies = [
 name = "betaclaw-gateway"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "axum",
  "base64 0.23.1",
  "betaclaw-core",
@@ -309,7 +308,6 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "mime_guess",
  "reqwest",
  "rusqlite",
  "sad-chrono",

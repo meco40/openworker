@@ -60,6 +60,26 @@ use crate::world_model::db::{
     BoxFuture, PgError, PgExecutor, PgQueryResult, PgRow, PgSession, PgStatement, PgValue,
 };
 
+/// Dedicated connection so LISTEN never consumes a worker pool slot.
+pub async fn watch_hindsight_changes(url: String, wake: tokio::sync::watch::Sender<bool>) {
+    loop {
+        if let Ok(mut listener) = sqlx_postgres::PgListener::connect(&url).await {
+            listener.eager_reconnect(false);
+            if listener.listen("wm_hindsight_changed").await.is_ok() {
+                // Recheck after connecting, including changes missed during a disconnect.
+                while wake.send(true).is_ok() {
+                    if !matches!(listener.try_recv().await, Ok(Some(_))) {
+                        break;
+                    }
+                }
+            }
+        }
+        wake.send_if_modified(std::mem::take);
+        tracing::warn!("Hindsight listener unavailable, using polling");
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    }
+}
+
 /// The pool settings the TypeScript passes to `new Pool(...)` (`db.ts:89-93`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PgPoolSettings {

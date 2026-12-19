@@ -335,6 +335,8 @@ automatischen Timer-Aufruf nach einem Fehler. Ein realer Rückstand von 22
 Nachrichten wurde nach dem automatischen Scheduler-Start vollständig
 verarbeitet. Beide Datenbanken meldeten denselben Verarbeitungsstand.
 
+2026-12-18 – Migration 023 verschiebt die Reservierung für [Hindsight](HINDSIGHT.md) in eine RLS-gebundene Funktion. Der Scheduler nutzt PostgreSQL-Benachrichtigungen und adaptive Prüfintervalle. Tests prüfen die Intervalle sowie Benachrichtigung, Bereichstrennung und einmalige Reservierung auf einer isolierten Datenbank.
+
 2026-12-15 – Migration 022 ergänzt die Bewertung der Belege, sechs Gedächtnisarten, Synchronisierungsstatus und reversible Archivierung. Das Gateway prüft Revisionen und gewichtet den Kontext. Der Graph bündelt gleichartige Beziehungen. Die isolierten [Hindsight-Tests](HINDSIGHT.md) prüfen auch den Lebenszyklus und die Benutzergrenzen über HTTP.
 
 2026-12-15 – Migration 021 registriert neue Belege für [Hindsight](HINDSIGHT.md).

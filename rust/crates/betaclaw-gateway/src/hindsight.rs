@@ -299,22 +299,7 @@ impl Hindsight {
     async fn sync_one(&self, db: &dyn PgExecutor, scope: &NormalizedScope) -> Result<bool> {
         // One scope per request. Failed batches are retried individually, so
         // a rejected document cannot block unrelated records.
-        let claim=format!("WITH candidate AS (
-            SELECT document_id,revision,content,stamp,kind,failures,(fingerprint<>'' OR lease IS NOT NULL OR failures>0) AS remove
-            FROM world_model_hindsight_current JOIN
-              (SELECT user_id,persona_id,workspace_id,document_id,failures FROM world_model_hindsight) f
-              USING(user_id,persona_id,workspace_id,document_id)
-            WHERE {SCOPE} AND revision IS DISTINCT FROM fingerprint AND (retry_at IS NULL OR retry_at<=now())
-            ORDER BY (revision='') DESC, retry_at NULLS FIRST, document_id LIMIT 6),
-          selected AS (SELECT * FROM candidate WHERE
-             CASE WHEN EXISTS (SELECT 1 FROM candidate WHERE failures>0)
-             THEN document_id=(SELECT min(document_id) FROM candidate WHERE failures>0)
-             ELSE true END)
-          UPDATE world_model_hindsight h SET lease=gen_random_uuid(),retry_at=now()+interval '3 minutes',fingerprint=NULL
-          FROM selected c WHERE h.user_id=$1 AND h.persona_id=$2 AND h.workspace_id=$3
-          AND h.document_id=c.document_id AND (h.retry_at IS NULL OR h.retry_at<=now())
-          RETURNING h.document_id,h.lease::text,c.revision,c.content,c.stamp,c.kind,c.remove");
-        let batch = rows(db, scope, &claim, vec![]).await?;
+        let batch = rows(db, scope, CLAIM, vec![]).await?;
         if batch.is_empty() {
             return Ok(false);
         }
@@ -381,9 +366,22 @@ fn migration_scopes() -> Result<Vec<betaclaw_core::world_model::scope::WorldMode
         .collect())
 }
 
+const CLAIM: &str = "SELECT * FROM wm_hindsight_claim($1,$2,$3)";
+
+fn poll_delay(busy: bool, listening: bool, previous: Duration) -> Duration {
+    if busy {
+        Duration::from_millis(150)
+    } else if listening {
+        (previous * 2).clamp(Duration::from_secs(5), Duration::from_secs(30))
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
 pub(crate) fn start(
     db: Arc<dyn PgExecutor>,
     scopes: ScopeProvider,
+    database_url: String,
 ) -> crate::background::BackgroundTask {
     let (stop, mut signal) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move {
@@ -395,7 +393,15 @@ pub(crate) fn start(
             }
         };
         let client = Arc::new(client);
+        let (wake, mut changes) = tokio::sync::watch::channel(false);
+        let mut listener = tokio::task::JoinSet::new();
+        listener.spawn(betaclaw_core::world_model::driver::watch_hindsight_changes(
+            database_url,
+            wake,
+        ));
+        let mut delay = Duration::ZERO;
         loop {
+            let listening = *changes.borrow_and_update();
             let mut busy = false;
             let mut queue = scopes().await;
             match migration_scopes() {
@@ -427,9 +433,11 @@ pub(crate) fn start(
                     _ => tracing::error!("Hindsight worker interrupted"),
                 }
             }
+            delay = poll_delay(busy, listening, delay);
             tokio::select! {
                 _=signal.changed()=>return,
-                _=tokio::time::sleep(Duration::from_millis(if busy{150}else{5000}))=>{}
+                Ok(()) = changes.changed(), if !busy => delay = Duration::ZERO,
+                _=tokio::time::sleep(delay)=>{}
             }
         }
     });

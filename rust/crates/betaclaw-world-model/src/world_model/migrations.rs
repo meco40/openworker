@@ -527,7 +527,8 @@ mod tests {
         );
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
         let files = migration_files(&fixtures).expect("the moved migrations");
-        assert_eq!(files.len(), 22, "all 22 migration files");
+        assert_eq!(files.len(), 23, "all 23 migration files");
+        assert_eq!(files[22].0, "023_hindsight_sync");
         assert_eq!(files[21].0, "022_memory_policy");
         assert_eq!(files[20].0, "021_hindsight");
         assert_eq!(files[0].0, "001_world_model");

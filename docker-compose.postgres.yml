@@ -1,6 +1,8 @@
 services:
   world-model-postgres:
     image: pgvector/pgvector:pg17
+    command:
+      ['postgres', '-c', 'shared_preload_libraries=pg_stat_statements', '-c', 'log_lock_waits=on']
     container_name: betaclaw-world-model-postgres
     restart: unless-stopped
     environment:

@@ -136,6 +136,23 @@ Hindsight speichert die Inhalte lokal und verwendet den konfigurierten Model Hub
 
 Die Verarbeitung erfolgt asynchron. Ein Auftrag wird für drei Minuten reserviert. Bis zu drei Bereiche laufen parallel, mit höchstens sechs Belegen je Auftrag. Fehler werden einzeln mit wachsender Pause (30 Sekunden bis eine Stunde) wiederholt. Der Scheduler prüft Dokument-ID, Bank, Revision und eine positive Anzahl an Speichereinheiten, bevor er den Auftrag quittiert. Beim Korrigieren wird dieselbe Dokument-ID aktualisiert. Ein gelöschter oder abgelaufener Beleg fehlt sofort in der zugelassenen Ergebnismenge. Das Entfernen aus Hindsight folgt beim nächsten erfolgreichen Durchlauf. Historie und Backups unterliegen eigenen Aufbewahrungsregeln. Der Scheduler spielt keine alten Graphiti-Fehler erneut ab.
 
+## Synchronisierung und Messung
+
+Migration 023 muss vor dem neuen Scheduler laufen. Die Funktion `wm_hindsight_claim` nutzt die Rechte des Aufrufers und den bestehenden RLS-Kontext. Nur während dieses Aufrufs bevorzugt PostgreSQL Hash- und Merge-Joins. Der Scheduler benötigt eine zusätzliche direkte PostgreSQL-Verbindung für `LISTEN wm_hindsight_changed`. Ein Transaktionspool ohne Sitzungsbindung eignet sich dafür nicht.
+
+Neue Registrierungen, Änderungen und Löschungen an den Quellen sowie Anheften und Archivieren lösen nach dem Commit eine Nachricht ohne Nutzdaten aus. Sie weckt den Scheduler für die bekannten Bereiche. Mehrere Signale können zusammenfallen. Solange Arbeit anfällt, folgt der nächste Durchlauf nach 150 ms. Im Leerlauf steigen die Abstände über 5, 10 und 20 auf 30 Sekunden. Das erfasst auch Zeitabläufe und verpasste Nachrichten. Bei erkanntem Verbindungsverlust prüft der Scheduler alle 5 Sekunden und versucht alle 30 Sekunden, die Verbindung wiederherzustellen.
+
+Beide Compose-Konfigurationen laden `pg_stat_statements` beim PostgreSQL-Start und aktivieren `log_lock_waits`. Nach einem Backup den Datenbankdienst mit der neuen Konfiguration neu erstellen und erst dann migrieren. Migration 023 aktiviert die vorgeladene Erweiterung als Superuser. Bei externer Administration oder späterer Aktivierung führt der Datenbankadministrator einmal `CREATE EXTENSION IF NOT EXISTS pg_stat_statements` in der Zieldatenbank aus. Wartezeiten über `deadlock_timeout` erscheinen im PostgreSQL-Log. Zugriff auf Logs und Abfragetexte auf Administratoren beschränken.
+
+Diese Abfrage liefert kumulierte Werte seit dem Statistikstart oder letzten Reset. Für die Abfragerate die Differenz von `calls` zwischen zwei Messzeitpunkten verwenden.
+
+```sql
+SELECT calls, mean_exec_time, max_exec_time, total_exec_time
+FROM pg_stat_statements
+WHERE dbid = (SELECT oid FROM pg_database WHERE datname=current_database())
+  AND query ILIKE 'SELECT * FROM wm_hindsight_claim%';
+```
+
 ## Bestandsübernahme
 
 Für den nativen lokalen Stack inventarisiert `pwsh -File scripts/hindsight-local-inventory.ps1` alle Benutzer der kanonischen Datenbank. Ohne Schalter endet der Testlauf mit Rollback. Nach Backup und Freigabe registriert `-Apply` aktive, konfliktfreie Belege samt Duplikaten. Die Zuordnung bleibt unverändert. Der Scheduler liest zusätzlich die geschützte lokale Datei `.local/rust-dev/hindsight-scopes.json`. Sie enthält IDs und gehört weder in Git noch in öffentliche Protokolle. Andere Installationen können den Pfad über `HINDSIGHT_SCOPE_FILE` angeben. Ohne passende Benutzer-, Persona- und Workspace-ID sind alte Belege im aktuellen Chat unsichtbar.

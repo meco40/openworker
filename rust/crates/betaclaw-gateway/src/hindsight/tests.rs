@@ -1,6 +1,56 @@
 use super::*;
 use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
 
+#[test]
+fn idle_backoff_resets_on_work_or_disconnect() {
+    let mut delay = Duration::ZERO;
+    for seconds in [5, 10, 20, 30, 30] {
+        delay = poll_delay(false, true, delay);
+        assert_eq!(delay, Duration::from_secs(seconds));
+    }
+    assert_eq!(poll_delay(false, false, delay), Duration::from_secs(5));
+    assert_eq!(poll_delay(true, true, delay), Duration::from_millis(150));
+}
+
+#[tokio::test]
+#[ignore = "Uses disposable PostgreSQL on the isolated smoke port"]
+async fn notification_and_scoped_claim() {
+    let url = "postgresql://world_model_worker@127.0.0.1:55394/postgres";
+    let db = SqlxPgExecutor::connect(&PgPoolSettings {
+        database_url: url.into(),
+        pool_max: 2,
+        pool_idle_timeout_ms: 10000,
+    })
+    .await
+    .unwrap();
+    let (wake, mut changes) = tokio::sync::watch::channel(false);
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(betaclaw_core::world_model::driver::watch_hindsight_changes(
+        url.into(),
+        wake,
+    ));
+    tokio::time::timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(*changes.borrow());
+    let s = scope("fixture", &uuid::Uuid::new_v4().to_string(), "");
+    rows(&db,&s,"INSERT INTO world_model_memory_items (user_id,persona_id,workspace_id,memory_type,content) VALUES ($1,$2,$3,'fact','Test')",vec![]).await.unwrap();
+    let started = tokio::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(2), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(*changes.borrow());
+    eprintln!("commit response to wake: {:?}", started.elapsed());
+    let other = scope("fixture", &s.persona_id, "other");
+    assert!(rows(&db, &other, CLAIM, vec![]).await.unwrap().is_empty());
+    let batch = rows(&db, &s, CLAIM, vec![]).await.unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0]["content"], "Test");
+    assert!(rows(&db, &s, CLAIM, vec![]).await.unwrap().is_empty());
+}
+
 fn scope(u: &str, p: &str, w: &str) -> NormalizedScope {
     NormalizedScope {
         user_id: u.into(),

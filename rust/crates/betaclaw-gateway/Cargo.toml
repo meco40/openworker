@@ -25,17 +25,15 @@ path = "src/bin/betaclaw-scheduler.rs"
 [dependencies]
 betaclaw-core = { path = "../betaclaw-core" }
 
-aes-gcm = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
-futures-util = "0.3"
+futures-util = { workspace = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
-mime_guess = { workspace = true }
 reqwest = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
@@ -51,9 +49,6 @@ tracing = { workspace = true }
 url = { workspace = true }
 tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true }
 
 [[test]]
 name = "gateway_http"

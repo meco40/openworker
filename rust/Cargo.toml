@@ -11,7 +11,6 @@ publish = false
 
 [workspace.dependencies]
 aes-gcm = "0.11"
-anyhow = "1"
 axum = { version = "0.8", features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.23"
 bytes = "1"
@@ -36,7 +35,6 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "server", "tokio"] }
-mime_guess = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream", "charset", "http2"] }
 # Needed by the Memory modules (word boundaries, alternation and status-code
 # patterns in `memory/poisoning.rs`, `memory/subject.rs`, `memory/mem0.rs`,

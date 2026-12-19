@@ -57,6 +57,8 @@ services:
       HINDSIGHT_API_LLM_BASE_URL: http://gateway:3000/api/internal/model-hub/graphiti/v1
   postgres:
     image: pgvector/pgvector:pg17
+    command:
+      ['postgres', '-c', 'shared_preload_libraries=pg_stat_statements', '-c', 'log_lock_waits=on']
     restart: unless-stopped
     environment:
       POSTGRES_DB: betaclaw

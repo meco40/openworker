@@ -512,7 +512,11 @@ pub async fn start_scheduler_runtime(
                     })
                 });
                 if world_model_config.mode.is_canonical() {
-                    hindsight = Some(crate::hindsight::start(executor.clone(), scope_provider));
+                    hindsight = Some(crate::hindsight::start(
+                        executor.clone(),
+                        scope_provider,
+                        world_model_config.database_url.clone(),
+                    ));
                 } else {
                     let emb_worker = Arc::new(EmbeddingWorker::new(
                         executor.clone(),
