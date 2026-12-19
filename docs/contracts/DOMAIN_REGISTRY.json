@@ -14,7 +14,8 @@
         "rust/crates/betaclaw-store/**",
         "src/lib/events.ts",
         "src/lib/types.ts",
-        "src/shared/eventsTypes.ts"
+        "src/shared/eventsTypes.ts",
+        "src/shared/lib/**"
       ],
       "owner": "team-core",
       "systemDoc": "docs/CORE_HANDBOOK.md",
@@ -31,7 +32,8 @@
         "rust/crates/betaclaw-gateway/src/auth_gate.rs",
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
-        "app/login/**"
+        "app/login/**",
+        "src/shared/types/next-auth.d.ts"
       ],
       "owner": "team-security",
       "systemDoc": "docs/AUTH_SYSTEM.md",
@@ -163,6 +165,9 @@
         "rust/crates/betaclaw-gateway/src/families/**",
         "src/components/stats/**",
         "src/components/logs/**",
+        "src/components/LogsView.tsx",
+        "src/lib/debug.ts",
+        "src/shared/opsTypes.ts",
         "src/modules/ops/**",
         "src/modules/conversation-debugger/**"
       ],
@@ -182,7 +187,9 @@
         "rust/crates/betaclaw-master/src/master/cron_bridge.rs",
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
-        "src/modules/cron/**"
+        "src/modules/cron/**",
+        "src/modules/flow-builder/**",
+        "src/shared/flowTypes.ts"
       ],
       "owner": "team-ops",
       "systemDoc": "docs/AUTOMATION_SYSTEM.md",
@@ -194,7 +201,13 @@
       "display": "Skills",
       "contract": "docs/contracts/SKILLS_AGENT_CONTRACT.md",
       "tests": ["tests/unit/skills/skills-registry.test.ts"],
-      "paths": ["rust/crates/betaclaw-skills/**", "src/skills/**"],
+      "paths": [
+        "rust/crates/betaclaw-skills/**",
+        "src/skills/**",
+        "src/shared/normalizeArgs.ts",
+        "src/shared/toolConverters.ts",
+        "src/shared/toolSchema.ts"
+      ],
       "owner": "team-runtime",
       "systemDoc": "docs/SKILLS_SYSTEM.md",
       "scenarios": ["skills-policy-guard"],
@@ -255,7 +268,11 @@
         "rust/crates/betaclaw-master/**",
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
-        "src/modules/master/**"
+        "src/modules/master/**",
+        "src/modules/creator/**",
+        "src/shared/masterTypes.ts",
+        "src/shared/types/met4citizen.d.ts",
+        "src/shared/types/web-speech-api.d.ts"
       ],
       "owner": "team-master",
       "systemDoc": "docs/MASTER_AGENT_SYSTEM.md",
@@ -286,7 +303,8 @@
         "rust/crates/betaclaw-features/src/tasks/**",
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
-        "src/modules/tasks/**"
+        "src/modules/tasks/**",
+        "src/lib/validation.ts"
       ],
       "owner": "team-core",
       "systemDoc": "docs/TASKS_SYSTEM.md",
@@ -321,13 +339,19 @@
         "src/modules/app-shell/**",
         "src/components/Sidebar.tsx",
         "src/lib/config.ts",
+        "app/page.tsx",
         "app/layout.tsx",
         "app/globals.css",
         "app/icon.svg",
         "src/components/Dashboard.tsx",
+        "src/components/ConfigEditor.tsx",
+        "src/components/ErrorBoundary.tsx",
+        "src/components/ViewErrorBoundary.tsx",
         "src/components/config/**",
+        "src/components/providers/**",
         "src/components/shared/**",
-        "src/shared/domain/types.ts",
+        "src/shared/config/**",
+        "src/shared/domain/**",
         "rust/crates/betaclaw-gateway/src/routes/**",
         "rust/crates/betaclaw-gateway/src/families/**",
         "rust/crates/betaclaw-master/**"

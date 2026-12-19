@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import MasterView from '@/modules/master/components/MasterView';
 import type { MockProcedure } from '../../../helpers/mockProcedure';
@@ -93,6 +93,10 @@ vi.mock('@/modules/master/hooks/useMasterView', () => ({
   useMasterView: () => mockView,
 }));
 
+vi.mock('@/modules/master/api', () => ({
+  fetchMasterModelEntries: async () => [],
+}));
+
 vi.mock('@/modules/master/components/MasterConversation', () => ({
   MasterConversation: ({ active, onTask }: { active: boolean; onTask: (text: string) => void }) => (
     <button hidden={!active} onClick={() => onTask('Eine Aufgabe')}>
@@ -102,7 +106,7 @@ vi.mock('@/modules/master/components/MasterConversation', () => ({
 }));
 
 describe('MasterView', () => {
-  it('starts in the chat and keeps the fixed persona settings available', () => {
+  it('starts in the chat and keeps the fixed persona settings available', async () => {
     render(<MasterView />);
     expect(screen.getByRole('button', { name: 'Gespräch' })).toHaveAttribute(
       'aria-current',
@@ -110,6 +114,9 @@ describe('MasterView', () => {
     );
     expect(screen.queryByText(/open dashboard/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }));
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Modell für Planung/ })).toBeEnabled(),
+    );
     expect(screen.getByDisplayValue('Master soul')).toBeInTheDocument();
   });
 

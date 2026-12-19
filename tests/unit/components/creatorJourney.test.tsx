@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Creator from '@/modules/creator/Creator';
 import { download, restore } from '@/modules/creator/project';
@@ -44,7 +44,10 @@ const button = (name: string) => screen.getByRole('button', { name });
 const click = (name: string) => fireEvent.click(button(name));
 const select = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
-const setup = async () => waitFor(() => expect(button('Lokal trainieren')).toBeEnabled());
+async function waitForTrainingReady() {
+  await screen.findByText('Bereit für das lokale Sprachtraining.', {}, { timeout: 5000 });
+  expect(button('Lokal trainieren')).toBeEnabled();
+}
 const points = (v: number) => (v * 100).toFixed(2).replace('.', ',');
 
 const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
@@ -105,7 +108,7 @@ it('retunes the same clips against a pinned run without silently replacing the M
     expect(screen.getByText('Referenzlauf: Kontrolle')).toBeInTheDocument();
   };
   fireEvent.change(screen.getByLabelText('Material importieren'), { target: { files } });
-  await setup();
+  await waitForTrainingReady();
   expect(screen.getByLabelText('Rolle für b.webm')).toHaveValue('test');
   click('Lokal trainieren');
   await screen.findByRole('table', { name: 'Fehler auf dem Prüfmaterial' });
@@ -151,7 +154,7 @@ it('retunes the same clips against a pinned run without silently replacing the M
   fireEvent.change(screen.getByLabelText('Projektdatei'), {
     target: { files: [new File([saved], 'neu.bcavatar')] },
   });
-  await setup();
+  await waitForTrainingReady();
   expect(screen.getByText('Projekt geladen')).toBeVisible();
   expect(screen.getByLabelText('Voreinstellung')).toHaveValue('Stärker dämpfen');
   expect(screen.getByText('Referenzvorgabe: Kontrolle')).toBeVisible();

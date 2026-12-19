@@ -12,7 +12,15 @@ afterEach(() => {
 // Next.js Image Mock
 vi.mock('next/image', () => ({
   default: vi.fn<MockProcedure>().mockImplementation((props: Record<string, unknown>) => {
-    const { src, alt, width, height, ...rest } = props;
+    const {
+      src,
+      alt,
+      width,
+      height,
+      unoptimized: _unoptimized,
+      priority: _priority,
+      ...rest
+    } = props;
     return React.createElement('img', {
       src: typeof src === 'string' ? src : '',
       alt: alt ?? '',
