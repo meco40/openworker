@@ -2,10 +2,14 @@ import { createContext, useCallback, useContext, useState } from 'react';
 import { View } from '@/shared/domain/types';
 
 export const CreatorPreview = createContext(false);
-export const NavigateView = createContext<((view: View, studio?: 'avatar') => void) | null>(null);
+export const NavigateView = createContext<((view: View) => void) | null>(null);
 
 export function useMasterPreview() {
-  return useContext(CreatorPreview) && process.env.NEXT_PUBLIC_MASTER_PREVIEW === 'lam';
+  return (
+    useContext(CreatorPreview) &&
+    process.env.NODE_ENV === 'development' &&
+    !!process.env.NEXT_PUBLIC_MASTER_PREVIEW
+  );
 }
 
 export function useViewNavigation(initialView: View) {
@@ -13,12 +17,11 @@ export function useViewNavigation(initialView: View) {
   const [view, setView] = useState(initialView);
   const currentView = view === View.CREATOR && !creatorPreview ? View.DASHBOARD : view;
   const navigate = useCallback(
-    (next: View, studio?: 'avatar') => {
+    (next: View) => {
       if (next === View.CREATOR && !creatorPreview) return;
       const url = new URL(window.location.href);
       url.searchParams.delete('avatar');
       url.searchParams.delete('studio');
-      if (next === View.MASTER && studio) url.searchParams.set('studio', studio);
       if (next === View.CREATOR || next === View.MASTER) {
         url.searchParams.set('view', next);
       } else url.searchParams.delete('view');

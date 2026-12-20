@@ -1,6 +1,6 @@
 # Avatar-Werkzeuge
 
-Für Creator 2.0 siehe [Offline-Versuch](../../avatar-engine/ehm-3dgs/README.md). Die folgenden Werkzeuge gehören zur bisherigen Vorschau.
+Die [GNM-Vorschau](../../avatar-engine/gnm-head/README.md) und der [EHM-Versuch](../../avatar-engine/ehm-3dgs/README.md) verwenden getrennte Modellpakete.
 
 ## Eigenes Porträt in der lokalen Vorschau
 
@@ -9,7 +9,7 @@ Creator erfordert die Entwicklungsoberfläche unter `http://betaclaw.localhost:<
 Öffne **Creator → Profilwerkstatt → Porträt auswählen**. Prüfe das Foto und wähle **Korrekturen → Profil in Master anwenden**. Öffne anschließend **Master**. Im Gespräch heißt die Auswahl **Mein Porträt**. Für diesen Weg brauchst du WebGL 2 und lokalen Browserspeicher, kein Skript und keine Demo-Dateien. Die [Anleitung für Master](../../docs/MASTER_PAGE_GUIDE.md#creator) erklärt Entwurf, Aktivierung und Sprechtest.
 
 - **Sprachtraining** in der Profilwerkstatt erzeugt ein Mundbewegungsprofil (`.bcvoice`). Ein Projekt (`.bcavatar`) sicherst du separat.
-- **3D-Avatar** öffnet **Master → Studio → Avatar** für eigenständige GLB-Modelle. Die Gesten aus **3D-Bewegung trainieren** gehören zu diesem Modell.
+- In Master kannst du zwischen verfügbaren Porträts, **Nicole · GNM** und **Hybrid** wechseln.
 - **Avatar-Training** exportiert Originalaufnahmen als `.bcdataset` für die folgenden optionalen Werkzeuge. Das Live-Studio liest seine eigene `master-motion-*.json`.
 
 ## Pakete lokal prüfen
@@ -48,15 +48,11 @@ node scripts/avatar/creator-dataset.mjs extract "$bewegung" "$lauf/quellen" &&
 
 `enabled` nennt die angenommenen Bewegungskanäle. Für [`dynamics.json`](../../docs/CREATOR_DONOR_DYNAMICS.md) gibt es keinen Import in Master.
 
-| Zweck                 | Einstieg und Grenzen                                                                                                                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RGB und Mehransichten | [RGB-Testlauf](CREATOR_NEURAL_RENDERER.md#separater-rgb-testlauf-für-eine-festgelegte-zielperson) mit Zielpaket, `--appearance` und `creator_neural_renderer.py`. Bewegungspakete sind dafür ungeeignet.                                                                                                      |
-| Entwickler-Demos      | `*lam*`, `*flashhead*` und `*hybrid*` sind getrennte Versuche im Entwicklungsbetrieb mit eigenen Daten und Modellpfaden. [Vorschau](../../docs/MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) nur isoliert mit geprüften Quellen verwenden. Vor einem Lauf Downloads, Dateifreigaben und Docker-Mounts prüfen. |
-| Stimmen und Diktat    | `start-sarah.ps1` und `windows-voice.ps1` dienen der Sprachausgabe. `node scripts/avatar/benchmark-speech.mjs --cases .local/speech-cases --check` prüft lokale Diktatdaten ohne Transkription.                                                                                                               |
-| Rust und Messnetz     | [`train_face`](../../docs/MASTER_PAGE_GUIDE.md#lokales-gesichtstraining) schätzt Gesichtspunkte. [Mesh-QA](creator-mesh-qa/README.md) prüft die Videoanalyse.                                                                                                                                                 |
+| Zweck                 | Einstieg und Grenzen                                                                                                                                                                                     |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RGB und Mehransichten | [RGB-Testlauf](CREATOR_NEURAL_RENDERER.md#separater-rgb-testlauf-für-eine-festgelegte-zielperson) mit Zielpaket, `--appearance` und `creator_neural_renderer.py`. Bewegungspakete sind dafür ungeeignet. |
+| Entwickler-Demos      | [Nicole · GNM und Hybrid](../../docs/MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) verwenden lokale Daten. Vor einem Lauf die Docker-Mounts und die Herkunft der Gewichte prüfen.                        |
+| Stimmen und Diktat    | `start-sarah.ps1` und `windows-voice.ps1` dienen der Sprachausgabe. `node scripts/avatar/benchmark-speech.mjs --cases .local/speech-cases --check` prüft lokale Diktatdaten ohne Transkription.          |
+| Rust und Messnetz     | [`train_face`](../../docs/MASTER_PAGE_GUIDE.md#lokales-gesichtstraining) schätzt Gesichtspunkte. [Mesh-QA](creator-mesh-qa/README.md) prüft die Videoanalyse.                                            |
 
-Die LivePortrait-Skripte, `probe-lam.mjs` und `compare-flashhead.ps1` liegen byteidentisch im [Archiv](../../archive/creator-legacy/INDEX.md). Ihre relativen Pfade funktionieren erst nach der Wiederherstellung unter `scripts/avatar/` im Projektstamm.
-
-## Wartung der mitgelieferten Modelle
-
-`node scripts/avatar/validate-master-avatar.mjs` prüft die mitgelieferten GLB-Dateien und zugehörigen Ressourcen lesend. `create-orbit.mjs` und `train-portrait.mjs` überschreiben Projektdateien für das 3D-Modell. `sync-headaudio-assets.mjs` kopiert Dateien aus installierten Paketen. `sync-tracking.mjs` kann Modelle herunterladen. Diese Schritte gehören nicht zur Aktivierung eines eigenen Fotos.
+Die früheren LivePortrait-Skripte stehen im [Archiv](../../archive/creator-legacy/INDEX.md). `sync-tracking.mjs` prüft die lokalen MediaPipe-Dateien und lädt fehlende Modelle und Laufzeitdateien beim ersten Start herunter.

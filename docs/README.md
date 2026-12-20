@@ -16,7 +16,7 @@ Historische Analysen, Reports und ersetzte Plaene liegen unter `docs/archive/`.
 - **[docs/MASTER_PAGE_GUIDE.md](MASTER_PAGE_GUIDE.md)**
   - Einfache Beschreibung der Master-Seite fuer Endnutzer.
 - **[Master 2.0](MASTER_2_0.md)**
-  - Umsetzungsplan und Abnahmekriterien für Gespräch, Gedächtnis, Stimme und 3D-Avatar.
+  - Umsetzungsplan und Abnahmekriterien für Gespräch, Gedächtnis, Stimme und lokale Porträts.
 
 ## 2) Domänensysteme
 

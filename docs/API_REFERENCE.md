@@ -24,7 +24,7 @@ Der Katalog stammt aus der früheren Next.js-API und wird bereichsweise aktualis
 
 - Basis: `/api`
 - Prüfung mit `pnpm run verify:route-coverage`
-- Rust-Routentabelle mit 130 Pfaden und 205 Kombinationen aus Methode und Pfad.
+- Rust-Routentabelle mit 129 Pfaden und 203 Kombinationen aus Methode und Pfad.
 
 ## Domain Summary
 
@@ -218,7 +218,6 @@ Die Inbox erstellt benannte WebChats über `POST /api/channels/conversations`. Z
 | POST                     | /api/master/speech/transcribe       |
 | GET                      | /api/master/subagents               |
 | GET, PATCH               | /api/master/subagents/[id]          |
-| GET, POST                | /api/master/training                |
 | GET                      | /api/master/voice-session           |
 
 - `/api/master/conversations` lists personal WebChats or project conversations filtered by `workspaceId` and active pipeline entries (GET), creates a conversation from `title` and an optional immutable `workspaceId` (POST) and saves `conversationId` and `modelOverride` (PATCH). An empty override restores the default, a model name permits fallback and `fixed:<entryId>` selects one active model and account. Messages use `chat.stream` or `/api/channels/messages`. Setting `streamSequence: true` adds a per-request `seq` starting at 1 to every stream frame.
@@ -228,7 +227,6 @@ Die Inbox erstellt benannte WebChats über `POST /api/channels/conversations`. Z
 - `/api/master/private` sends a bounded text exchange to a single selected model account without WebChat storage, tool calls, memory retrieval or prompt logging. Provider retention policies apply.
 - `/api/master/memories/schedule` schedules a copy of a confirmed memory with explicit consent and revision checking.
 - `/api/master/speech` reports available input and output providers. Transcription and synthesis use separate server credentials. See the [Master guide](MASTER_PAGE_GUIDE.md).
-- `/api/master/training` reads the current state by `personaId`. POST requires `personaId`, `revision` and `action` (add, rate, delete, start, step, cancel, approve or rollback).
 - `/api/master/settings` is available only while `MASTER_SYSTEM_PERSONA_ENABLED` is enabled; otherwise it returns `404` and the Master UI falls back to legacy persona-scoped operation.
 - `/api/master/events` is available only while `MASTER_OPERATOR_EVENTS_ENABLED` is enabled; otherwise it returns `404`.
 - `/api/master/settings` now returns and persists `toolPolicy { security, ask, allowlist }`.

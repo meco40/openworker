@@ -85,7 +85,7 @@ it('rejects degenerate or incomplete landmarks before writing the avatar', async
   expect(localStorage.getItem(modeKey('a'))).toBeNull();
 });
 
-it('activates only after a successful save, keeps GLB choice separate and forgets only the requested persona', async () => {
+it('activates only after a successful save, keeps the Hybrid choice separate and forgets only the requested persona', async () => {
   const records = new Map<string, unknown>();
   vi.spyOn(storage, 'readCreatorData').mockImplementation(
     async <T>(scope: string) => records.get(scope) as T | undefined,
@@ -108,8 +108,8 @@ it('activates only after a successful save, keeps GLB choice separate and forget
   });
   await waitFor(() => expect(result.current?.portrait?.profile.jaw).toBe(65));
   expect(result.current?.mode).toBe('portrait');
-  act(() => preferAvatar('a', 'standard'));
-  await waitFor(() => expect(result.current?.mode).toBe('standard'));
+  act(() => preferAvatar('a', 'hybrid'));
+  await waitFor(() => expect(result.current?.mode).toBe('hybrid'));
   expect(result.current?.portrait?.sha256).toBe(a.sha256);
   rerender('b');
   expect(result.current?.portrait?.sha256).not.toBe(a.sha256);
@@ -118,5 +118,6 @@ it('activates only after a successful save, keeps GLB choice separate and forget
   await act(async () => forgetPortrait('b'));
   await waitFor(() => expect(result.current?.portrait).toBeUndefined());
   expect(records.has('a')).toBe(true);
+  expect(localStorage.getItem(modeKey('b'))).toBeNull();
   expect(records.has('b')).toBe(false);
 });

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MasterConversation, Stage } from '@/modules/master/components/MasterConversation';
 import { CreatorPreview, NavigateView } from '@/modules/app-shell/navigation';
-import { AvatarStudio } from '@/modules/master/avatar/AvatarStudio';
+import * as portraits from '@/modules/master/avatar/personalPortrait';
 import { neutral } from '@/modules/master/avatar/corrections';
 import { View } from '@/shared/domain/types';
 import { quietAt } from '@/modules/master/components/CompanionPreferences';
@@ -14,14 +14,6 @@ const gateway = vi.hoisted(() => ({
     vi.fn<(method: string, params: object, emit: (delta: string) => void) => Promise<void>>(),
 }));
 vi.mock('@/modules/gateway/ws-client', () => ({ getGatewayClient: () => gateway }));
-
-vi.mock('@/modules/master/components/MasterFaceCanvasThree', () => ({
-  default: ({ width, active, framing }: { width: number; active: boolean; framing: string }) => (
-    <div data-testid="avatar">
-      {width}-{framing}-{String(active)}
-    </div>
-  ),
-}));
 
 const props = { onTask: vi.fn<() => void>(), onApprovals: vi.fn<() => void>(), active: true };
 const chat = { id: 'a', title: 'Erstes Gespräch', modelOverride: null };
@@ -58,15 +50,17 @@ describe('Master conversation', () => {
     'consumes the one-time Hybrid link with asset available = %s',
     async (trained) => {
       vi.stubEnv('NODE_ENV', 'development');
-      api.mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(
-        new Response(null, {
-          status: trained ? 200 : 404,
-          headers: { 'content-type': 'application/octet-stream' },
-        }),
-      );
+      api
+        .mockResolvedValueOnce(new Response(null, { headers: { 'x-master-avatar': 'gnm' } }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: trained ? 200 : 404,
+            headers: { 'content-type': 'application/octet-stream' },
+          }),
+        );
       const url = location.href;
       const state = history.state;
-      history.replaceState({ entry: 1 }, '', '/?view=master&avatar=hybrid&studio=avatar#chat');
+      history.replaceState({ entry: 1 }, '', '/?view=master&avatar=hybrid&entry=direct#chat');
       try {
         render(
           <CreatorPreview.Provider value={true}>
@@ -74,15 +68,20 @@ describe('Master conversation', () => {
               state="idle"
               active={false}
               preview
-              outputAudioStream={{ subscribe: () => () => {}, observePcm: () => () => {} }}
+              outputAudioStream={{ drivePcm: () => () => {}, observePcm: () => () => {} }}
             />
           </CreatorPreview.Provider>,
         );
-        await screen.findByRole('button', { name: trained ? 'Hybrid' : 'LAM 3D', pressed: true });
-        expect(location.search + location.hash).toBe('?view=master&studio=avatar#chat');
+        await screen.findByRole('button', {
+          name: trained ? 'Hybrid' : 'Nicole · GNM',
+          pressed: true,
+        });
+        expect(location.search + location.hash).toBe('?view=master&entry=direct#chat');
         expect(history.state).toEqual({ entry: 1 });
         history.replaceState(null, '', '/?view=master&avatar=hybrid');
-        fireEvent.click(screen.getByRole('button', { name: '3D-Avatar' }));
+        expect(screen.getAllByRole('button')).toHaveLength(trained ? 2 : 1);
+        fireEvent.click(screen.getByRole('button', { name: 'Nicole · GNM' }));
+        expect(screen.getByRole('button', { name: 'Nicole · GNM', pressed: true })).toBeVisible();
         expect(location.search).toBe('?view=master');
       } finally {
         history.replaceState(state, '', url);
@@ -90,7 +89,7 @@ describe('Master conversation', () => {
     },
   );
 
-  it('keeps personal portraits and gates both Creator links independently of LAM assets', async () => {
+  it('keeps personal portraits and gates Creator independently of the local previews', async () => {
     const navigate = vi.fn<(view: View) => void>();
     const portrait = {
       file: new File(['mock'], 'portrait.jpg'),
@@ -104,7 +103,6 @@ describe('Master conversation', () => {
       <CreatorPreview.Provider value={allowed}>
         <NavigateView.Provider value={navigate}>
           <Stage state="idle" active={false} personal={{ scope: 'p1', portrait }} />
-          <AvatarStudio personaId="p1" />
         </NavigateView.Provider>
       </CreatorPreview.Provider>
     );
@@ -113,8 +111,27 @@ describe('Master conversation', () => {
     expect(screen.queryByText(/Creator/)).toBeNull();
     await act(async () => ui.rerender(studio(true)));
     fireEvent.click(screen.getByRole('button', { name: 'Creator' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Creator öffnen' }));
-    expect(navigate.mock.calls).toEqual([[View.CREATOR], [View.CREATOR]]);
+    expect(navigate.mock.calls).toEqual([[View.CREATOR]]);
+    const forget = vi.spyOn(portraits, 'forgetPortrait').mockRejectedValue(new Error('storage'));
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      const remove = screen.getByRole('button', { name: 'Porträt entfernen' });
+      await act(async () => {
+        fireEvent.click(remove);
+      });
+      expect(forget).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(remove);
+      });
+      expect(forget.mock.calls).toEqual([['p1']]);
+      expect(screen.getByRole('alert')).toHaveTextContent('Porträt konnte nicht entfernt werden.');
+    } finally {
+      confirm.mockRestore();
+      forget.mockRestore();
+    }
   });
 
   it.each([
@@ -275,18 +292,16 @@ describe('Master conversation', () => {
     expect(gateway.request).toHaveBeenCalledWith('chat.abort', { conversationId: 'a' });
   });
 
-  it('keeps the compact avatar, draft and chat mounted across navigation', async () => {
+  it('keeps the draft and chat mounted without loading a local avatar outside the preview', async () => {
     // Local assets alone must not trigger preview model or voice requests.
     vi.stubEnv('NODE_ENV', 'development');
-    vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', 'lam');
+    vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '1');
     api.mockImplementationOnce(() => response(session));
     const { rerender } = render(<MasterConversation {...props} />);
     await waitFor(() => expect(draft()).not.toHaveAttribute('readonly'));
-    expect(screen.getByTestId('avatar')).toHaveTextContent('324-bust-true');
-    fireEvent.click(screen.getByRole('button', { name: 'Porträt' }));
+    expect(screen.queryByRole('group', { name: 'Avatar auswählen' })).toBeNull();
     fireEvent.change(draft(), { target: { value: 'Privater Text' } });
     rerender(<MasterConversation {...props} active={false} />);
-    expect(screen.getByTestId('avatar')).toHaveTextContent('324-portrait-false');
     rerender(<MasterConversation {...props} />);
     expect(draft()).toHaveValue('Privater Text');
     expect(api).toHaveBeenCalledTimes(1);

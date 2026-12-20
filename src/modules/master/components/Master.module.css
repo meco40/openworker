@@ -20,7 +20,6 @@
 .header h2,
 .header nav,
 .toolbar,
-.frame,
 .state,
 .composer,
 .welcome button,
@@ -147,6 +146,8 @@
 }
 .workspace {
   display: grid;
+  grid-template-columns: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
   flex: 1;
   min-height: 420px;
   background: #0c1421;
@@ -157,7 +158,7 @@
 /* Size the portrait against the available conversation height while reserving
    at least half the panel for the transcript. Keep the compact stacked view. */
 @container master (width > 760px) {
-  .workspace {
+  .workspace:has(.stage) {
     display: flex;
     container-type: size;
   }
@@ -181,7 +182,7 @@
   position: absolute;
   inset: 0;
 }
-.stage[data-preview='true'] .viewport {
+.stage .viewport {
   top: 48px;
 }
 .models {
@@ -208,6 +209,10 @@
 .liveFace[data-framing='wide'] {
   object-position: 50% 8%;
 }
+.liveFace[data-framing='gnm'] {
+  max-height: 100%;
+  object-fit: contain;
+}
 .liveFace[data-framing='personal'] {
   object-fit: contain;
   background: #101c2a;
@@ -215,7 +220,7 @@
 .preview[data-loading='true'] .liveFace {
   opacity: 0;
 }
-.flashError {
+.avatarError {
   position: absolute;
   top: 62px;
   left: 16px;
@@ -248,24 +253,10 @@
   margin: 0;
   pointer-events: none;
   container-type: size;
-  /* Match the LAM studio wall above the canvas and the chat at its base. */
   background: linear-gradient(#858789 34%, #0c1421 66%);
 }
 .preview[data-loading='true'] {
   background: radial-gradient(ellipse at 50% 40%, #344958, #0c1421);
-}
-.portrait {
-  position: absolute;
-  inset: 0;
-  transition: opacity 180ms ease-out;
-}
-.preview[data-loading='true'] .portrait {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .portrait {
-    transition: none;
-  }
 }
 .preview::after {
   content: '';
@@ -275,16 +266,6 @@
     linear-gradient(transparent 74%, #08131ec9),
     radial-gradient(ellipse at 50% 42%, transparent 36%, #13273970 100%);
 }
-/* A full-height canvas in a narrow pane would crop both shoulders. Resize
-   the renderer's actual host so the head and chest keep the same projection. */
-@container (aspect-ratio < 2 / 3) {
-  .portrait {
-    height: 150cqw;
-    top: calc((100cqh - 150cqw) / 3);
-    mask-image: linear-gradient(black 80%, transparent);
-  }
-}
-.workspace .frame,
 .state {
   position: absolute;
   left: 20px;
@@ -295,10 +276,13 @@
   font-size: 13px;
   color: #effaf9;
   z-index: 1;
-}
-.state {
   top: 20px;
   pointer-events: none;
+}
+.workspace > .state {
+  position: static;
+  justify-self: start;
+  margin: 8px 4%;
 }
 .state::before {
   content: '';
@@ -308,9 +292,7 @@
   background: var(--mint);
   box-shadow: 0 0 10px #6ef7d69e;
 }
-.workspace .frame {
-  bottom: 20px;
-}
+
 .expression {
   position: absolute;
   bottom: 14px;
@@ -352,47 +334,6 @@
 }
 .expression button:hover {
   text-decoration: underline;
-}
-.samples {
-  position: absolute;
-  bottom: 20px;
-  left: 20px;
-  z-index: 1;
-  pointer-events: auto;
-  display: flex;
-  background: #08131ecc;
-  border: 1px solid #ffffff24;
-  border-radius: 24px;
-  overflow: hidden;
-}
-.samples button {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 9px 12px;
-  font-size: 13px;
-  cursor: pointer;
-  color: #effaf9;
-}
-.samples button + button {
-  border-left: 1px solid #ffffff24;
-}
-.samples button:hover {
-  color: var(--mint);
-}
-.samples button:disabled {
-  opacity: 0.55;
-  cursor: progress;
-}
-@container master (max-width: 760px) {
-  .samples {
-    left: 10px;
-    bottom: 10px;
-  }
-  .samples button {
-    padding: 7px 9px;
-    font-size: 12px;
-  }
 }
 .chat {
   display: flex;
@@ -532,8 +473,7 @@
   color: #d6e0ed;
   background: #121e2d;
 }
-.welcome button:hover,
-.workspace .frame:hover {
+.welcome button:hover {
   border-color: var(--mint);
 }
 .line {
@@ -669,12 +609,7 @@
   .header nav {
     width: 100%;
   }
-  .workspace {
-    grid-template-columns: 100%;
-    grid-template-rows: clamp(156px, 26dvh, 300px) minmax(0, 1fr);
-    min-height: calc(clamp(156px, 26dvh, 300px) + 275px);
-  }
-  .workspace:has(.stage[data-preview='true']) {
+  .workspace:has(.stage) {
     grid-template-rows: clamp(255px, 38dvh, 390px) minmax(0, 1fr);
     min-height: calc(clamp(255px, 38dvh, 390px) + 275px);
   }
@@ -682,16 +617,10 @@
     border-left: 0;
     border-top: 1px solid var(--edge);
   }
-  .workspace .frame,
   .state {
     left: 10px;
     padding: 6px 9px;
     font-size: 12px;
-  }
-  .workspace .frame {
-    bottom: 10px;
-  }
-  .state {
     top: 10px;
   }
   .toolbar {
@@ -761,9 +690,7 @@
   flex-wrap: wrap;
 }
 .pin button,
-.rules input,
-.studioControls button,
-.studioControls select {
+.rules input {
   color: var(--secondary);
   border: 1px solid var(--edge);
   background: #121e2d;
@@ -771,13 +698,11 @@
   padding: 7px 12px;
   font-size: 13px;
 }
-.pin button[aria-pressed='true'],
-.studioControls button[aria-pressed='true'] {
+.pin button[aria-pressed='true'] {
   color: var(--mint);
   border-color: #428675;
 }
-.pin button:hover,
-.studioControls button:hover {
+.pin button:hover {
   color: white;
   cursor: pointer;
 }
@@ -833,43 +758,15 @@
 }
 .master[data-companion='true'] .workspace {
   min-height: 350px;
-  grid-template-columns: 100%;
+  grid-template-rows: auto minmax(200px, 1fr);
+}
+.master[data-companion='true'] .workspace:has(.stage) {
   grid-template-rows: min(145px, 24dvh) minmax(200px, 1fr);
 }
 .master[data-collapsed='true'] {
   height: auto;
 }
-.studioControls {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-.studioArea {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(245px, 34%) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-.studioArea > .stage {
-  border-radius: 18px;
-  position: sticky;
-  top: 0;
-  height: clamp(340px, 56dvh, 650px);
-}
-.studioArea > div {
-  min-width: 0;
-}
 @container (max-width:700px) {
-  .studioArea {
-    grid-template-columns: 100%;
-  }
-  .studioArea > .stage {
-    height: 230px;
-    position: relative;
-  }
   .header nav {
     display: grid;
     grid-auto-flow: column;

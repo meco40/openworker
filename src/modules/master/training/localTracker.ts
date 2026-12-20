@@ -1,12 +1,9 @@
-import { mapCameraMotion } from './cameraMotion';
 import { surfaceTracker } from './surface';
 import { clipBoundaryProbe, clipGapMs } from './clipBoundaries';
 const root = '/vendor/master-tracking';
 
 export type TrackingOptions = {
   accelerated: boolean;
-  compensate: boolean;
-  withAudio: boolean;
   detailed?: boolean;
   wholeBody?: boolean;
   clip?: 'indexed' | 'displayed';
@@ -18,7 +15,6 @@ type Landmark = import('@mediapipe/tasks-vision').NormalizedLandmark;
 export type Detection = {
   body: Landmark[] | undefined;
   outline: number[][];
-  motion: ReturnType<typeof mapCameraMotion>;
   points: Landmark[] | undefined;
   detail:
     | {
@@ -66,7 +62,7 @@ export async function localTracker(options: TrackingOptions, signal?: AbortSigna
   let poseModel: import('@mediapipe/tasks-vision').PoseLandmarker | undefined;
   try {
     signal?.throwIfAborted();
-    if (!faceOnly && (options.compensate || options.detailed || options.wholeBody))
+    if (!faceOnly && (options.detailed || options.wholeBody))
       poseModel = await PoseLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath: `${root}/pose_landmarker_lite.task`,
@@ -111,10 +107,9 @@ export async function localTracker(options: TrackingOptions, signal?: AbortSigna
         body: undefined,
         outline: [],
         detail: undefined,
-        motion: undefined,
       };
     }
-    if (options.compensate || options.wholeBody || time - bodyTime >= 90) {
+    if (options.wholeBody || time - bodyTime >= 90) {
       pose = poseModel?.detectForVideo(image, time);
       bodyTime = time;
     }
@@ -144,8 +139,7 @@ export async function localTracker(options: TrackingOptions, signal?: AbortSigna
     return {
       body: options.wholeBody ? pose?.landmarks[0] : undefined,
       outline,
-      motion: mapCameraMotion(face, pose, options.compensate),
-      points: options.withAudio || options.detailed ? face.faceLandmarks[0] : undefined,
+      points: options.detailed ? face.faceLandmarks[0] : undefined,
       detail:
         options.detailed && matrix && scores
           ? {

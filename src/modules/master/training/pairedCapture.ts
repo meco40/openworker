@@ -1,4 +1,3 @@
-import { cameraDurationMs } from './cameraMotion';
 import type { Calibration } from './liveMotion';
 import { INPUT_SAMPLE_RATE } from '../voice/pcm/capture';
 
@@ -14,10 +13,8 @@ type CameraSize = { width: number; height: number; calibration?: Calibration };
 
 export class PairedSamples {
   private pcm: Int16Array;
-  constructor(private live?: CameraSize) {
-    this.pcm = new Int16Array(
-      INPUT_SAMPLE_RATE * ((live ? liveDurationMs : cameraDurationMs) / 1000 + 1),
-    );
+  constructor(private live: CameraSize) {
+    this.pcm = new Int16Array(INPUT_SAMPLE_RATE * (liveDurationMs / 1000 + 1));
   }
   private first?: number;
   private length = 0;
@@ -46,12 +43,11 @@ export class PairedSamples {
 
   frame(time: number, points?: readonly Point[], detail?: FaceDetail) {
     if (
-      this.live &&
-      (!detail ||
-        detail.matrix.length !== 16 ||
-        Object.keys(detail.scores).length !== 52 ||
-        !detail.matrix.every(Number.isFinite) ||
-        !Object.values(detail.scores).every(Number.isFinite))
+      !detail ||
+      detail.matrix.length !== 16 ||
+      Object.keys(detail.scores).length !== 52 ||
+      !detail.matrix.every(Number.isFinite) ||
+      !Object.values(detail.scores).every(Number.isFinite)
     )
       return;
     if (points?.length !== 478 || !Number.isFinite(time)) return;
@@ -72,7 +68,7 @@ export class PairedSamples {
       return new Blob(
         [
           JSON.stringify({
-            version: this.live ? 2 : 1,
+            version: 2,
             camera: this.live,
             topology: 'mediapipe-face-landmarker-478',
             sampleRate: INPUT_SAMPLE_RATE,
@@ -90,7 +86,7 @@ export class PairedSamples {
   }
 }
 
-export function pairedCapture(live?: CameraSize) {
+export function pairedCapture(live: CameraSize) {
   const audio = new AudioContext({ sampleRate: INPUT_SAMPLE_RATE });
   const samples = new PairedSamples(live);
   let worklet: AudioWorkletNode | undefined;

@@ -532,7 +532,7 @@ export function useMasterSpeech(
 
       const fail = (message: string) => {
         if (!isCurrent(token)) return;
-        output.fail(turnId, message);
+        output.cancel();
         setSpeaking(false);
         setError(message);
       };

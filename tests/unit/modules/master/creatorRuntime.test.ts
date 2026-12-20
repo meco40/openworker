@@ -122,7 +122,6 @@ function runtime(sequence: tracking.Detection[] = []) {
     points: face,
     outline: [],
     body: undefined,
-    motion: undefined,
     detail: undefined,
   };
   class TestWorker {
@@ -165,7 +164,6 @@ function motionSample(pucker: number, active = false): tracking.Detection {
   return {
     points,
     body: undefined,
-    motion: undefined,
     outline: [],
     detail: { matrix, scores, surface: undefined },
   };
@@ -328,7 +326,7 @@ describe('Creator local analysis', () => {
 
   it('keeps bounded training time and raw measurements separate from reacquisition diagnostics', async () => {
     const points = Array.from({ length: 478 }, () => ({ x: 0.1, y: 0.2, z: 0, visibility: 0 }));
-    const found = { points, body: undefined, detail: undefined, motion: undefined, outline: [] };
+    const found = { points, body: undefined, detail: undefined, outline: [] };
     const lost = { ...found, points: undefined };
     const { video, analyze, run } = runtime([
       found,

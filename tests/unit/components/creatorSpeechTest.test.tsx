@@ -90,13 +90,11 @@ function fixture() {
     cancel,
     play,
     stream: {
-      subscribe: () => () => {},
       observePcm: (listener) => {
         observe = listener;
         return () => {};
       },
     },
-    fail: vi.fn<audio.PcmOutput['fail']>(),
   });
   return { speech, cancel, play, prepare, pcm, marks };
 }
@@ -183,7 +181,7 @@ async function renderPreview(view: ReactElement) {
 
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'development');
-  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', 'lam');
+  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '1');
   vi.stubGlobal(
     'fetch',
     vi
@@ -552,7 +550,7 @@ describe('Creator · Sprechtest', () => {
     },
   );
 
-  it('probes Windows voices with the Creator capability even without LAM assets', async () => {
+  it('probes Windows voices with the Creator capability without a local Master preview', async () => {
     vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '');
     const { speech } = fixture();
     await renderPreview(<SpeechTest profile={neutral} close={close} />);

@@ -110,10 +110,11 @@ function startWebUi(host, port, gatewayPort) {
       NEXT_PUBLIC_MASTER_PREVIEW:
         process.platform === 'win32' &&
         host === '127.0.0.1' &&
-        ['result/Master.zip', 'result/bust.rgba', 'avatarz/dist-browser/avatarz.js'].every((name) =>
-          fs.existsSync(resolve(repoRoot, '.local/lam-test', name)),
-        )
-          ? 'lam'
+        (fs.existsSync(resolve(repoRoot, '.local/lam-test/result/hybrid.bin')) ||
+          fs.existsSync(
+            resolve(repoRoot, '.local/creator20/10/StudioKopf/performance.safetensors'),
+          ))
+          ? '1'
           : '',
       WEB_UI_PORT: String(port),
       GATEWAY_PORT: String(gatewayPort),

@@ -30,8 +30,8 @@ Kein eigener Node-Server und keine zweite Agentenlogik in React. Keine API-Schl�
 | M2        | Kontowahl für Chat und Rollen, Dispatch für Planung und Code, Recherche, Streaming, Status, Wechselgründe und echte OpenRouter-Werkzeugaufrufe               | OpenAI-OAuth live ohne eingerichtetes Konto nicht geprüft                               |
 | M3        | Projektbindung, privater Dialog, Erinnerungen, Terminübernahme und Wiederanlauf nach erzwungenem PostgreSQL-Ausfall                                          | Ausfall zwischen einer externen Wirkung und deren Bestätigung bleibt anbieterspezifisch |
 | M4        | Browser-Diktat, Vorlesen, Whisper und PCM über Rust, Vergleich mit Vosk über WebSocket                                                                       | Nur simulierte Eingaben gemäß Freigabe                                                  |
-| M5        | GLB-Prüfung und Wechsel, eigene Figur Orbit, Bildausschnitt nach Körpergröße und Augenabstand                                                                | Standardfigur nur für nichtkommerzielle Nutzung, weitere Importformate                  |
-| M6        | Kamera, synchroner lokaler Audio- und Mesh-Export, neuronale Gestenauswahl, experimentelles Audio-zu-Mesh-Modell in Rust, Freigabe und Rücknahme             | Echte Trainingsdaten, bessere Testgüte, Übertragung auf ein Rig und NVIDIA-Training     |
+| M5        | Lokale Vorschau für Nicole, Hybrid und persönliche Porträts                                                                                                  | Die Verfügbarkeit hängt von den lokalen Modellen ab.                                    |
+| M6        | Studioaufnahmen, Bewegungsabgleich mit Audio2Face und experimentelles Audio-zu-Mesh-Beispiel in Rust                                                         | Pro Person ist eine eigene Kalibrierung notwendig.                                      |
 | M7        | Begleiter, Ruhezeiten, deutsche Bedienung, Tastatur, Chromium-Zugänglichkeitsbaum, simulierte Touch-Eingabe, drei Größen, Routenprüfung und 11 RLS-Prüfungen | Manuelle Prüfung mit Screenreader und Touchgerät                                        |
 
 **Reihenfolge.** M1 ist die erste nutzbare Version. Danach können M2 und M3 parallel zur Avatararbeit in M5 laufen. M6 setzt ein geprüftes Rig aus M5 und die Audiozeitbasis aus M4 voraus. M7 folgt erst, wenn dieselbe Sitzung in mehreren Ansichten fehlerfrei funktioniert.
@@ -82,32 +82,15 @@ Kein eigener Node-Server und keine zweite Agentenlogik in React. Keine API-Schl�
 
 **Messziele.** Auf Referenzhardware mindestens 30 FPS, Stopp der Wiedergabe innerhalb von 200 ms und bei einfachen Fragen möglichst unter 1,5 s bis zum ersten Ton. Median und p95 getrennt für kalte und warme Starts dokumentieren. Das sind Ziele, keine gemessenen Zusagen.
 
-### M5 – Avatar Studio und Verhalten
+### M5 – Master und Creator
 
-1. GLB als erstes Laufzeitformat. Nur eigenständige Dateien mit Größenlimit, geprüftem Skelett, Gesichtskanälen, Texturen und ohne externe Ressourcen akzeptieren. Vorschau vor Übernahme, jederzeit zurück zum Standard. Später VRM und Offline-Konvertierung.
-2. Avatarprofil mit Lizenz, Quelle, Versionshash, Körpermaßen, Augenhöhe, neutraler Pose, Kameradistanz und Zuordnung der Gesichtskanäle speichern. Die vorhandene Blender-Datei ist ein Platzhalter. Für Veröffentlichung ein kommerziell nutzbares Original beschaffen.
-3. Gemeinsames Ausdrucksformat mit normierten Gewichten für Augen, Brauen, Kiefer und Mund. Pro Figur eigene Grenzen und Korrekturen. Körperbewegungen relativ zum Skelett übertragen. Fehlende Kanäle im Studio sichtbar machen.
-4. Ebenen für Atmung, Blick, Blinzeln, Zuhören, Sprache und Gestik mischen. Mundformen haben Vorrang. Übergänge zeitlich glätten, Bewegungen begrenzen, Wiederholungen vermeiden. Intensität und reduzierte Bewegung einstellbar machen.
-5. Ansichten für Kopf, Brustbild und Begleiter. Rendervorgang bei verdeckter Bühne pausieren und Ressourcen beim Wechsel vollständig freigeben.
+Die [Vorschau](MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) unterstützt Nicole mit GNM und 3DGS, Hybrid und das aktive Creator-Porträt. Die Auswahl ist lokal an die Persona gebunden. Der frühere GLB-Import und der Gesteneditor wurden eingestellt.
 
-**Abnahme.** Zwei unterschiedlich proportionierte, freigegebene Modelle wechseln ohne Verlust von Verlauf, Stimmprofil oder Identität. Defekte Dateien und fehlendes WebGL blockieren den Textchat nicht.
+### M6 – Kalibrierung und RTX 5060 Ti mit 16 GB
 
-### M6 – Training Studio und RTX 5060 Ti mit 16 GB
+Die [aktuelle Pipeline](avatar/master-avatar-pipeline.md) verwendet ein vortrainiertes Audio2Face-Modell auf der GPU. Die Studioaufnahmen liefern die Bewegungen von Kopf und Schultern. Getrennte Prüfsequenzen messen Renderqualität, Lippenöffnung und zeitliche Stabilität. Das experimentelle Rust-Beispiel bleibt unabhängig davon.
 
-- Zunächst kalibrierbare Verhaltensprofile mit Rückmeldung pro Szene. Bewertete Sequenzen mit Modellversion und Parametern ablegen. Bewertungen sind noch kein neuronales Training.
-- Freiwillige Aufnahmen mit klarer Einwilligung, lokaler Vorschau und Löschmöglichkeit. Gesichts- und Körperpunkte zeitlich ausrichten, Rauschen entfernen und als wiederverwendbare Clips speichern. Rohvideo standardmäßig nicht aufbewahren.
-- Testcontainer unter WSL2 mit GPU-Zugriff. Treiber, CUDA, Trainingsimage, Lizenz und Referenzdatensatz prüfen. Mit minimalem NVIDIA-Regressionsbeispiel beginnen. Speicherbedarf, Laufzeit, Bildrate und gleichzeitige Sprachverarbeitung messen.
-- Gesichtstraining benötigt synchrone Audio- und Mesh-Daten mit konstanter Topologie. Pro Rig eine kontrollierte Konvertierung vorsehen. Für Schultern, Kopf und Hände eine eigene Gestenbibliothek und später ein Auswahlmodell entwickeln.
-- Trainingsdaten nach Aufnahme trennen. Gegen feste Testsätze für Deutsch, Pausen, Lachen und Unterbrechungen vergleichen. A/B-Vorschau, manuelle Freigabe und Rückkehr zur vorherigen Version. Keine automatische Aktivierung eines Trainingslaufs.
-- Falls die lokale Hardware die Ziele verfehlt, denselben Test mit einem optionalen API-Dienst durchführen. Kostenlimit und Zustimmung vor Übertragung. Die lokale 3D-Ansicht bleibt unabhängig verfügbar.
-
-**Abnahme.** Ein bewerteter Clip wird auf einem zweiten Avatar abgespielt. Ein Trainingsjob lässt sich starten, abbrechen, vergleichen und zurückrollen. Ohne GPU bleibt Master bedienbar.
-
-**Porträt als Standard.** Die Büste verwendet die Tiefe von 478 Gesichtspunkten und zwei lokal mit LivePortrait vorbereitete Mimiktexturen mit je 81 Posen. WebGL interpoliert zwischen benachbarten Posen für Lider, Brauen und Lippen. Kopf und Oberkörper bewegen sich über das Skelett. Die Ansicht bleibt frontal, da seitliche Ansichten im Ausgangsfoto fehlen. Eigene GLBs behalten ihre eigenen Morph Targets.
-
-`node scripts/avatar/train-portrait.mjs` trainiert aus den MediaPipe-Messwerten in `assets/avatar/portrait-scores.json` die inversen Kennlinien für Lidschluss, Kiefer und Lächeln. Pro Kanal dienen sechs Reihen zum Anpassen und drei zum Prüfen. Der Fehler misst die Abweichung vom normierten Reglerwert. Das Verfahren ist eine Kalibrierung des konkreten Rigs. Für individuelle Bewegungsabläufe wären passende Referenzvideos mit synchronem Ton erforderlich. `pnpm run avatar:validate` prüft die ausgelieferten Modelle.
-
-Für PCM mit HeadAudio startet die Analyse 110 ms vor der hörbaren Ausgabe. Die Wiedergabezeit steuert die Mundöffnung, Pausen und den Abschluss. Das vortrainierte HeadAudio-Modell ist englischsprachig. Eine Messung des Bewegungsbeginns allein belegt keine phonetische Genauigkeit im Deutschen.
+Die folgenden Messungen dokumentieren den früheren Versuchsstand.
 
 **RTX-Prüfung vom 15.12.2026.** GeForce RTX 5060 Ti, 16.311 MiB, Compute Capability 12.0, Treiber 621.47 und CUDA Toolkit 13.5.79. Ein nativer CUDA-Kernel für `sm_120` und der isolierte Docker-Test bestanden. Beim kleinen CUDA-Test mit 384 Byte Puffer betrug die größte Abweichung zur CPU 3,47 × 10⁻¹⁸. Der Treiber liegt außerhalb des [von NVIDIA für das Audio2Face-Training unter WSL2 genannten Bereichs](https://github.com/NVIDIA/Audio2Face-3D-Training-Framework#prerequisites). Audio2Face wurde nicht trainiert.
 

@@ -111,7 +111,12 @@ def connected_background(gray):
 
 def load_weights(root, name):
     state = load_file(root / (name + ".safetensors"))
-    if any(not t.isfinite().all() for t in state.values()):
+    # Integral colour banks cannot contain NaNs. A full-size boolean mask
+    # would temporarily allocate another 422 MiB for the Studio RGB bank.
+    if any(
+        (t.is_floating_point() or t.is_complex()) and not t.isfinite().all()
+        for t in state.values()
+    ):
         raise ValueError(f"Nonfinite {name} weights")
     return state
 
@@ -153,6 +158,8 @@ class GaussianPortrait:
         self.inv = torch.linalg.inv(k).T
         self.quat = F.pad(torch.zeros((921600, 3), device="cuda"), (1, 0), value=1)
         self.opacity = torch.full((921600,), 0.999, device="cuda")
+        self.hair = None
+        self.foreground = None
         self.crop = k.clone()
 
         y, x = torch.meshgrid(
@@ -180,9 +187,12 @@ class GaussianPortrait:
         )
 
     def shell(self, head, body, motion, light):
-        p = self.points
-        h = (p @ head.T).lerp(p @ self.last.T, self.lag)
-        bound = (p @ body.T).lerp(h, self.weight)
+        if self.hair is not None:
+            bound = self.hair.bound
+        else:
+            p = self.points
+            h = (p @ head.T).lerp(p @ self.last.T, self.lag)
+            bound = (p @ body.T).lerp(h, self.weight)
         # Preserve outward motion. Slide exposed edge samples along the shoulder.
         dx, dy = motion.unbind(-1)
         edge = torch.where(dx * self.inward > 0, dx * (1 - self.border), 0)
@@ -210,17 +220,21 @@ class GaussianPortrait:
         xyz = (F.pad(uv, (0, 1), value=1) @ self.inv * full[..., 2:]).reshape(-1, 3)
         dv, du = torch.gradient(uv, dim=(0, 1))
         spread = torch.stack((du.norm(dim=-1), dv.norm(dim=-1)), dim=-1).clamp(1, 2.4)
+        radii = self.hair.radii if self.hair is not None else 0.368
         scale = (
             xyz[:, 2:]
-            * F.pad(0.368 * spread.reshape(-1, 2), (0, 1), value=0.15)
+            * F.pad((radii * spread).reshape(-1, 2), (0, 1), value=0.15)
             / self.k[0, 0]
         )
+        color = self.color + light
+        if self.foreground is not None:
+            color = torch.cat((color * self.foreground, self.foreground), 1)
         pix, mask, _ = rasterization(
             xyz.contiguous(),
-            self.quat,
+            self.hair.quat if self.hair is not None else self.quat,
             scale,
             self.opacity,
-            (self.color + light).clamp(0, 1),
+            color.clamp(0, 1),
             viewmats=self.model.view,
             Ks=self.k[None],
             width=720,
@@ -231,11 +245,19 @@ class GaussianPortrait:
         )
         alpha = mask[0]
         # Close subpixel gaps in colour and expected depth together.
-        packed = torch.cat((pix[0, :, :, :3], pix[0, :, :, 3:] * alpha, alpha), -1)
+        rgb = pix[0, ..., :3]
+        if self.foreground is not None:
+            # Reconstruct foreground contrast relative to the stationary plate.
+            # Subpixel coverage tending to zero must not darken the backdrop.
+            rgb = rgb - self.shoulders.plate * pix[0, ..., 3:4]
+        packed = torch.cat((rgb, pix[0, ..., -1:] * alpha, alpha), -1)
         local = avg(packed.permute(2, 0, 1), 5).permute(1, 2, 0)
         covered = local.lerp(packed, ease((alpha - 0.025) / 0.19))
         result = covered[:, :, :4] / covered[:, :, 4:].clamp_min(0.001)
-        return result[:, :, :3].contiguous(), result[:, :, 3]
+        rgb = result[..., :3]
+        if self.foreground is not None:
+            rgb = rgb + self.shoulders.plate
+        return rgb.contiguous(), result[..., 3]
 
     def fit_shift(self, proxy, occ, target):
         lum = (proxy[0] @ self.luma) * 255 / occ[0, :, :, 0].clamp_min(0.02)
@@ -645,7 +667,7 @@ def input_frames(args, parser):
     return lambda: read_raw(sys.stdin.buffer)
 
 
-def pump(studio, read, output):
+def pump(studio, read, output, *, pace_audio=False):
     def process():
         start = time.perf_counter()
         frame = read()
@@ -656,9 +678,17 @@ def pump(studio, read, output):
     timings = []
     count = 0
     previous = time.perf_counter()
+    due = previous
 
     def write(rgb, start):
-        nonlocal previous, count
+        nonlocal previous, count, due
+        if pace_audio:
+            # 20 ms audio packets arrive in uneven pairs at 24 Hz. Delay only
+            # early frames, by at most one packet, without blocking the next render.
+            now = time.perf_counter()
+            due = min(now + 0.020, max(now - 0.006, due + 1 / 24))
+            if due > now:
+                time.sleep(due - now)
         pending = memoryview(rgb).cast("B")
         while pending:
             written = output.write(pending)

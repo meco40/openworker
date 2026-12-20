@@ -11,7 +11,7 @@ from gsplat import rasterization
 from torch.nn import functional as F
 
 from camera_rig import INNER_LIP, features, predict
-from landmark_fit import OUTER_LIP, Alignment
+from landmark_fit import OUTER_LIP, Alignment, marker_binding
 from live_gnm import load_weights, shade, shader
 from live_shell import Graph, avg, ease, project_points, tensor
 from rig_motion import _poses
@@ -21,6 +21,7 @@ from turn_gnm import (
     MotionGuide,
     TurnRig,
     bracket,
+    eye_mask,
     follow_yaw,
     rgb8,
     sample_index,
@@ -114,11 +115,30 @@ def mouth_guide(p, roi):
     )
     uv = p - (origin + off)
     area = np.s_[origin[1] : origin[1] + H, origin[0] : origin[0] + W]
+    # In profile the far corner folds back across the opening. Its projected
+    # contour would paint a strip of lip over the teeth.
+    axis = uv[308] - uv[78]
+    middle = (uv[13] + uv[14]) * 0.5
+    fold = max((uv[78] - middle) @ axis, (middle - uv[308]) @ axis)
+    gap = aperture(p).mean()
+    # Keep closed lips sealed even when the two projected halves overlap.
+    visible = 0.0
+    if fold > 0 and gap > 2:
+        visible = smooth(fold / (7 * max(np.linalg.norm(axis), 1))) * smooth(
+            (gap - 2) / 4
+        )
     regions = []
     for group in [INNER_LIP, OUTER_LIP]:
         s = np.zeros((H, W), np.uint8)
-        cv.fillPoly(s, [np.rint(uv[group] * 16).astype("i")], 255, cv.LINE_AA, shift=4)
-        regions.append(cv.GaussianBlur(s, (5, 5), 0.85).astype("f") / 255)
+        contour = np.rint(uv[group] * 16).astype("i")
+        cv.fillPoly(s, [contour], 255, cv.LINE_AA, shift=4)
+        mask = cv.GaussianBlur(s, (5, 5), 0.85).astype("f") / 255
+        if visible:
+            s.fill(0)
+            cv.fillConvexPoly(s, cv.convexHull(contour), 255, cv.LINE_AA, shift=4)
+            envelope = cv.GaussianBlur(s, (5, 5), 0.85).astype("f") / 255
+            mask += visible * (envelope - mask)
+        regions.append(mask)
     mid = uv[[61, 291]].mean(0)
     e = uv[291] - uv[61]
     width_px = np.linalg.norm(e)
@@ -127,7 +147,6 @@ def mouth_guide(p, roi):
     a = (x - mid[0]) * u + (y - mid[1]) * v
     b = (y - mid[1]) * u - (x - mid[0]) * v
     du, dv = a / scale + 0.5, b / 100 + 0.5
-    gap = aperture(p).mean()
     width = np.linalg.norm(p[263] - p[33])
     span = scale / max(70, width)
     curve = (center - (p[61] + p[291]) * 0.5) @ np.array([-v, u])
@@ -235,6 +254,119 @@ def mouth_shader(channels=29):
     return net.to(memory_format=torch.channels_last)
 
 
+def oral_shader(channels=16, *, width=24, dilations=(1, 1, 2, 4, 2, 1)):
+    layers = []
+    for d in dilations:
+        layers.extend(
+            (
+                torch.nn.Conv2d(
+                    width if layers else channels, width, 3, padding=d, dilation=d
+                ),
+                torch.nn.SiLU(),
+            )
+        )
+    layers.append(torch.nn.Conv2d(width, 3, 3, padding=1))
+    return torch.nn.Sequential(*layers).to(memory_format=torch.channels_last)
+
+
+def surface_shader():
+    return oral_shader(16, width=16, dilations=(1, 2, 3, 1))
+
+
+def surface_features(mouth, values, features):
+    # Raw Gaussian colour, neutral UVs and the current face normal.
+    return torch.cat((mouth, values[:6], features[:3], features[12:16]))
+
+
+def surface_mask(guide):
+    # Exclude even antialiased pixels of the visible tongue, teeth and mouth cavity.
+    blocked = F.max_pool2d((guide[:, :1] > 0).float(), 7, 1, 3)
+    return guide[:, 2:3] * (1 - avg(blocked, 7))
+
+
+def luminance(rgb):
+    return 0.299 * rgb[:, :1] + 0.587 * rgb[:, 1:2] + 0.114 * rgb[:, 2:3]
+
+
+def oral_surface(net, x):
+    rgb, base, guide, raw, uv, normal = x.split((3, 3, 3, 3, 2, 2), 1)
+    inp = torch.cat(
+        (
+            (rgb - 0.5) * 4,
+            (rgb - base) * 18,
+            (guide - 0.45) * 2,
+            (raw - rgb) * 6,
+            (uv - 0.5) * 3,
+            (normal - 0.5) * 4,
+        ),
+        1,
+    )
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=x.is_cuda):
+        residual = net(inp)
+    mask = surface_mask(guide)
+    z = (rgb + 0.073 * residual.float().tanh() * mask).clamp(0, 1)
+    if net.training:
+        return z
+
+    # Recover the studio exposure from local splat contrast. The oblique views
+    # already have bright highlights, so taper the frontal lift with the normals.
+    lip = guide[:, 1:2]
+    skin = (1 - F.max_pool2d(lip, 11, 1, 5)) * guide[:, 2:] * mask
+
+    def mean(value, weight):
+        return (value * weight).sum((2, 3), True) / weight.sum((2, 3), True).clamp_min(
+            1
+        )
+
+    side = ease(((mean(normal[:, :1], lip) - 0.51).abs() - 0.015) / 0.08)
+    raw_y = luminance(raw)
+    light = ease((255 * mean((raw_y - avg(raw_y, 3)).abs(), skin) - 0.83) / 0.22)
+    lift = (2.4 * light * (1 - side) - 0.82) * (1 - 0.75 * avg(lip, 9)) - 1.6 * side
+    y = luminance(z)
+    detail = (avg(y, 3) - avg(y, 9)).clamp(-0.022, 0.022)
+    return (z + mask * (lift / 255 + 0.16 * detail)).clamp(0, 1)
+
+
+def oral_features(mouth, features, guide, teeth):
+    # Face.inputs channels 8:12 are the visible GNM upper/lower teeth,
+    # tongue and lips. The separate dental raster supplies depth and normals.
+    fields = [mouth, guide[:2], guide[-1:], features[8:12], teeth[:5], guide[4:5]]
+    if len(teeth) == 8:
+        # Only the part between open lips can receive direct tongue light.
+        fields.append(teeth[5:] * guide[:1] * ease((guide[4] - 0.06) / 0.14))
+        # Midline distance, height and lip shape remain meaningful under mirroring.
+        fields.extend(((guide[2:3] - 0.5).abs() * 2, guide[3:4], guide[5:7]))
+    return torch.cat(fields)
+
+
+def oral_detail(net, x):
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=x.is_cuda):
+        residual = net((x - 0.3) * 3)
+    if x.shape[1] == 23:
+        # Include the lip outline and a narrow transition into surrounding skin.
+        mask = F.avg_pool2d(F.max_pool2d(x[:, 4:5], 21, 1, 10), 15, 1, 7)
+    else:
+        mask = F.avg_pool2d(x[:, 4:5], 13, 1, 6)
+    strength = x[:, 5:6] * mask
+    if not net.training:
+        # A narrow profile hides the far teeth. Training patches omit the lip corners.
+        width = x[:, 4:5].amax(2, keepdim=True).sum(3, keepdim=True)
+        strength = strength * ease((width - 70) / 45)
+    return (x[:, :3] + 0.19 * residual.float().tanh() * strength).clamp(0, 1)
+
+
+def tongue_light(mouth, x):
+    # A raised blade catches light just behind the incisors. Reject isolated pixels.
+    tongue = x[16:17]
+    surface, front, depth = avg(x[16:19], 5).split(1)
+    tip = ease((depth - 0.147 * surface) / 0.092) * ease(
+        (0.66 * surface - front) / 0.32
+    )
+    sheen = tip * ease((0.46 - x[19:20]) / 0.38) * ease((avg(tongue, 9) - 0.22) / 0.42)
+    rgb = torch.cat((0.36 + 0.19 * sheen, 0.204 + 0.12 * sheen, 0.162 + 0.105 * sheen))
+    return mouth.lerp(rgb, 0.68 * avg(sheen, 3) * tongue)
+
+
 def dental_base(layer, guide, teeth):
     # Keep enamel behind the lip contour, fading it out for small openings.
     active = guide[0] * ease((guide[4] - 0.025) / 0.16)
@@ -261,12 +393,14 @@ def open_lips(face, guide, coverage, teeth):
 
 
 class Teeth:
-    """Rasterize upper and lower teeth from the displaced GNM triangles."""
+    """Depth-sort the displaced GNM teeth and optional tongue in one splat pass."""
 
-    def __init__(self, rig):
-        select = np.isin(rig.labels, (3, 4))
+    def __init__(self, rig, *, tongue=False):
+        select = np.isin(rig.labels, (3, 4, 5) if tongue else (3, 4))
         self.tri = torch.as_tensor(rig.tri[select], dtype=torch.long, device="cuda")
         self.upper = tensor(rig.labels[select] == 3)
+        self.lower = tensor(rig.labels[select] == 4)
+        self.tongue = tensor(rig.labels[select] == 5) if tongue else None
         # One splat per corner and edge, plus the centre.
         self.bary = tensor(
             [
@@ -299,11 +433,15 @@ class Teeth:
         )
         depth = tri[:, :, 2].mean(1)
         depth = depth - depth.amin()
-        lower = 1 - self.upper
+        lower = self.lower
         luma = (0.47 + 0.53 * front) * (1 - 0.32 * lower) * torch.exp(-depth * 23)
         fields = torch.stack(
             [self.upper, lower, luma, front, (depth * 40).clamp(0, 1)], 1
         )
+        if self.tongue is not None:
+            t = self.tongue
+            tissue = torch.stack((t, t * front, t * torch.exp(-depth * 55)), 1)
+            fields = torch.cat((fields * (1 - t[:, None]), tissue), 1)
         k = rig.crop.clone()
         k[:2, 2] -= tensor([area[1].start, area[0].start])
         result, _, _ = rasterization(
@@ -957,14 +1095,37 @@ class ExpressionRenderer:
             self.eyelids = mouth_shader(32).eval()
             self.eyelids.load_state_dict(load_weights(root, "eyelids"))
             self.refine_eyes = Graph(self._refine_eyes)
-        self.mouth = self.teeth = None
+        self.mouth = self.teeth = self.oral = self.lip_surface = None
         if (root / "mouth.safetensors").is_file():
             self.mouth = mouth_shader().eval()
             self.mouth.load_state_dict(load_weights(root, "mouth"))
             if (root / "enamel.safetensors").is_file():
-                self.teeth = Teeth(self)
+                channels = 16
                 self.enamel = mouth_shader(34).eval()
                 self.enamel.load_state_dict(load_weights(root, "enamel"))
+                if (root / "oral.safetensors").is_file():
+                    state = load_weights(root, "oral")
+                    if not np.array_equal(
+                        state.pop("binding"), marker_binding(self.codes)
+                    ):
+                        raise ValueError("Mismatched GNM oral calibration")
+                    channels = state["0.weight"].shape[1]
+                    if channels not in (16, 23):
+                        raise ValueError("Invalid GNM oral channels")
+                    # A refit must get the same initial weights with or without a prior fit.
+                    with torch.random.fork_rng(devices=[]):
+                        self.oral = oral_shader(channels).cuda().eval()
+                        if channels == 23 and "surface.0.weight" in state:
+                            self.lip_surface = surface_shader().cuda().eval()
+                            self.lip_surface.load_state_dict(
+                                {
+                                    k.removeprefix("surface."): state.pop(k)
+                                    for k in list(state)
+                                    if k.startswith("surface.")
+                                }
+                            )
+                    self.oral.load_state_dict(state)
+                self.teeth = Teeth(self, tongue=channels == 23)
             self.refine = Graph(self._refine_lips)
         self.sampling = self.pixels[::2, ::2] + 0.5
         self.jaw_motion = Graph(self._jaw_motion)
@@ -982,15 +1143,24 @@ class ExpressionRenderer:
         face = shade(self.mouth, x[None])[0]
         if teeth is not None:
             base = dental_base(layer, guide, teeth)
-            values = torch.cat((base, features, guide, teeth))
+            values = torch.cat((base, features, guide, teeth[:5]))
             enamel = shade(self.enamel, values[None])[0]
             seam = avg(teeth[2:3], 3) - avg(teeth[2:3], 9)
             visible = avg(guide[:1], 5) * ease((guide[4] - 0.03) / 0.14)
             face = face.lerp(enamel, 0.35 + 0.53 * avg(guide[:1], 7))
             face = (face + 0.22 * seam * visible).clamp(0, 1)
-        return open_lips(layer.lerp(face, guide[-1:]), guide, coverage, teeth)
+        mouth, alpha = open_lips(layer.lerp(face, guide[-1:]), guide, coverage, teeth)
+        if self.oral is not None and teeth is not None:
+            values = oral_features(mouth, features, guide, teeth)
+            mouth = oral_detail(self.oral, values[None])[0]
+            if len(teeth) == 8:
+                mouth = tongue_light(mouth, values)
+                if self.lip_surface is not None:
+                    patch = surface_features(mouth, values, features)
+                    mouth = oral_surface(self.lip_surface, patch[None])[0]
+        return mouth, alpha
 
-    def paint(self, image, express, points, eyes=1.0, lips=1.0):
+    def paint(self, image, express, points, eyes=1.0, lips=1.0, *, blink_only=False):
         roi, out, mask = self.face.raster(self, express)
         layer, features, coverage = self.finish(out, mask)
         if self.eyelids is not None and points is not None and eyes:
@@ -1011,9 +1181,13 @@ class ExpressionRenderer:
             layer[crop].copy_(mouth)
             coverage[crop].copy_(alpha)
         alpha = coverage.permute(1, 2, 0)
-        if eyes != 1.0 or lips != 1.0:
+        if blink_only or eyes != 1.0 or lips != 1.0:
             mid = points[[33, 263, 61, 291], 1].mean()
             blend = ease((self.pixels[roi][..., 1:] - mid + 32) / 64)
+            if blink_only and eyes:
+                # The speech driver moves only the lids. Keep the brow texture stable.
+                uv = points[[33, 133, 362, 263]].reshape(2, 2, 2).mean(1)
+                eyes = eyes * eye_mask(tensor(uv), self.pixels[roi])[..., None]
             alpha = alpha * (eyes + (lips - eyes) * blend)
         image[roi].lerp_(layer.permute(1, 2, 0), alpha)
         if self.smile and lips:
@@ -1287,7 +1461,8 @@ class Avatar(LiveControl, ExpressionRenderer):
             free = free.fallback
         if free is None:
             self.shoulders.state = None
-            return rgb8(speaker if speaker is not None else self.turn.layer(guided))
+            image = speaker if speaker is not None else self.turn.layer(guided)
+            return rgb8(image, yuv=self.yuv)
         vertical, v, pose, express, change = free
         rig = self.tilt if vertical else self
         rig.change = tensor(change)
@@ -1310,7 +1485,7 @@ class Avatar(LiveControl, ExpressionRenderer):
             image.lerp_(
                 speaker if speaker is not None else self.turn.layer(guided), trust
             )
-        return rgb8(image)
+        return rgb8(image, yuv=self.yuv)
 
 
 class GeometryAvatar(Avatar):

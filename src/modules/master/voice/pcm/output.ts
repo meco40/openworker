@@ -1,16 +1,9 @@
-import type {
-  MasterAvatarAudioEvent,
-  MasterAvatarAudioListener,
-  MasterAvatarAudioStream,
-  PcmPlayback,
-  SpeechMark,
-} from '../../types';
+import type { MasterAvatarAudioStream, PcmPlayback, SpeechMark } from '../../types';
 
 export const OUTPUT_SAMPLE_RATE = 24_000;
 export const MAX_OUTPUT_BYTES = OUTPUT_SAMPLE_RATE * 2 * 120;
 
 const FRAME_SAMPLES = OUTPUT_SAMPLE_RATE / 50;
-const LOOKAHEAD_SECONDS = 0.08;
 // Includes classification, blendshape easing and the next rendered frame.
 const LIP_SYNC_LEAD = 0.11;
 
@@ -118,31 +111,15 @@ export interface PcmOutput {
     localText?: string,
   ) => void;
   cancel: () => void;
-  fail: (turnId: string, message: string) => void;
 }
 
-const send = (target: MasterAvatarAudioListener, event: MasterAvatarAudioEvent) => {
-  try {
-    target(event);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 export function createPcmOutput(): PcmOutput {
-  let listener: MasterAvatarAudioListener | null = null;
-  let analysisOnly = false;
-  let speechLevel: (() => number) | null = null;
   let context: AudioContext | null = null;
   let currentTurn: string | null = null;
-  let avatarOwner: MasterAvatarAudioListener | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let generation = 0;
+  let source: AudioBufferSourceNode | null = null;
+  let speechLevel: (() => number) | null = null;
   let playback: PcmPlayback | null = null;
   let observer: ((value: PcmPlayback | null) => void) | null = null;
-
-  const sources = new Set<AudioBufferSourceNode>();
   let driver: Parameters<NonNullable<MasterAvatarAudioStream['drivePcm']>>[0] | null = null;
   let rendering: AbortController | null = null;
 
@@ -164,108 +141,35 @@ export function createPcmOutput(): PcmOutput {
       };
     },
     speechLevel: () => speechLevel?.() ?? 0,
-    subscribeAnalysis(callback) {
-      if (listener) return () => {};
-      const release = stream.subscribe(callback);
-      analysisOnly = true;
-      return release;
-    },
-    subscribe(callback) {
-      if (listener && listener !== callback) {
-        // Ein zweiter TalkingHead würde dieselben Samples erneut abspielen.
-        return () => {};
-      }
-
-      listener = callback;
-
-      return () => {
-        if (listener === callback) {
-          listener = null;
-          analysisOnly = false;
-        }
-
-        if (avatarOwner === callback) {
-          avatarOwner = null;
-        }
-      };
-    },
-  };
-
-  const release = () => {
-    rendering?.abort();
-    rendering = null;
-    playback = null;
-    observer?.(null);
-    speechLevel = null;
-    generation++;
-    clearTimeout(timer);
-    timer = undefined;
-
-    for (const source of sources) {
-      source.onended = null;
-
-      try {
-        source.stop();
-      } catch {
-        // Bereits beendeter Puffer.
-      }
-
-      source.disconnect();
-    }
-
-    sources.clear();
-
-    if (context && context.state !== 'closed') {
-      void context.close().catch(() => {});
-    }
-
-    context = null;
-    currentTurn = null;
-    avatarOwner = null;
   };
 
   const cancel = () => {
-    const turnId = currentTurn;
-    const owner = avatarOwner;
-
-    release();
-
-    if (turnId && owner) {
-      send(owner, {
-        type: 'cancel',
-        turnId,
-        at: Date.now(),
-        sampleRate: OUTPUT_SAMPLE_RATE,
-      });
+    rendering?.abort();
+    rendering = null;
+    if (source) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // Already stopped or never started.
+      }
+      source.disconnect();
+      source = null;
     }
-  };
-
-  const fail = (turnId: string, message: string) => {
-    if (currentTurn !== turnId) return;
-
-    const owner = avatarOwner;
-    release();
-
-    if (owner) {
-      send(owner, {
-        type: 'error',
-        turnId,
-        at: Date.now(),
-        sampleRate: OUTPUT_SAMPLE_RATE,
-        message,
-      });
-    }
+    if (context && context.state !== 'closed') void context.close().catch(() => {});
+    context = null;
+    currentTurn = null;
+    playback = null;
+    speechLevel = null;
+    observer?.(null);
   };
 
   const prepare = async (turnId: string) => {
     cancel();
-
     const audio = new AudioContext(observer ? { sampleRate: OUTPUT_SAMPLE_RATE } : undefined);
     context = audio;
     currentTurn = turnId;
-
     await audio.resume();
-
     if (context === audio && audio.state !== 'running') {
       throw new Error('Audioausgabe nicht verfügbar.');
     }
@@ -273,149 +177,41 @@ export function createPcmOutput(): PcmOutput {
 
   const play: PcmOutput['play'] = (turnId, pcm, onEnd, onError, marks, localText) => {
     const audio = context;
-    if (!audio || currentTurn !== turnId) return;
-
-    const playbackGeneration = generation;
-    if (driver) {
-      const request = new AbortController();
-      rendering = request;
-      const finish = (error: boolean) => {
-        if (generation !== playbackGeneration || currentTurn !== turnId) return;
-        const failed = error && !request.signal.aborted;
-        release();
-        if (failed) onError();
-        else onEnd();
-      };
-      void driver(pcm, audio, request.signal, localText).then(
-        () => finish(false),
-        () => finish(true),
-      );
-      return;
-    }
-    const advance = (listener && analysisOnly) || (!listener && observer) ? LIP_SYNC_LEAD : 0;
-    const reference = listener || observer ? speechReference(pcm) : 0.1;
-    const origin = audio.currentTime + 0.02 + advance;
-    speechLevel = () => speechEnvelope(pcm, audio.currentTime - origin, reference);
-    const startedAt = Date.now() + 20 + advance * 1000;
-    const duration = pcm.length / OUTPUT_SAMPLE_RATE;
-    let offset = 0;
-
-    avatarOwner = listener;
-    playback = { pcm, audio, origin, marks, localText };
-    observer?.(playback);
-
-    const base = (sample: number) => ({
-      turnId,
-      at: startedAt + Math.round((sample * 1000) / OUTPUT_SAMPLE_RATE),
-      sampleRate: OUTPUT_SAMPLE_RATE,
-    });
-
-    if (avatarOwner && !send(avatarOwner, { type: 'start', ...base(0) })) {
-      avatarOwner = null;
-    }
-
-    const scheduleLocal = (frame: Int16Array, sample: number) => {
-      const buffer = audio.createBuffer(1, frame.length, OUTPUT_SAMPLE_RATE);
-      const channel = buffer.getChannelData(0);
-
-      for (let index = 0; index < frame.length; index++) {
-        channel[index] = (frame[index] ?? 0) / 32768;
-      }
-
-      const source = audio.createBufferSource();
-      source.buffer = buffer;
-      source.connect(audio.destination);
-      sources.add(source);
-
-      source.onended = () => {
-        sources.delete(source);
-        source.disconnect();
-      };
-
-      source.start(Math.max(audio.currentTime, origin + sample / OUTPUT_SAMPLE_RATE));
+    if (!audio || currentTurn !== turnId || source || rendering) return;
+    const finish = (error = false) => {
+      if (context !== audio) return;
+      cancel();
+      if (error) onError();
+      else onEnd();
     };
-
-    const pump = () => {
-      if (generation !== playbackGeneration || currentTurn !== turnId) return;
-
-      try {
-        const elapsed = Math.max(0, audio.currentTime - origin);
-        const until = Math.min(
-          pcm.length,
-          Math.ceil(
-            (Math.max(0, audio.currentTime - origin + advance) + LOOKAHEAD_SECONDS) *
-              OUTPUT_SAMPLE_RATE,
-          ),
+    try {
+      if (driver) {
+        const request = new AbortController();
+        rendering = request;
+        void driver(pcm, audio, request.signal, marks, localText).then(
+          () => finish(),
+          () => finish(!request.signal.aborted),
         );
-
-        while (offset < until) {
-          if (generation !== playbackGeneration || currentTurn !== turnId) return;
-
-          const end = Math.min(offset + FRAME_SAMPLES, pcm.length);
-          const frame = pcm.slice(offset, end);
-
-          if (advance) {
-            scheduleLocal(frame, offset);
-            if (
-              avatarOwner &&
-              !send(avatarOwner, { type: 'chunk', pcm16: frame, ...base(offset) })
-            ) {
-              avatarOwner = null;
-            }
-          } else if (avatarOwner) {
-            const owner = avatarOwner;
-            const delivered = send(owner, {
-              type: 'chunk',
-              pcm16: frame,
-              ...base(offset),
-            });
-
-            if (generation !== playbackGeneration) return;
-
-            if (!delivered) {
-              send(owner, { type: 'cancel', ...base(offset) });
-              avatarOwner = null;
-              scheduleLocal(frame, offset);
-            }
-          } else {
-            scheduleLocal(frame, offset);
-          }
-
-          offset = end;
-        }
-
-        if (elapsed >= duration && offset === pcm.length) {
-          const owner = avatarOwner;
-          if (owner) send(owner, { type: 'end', ...base(pcm.length) });
-
-          if (generation !== playbackGeneration) return;
-          release();
-          onEnd();
-          return;
-        }
-
-        timer = setTimeout(pump, 15);
-      } catch {
-        if (generation !== playbackGeneration) return;
-        fail(turnId, 'Die Sprachausgabe ist fehlgeschlagen.');
-        onError();
-      }
-    };
-
-    // With an analysis-only full-buffer consumer, schedule a single source.
-    // GPU or worker stalls then cannot leave gaps between audible 20 ms frames.
-    if (observer && !listener) {
-      try {
-        scheduleLocal(pcm, 0);
-        offset = pcm.length;
-      } catch {
-        fail(turnId, 'Die Sprachausgabe ist fehlgeschlagen.');
-        onError();
         return;
       }
+      // A single scheduled buffer keeps playback continuous during heavy rendering.
+      const buffer = audio.createBuffer(1, pcm.length, OUTPUT_SAMPLE_RATE);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i]! / 32768;
+      source = audio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.destination);
+      source.onended = () => finish();
+      const reference = observer ? speechReference(pcm) : 0.1;
+      const origin = audio.currentTime + 0.02 + (observer ? LIP_SYNC_LEAD : 0);
+      speechLevel = () => speechEnvelope(pcm, audio.currentTime - origin, reference);
+      source.start(origin);
+      playback = { pcm, audio, origin, marks, localText };
+      observer?.(playback);
+    } catch {
+      finish(true);
     }
-    pump();
   };
 
-  return { stream, prepare, play, cancel, fail };
+  return { stream, prepare, play, cancel };
 }

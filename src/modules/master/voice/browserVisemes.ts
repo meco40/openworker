@@ -45,5 +45,5 @@ export function createBrowserVisemes() {
     const cue = cues[cursor];
     return cue && time >= cue.start ? cue.key : 'viseme_sil';
   }
-  return { prepare, clear, boundary, currentViseme: current, subscribe: () => () => {} };
+  return { prepare, clear, boundary, currentViseme: current };
 }

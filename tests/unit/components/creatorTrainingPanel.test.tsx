@@ -75,7 +75,7 @@ function controls() {
 
 async function openVoicePreview(candidate?: SpeechModel) {
   vi.stubEnv('NODE_ENV', 'development');
-  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', 'lam');
+  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '1');
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows NT 10.0');
   vi.stubGlobal(
     'fetch',
@@ -373,8 +373,8 @@ describe('Creator training workflow', () => {
       prepare: async () => {},
       play,
       cancel,
-      fail: vi.fn<audio.PcmOutput['fail']>(),
-      stream: { subscribe: () => () => {} },
+
+      stream: {},
     });
     const pcm = new Int16Array(audio.OUTPUT_SAMPLE_RATE);
     const marks = [{ id: 21, sample: 40, length: 2400 }];
@@ -415,8 +415,8 @@ describe('Creator training workflow', () => {
       prepare: async () => {},
       play: vi.fn<audio.PcmOutput['play']>(),
       cancel,
-      fail: vi.fn<audio.PcmOutput['fail']>(),
-      stream: { subscribe: () => () => {} },
+
+      stream: {},
     });
     const speech = vi.spyOn(voice, 'windowsSpeech').mockImplementation(
       (_, __, signal) =>

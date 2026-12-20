@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cameraTracker } from '@/modules/master/training/cameraTracker';
 import type { TrackingOptions } from '@/modules/master/training/localTracker';
 
-const options = { accelerated: true, compensate: true, withAudio: false };
+const options = { accelerated: true };
 const video = {} as HTMLVideoElement;
 type Send = (message: TrackingOptions | { time: number }) => void;
 
@@ -18,7 +18,7 @@ describe('Master camera tracking worker', () => {
     }
     postMessage = vi.fn<Send>((message) => {
       if ('time' in message) {
-        this.onmessage?.({ data: { motion: { yaw: 0.1 } } });
+        this.onmessage?.({ data: { faceCount: 1 } });
       } else {
         this.onmessage?.({ data: message.accelerated ? 'error' : 'ready' });
       }
@@ -52,7 +52,7 @@ describe('Master camera tracking worker', () => {
       expect.objectContaining({ time: 0 }),
       expect.any(Array),
     );
-    expect(await tracker.detect(500)).toEqual({ motion: { yaw: 0.1 } });
+    expect(await tracker.detect(500)).toEqual({ faceCount: 1 });
     expect(close).toHaveBeenCalledTimes(2);
     abort.abort();
     tracker.close();

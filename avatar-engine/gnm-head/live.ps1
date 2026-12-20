@@ -19,31 +19,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-function Get-StudioPath([string]$Path) {
-    $item = Get-Item -LiteralPath $Path -Force
-    if ($item.PSProvider.Name -ne 'FileSystem' -or $item.FullName.StartsWith('\\') -or
-        $item.FullName.Contains(',') -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw 'Lokaler Pfad ohne Komma oder Verzeichnislink erforderlich.'
-    }
-    $item
-}
-
-function Get-StudioMount([string]$Path, [string]$Target, [switch]$Writable) {
-    $item = Get-StudioPath $Path
-    '--mount'
-    "type=bind,src=$($item.FullName),dst=/$Target" + $(if (!$Writable) { ',readonly' })
-}
-
-$gpu = @('run','--rm','--network','none','--pull','never','--gpus','all','--log-driver','none',
-    '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user','65532:65532',
-    '--pids-limit','1024','--tmpfs','/tmp:rw,nosuid,nodev,size=2g','-e','HOME=/tmp','-e','USER=worker',
-    '-e','PYTHONPATH=/code/gnm-head:/code/ehm-3dgs','-e','OPENBLAS_NUM_THREADS=1','-e','OMP_NUM_THREADS=3')
-$gpu += Get-StudioMount (Join-Path $PSScriptRoot '..') code
-$gpu += Get-StudioMount $Model model
-# Retain compiled kernels across disposable workers. No model or camera data goes here.
-$cache = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '../../.local/creator20/10/.cuda-cache'))
-$gpu += Get-StudioMount $cache.FullName compute -Writable
-$gpu += @('-e','CUDA_CACHE_PATH=/compute','-e','CUDA_CACHE_MAXSIZE=734003200')
+. (Join-Path $PSScriptRoot 'studio_gpu.ps1')
+$gpu = @(Get-StudioGpu $Model)
 $worker = @('betaclaw-gnm:live')
 $voice = $PSCmdlet.ParameterSetName -in @('Audio','Text','Dialog','Microphone')
 if ($voice) {
@@ -71,7 +48,10 @@ if ($voice) {
         }
         $source += @('-map','0:a:0','-vn','-ac','1','-ar','24000','-f','s16le','pipe:1')
         $gpu += @('-e','HF_HUB_OFFLINE=1','-e','TRANSFORMERS_OFFLINE=1')
-        $gpu += Get-StudioMount (Join-Path $PSScriptRoot '../../.local/creator20/09/models/wav2vec2-base-960h') voice
+        $encoder = Join-Path $PSScriptRoot '../../.local/creator20/09/models/wav2vec2-base-960h'
+        if ($Microphone -or (Test-Path -LiteralPath $encoder -PathType Container)) {
+            $gpu += Get-StudioMount $encoder voice
+        }
         $worker += @('--audio','/voice')
     }
 } elseif ($Track) {

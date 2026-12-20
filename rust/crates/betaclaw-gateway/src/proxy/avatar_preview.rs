@@ -3,66 +3,11 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, MethodRouter};
-use sha2::{Digest, Sha256};
 
-mod flashhead;
+mod gnm;
 
 pub(super) fn routes<S>(port: u16) -> MethodRouter<S> {
     get(serve).post(speak).with_state(port)
-}
-
-// Pinned AvatarZ 54dcccf and ONNX Runtime Web 1.31.1.
-fn module_hash(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "ort.webgpu.min.mjs" => "329cd956772397a1aedd668e911195d39afefb182f6fc14aafa4f08ac8d8f379",
-        "ort-wasm-simd-threaded.asyncify.mjs" => {
-            "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"
-        }
-        "ort-wasm-simd-threaded.asyncify.wasm" => {
-            "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec"
-        }
-        "ort.wasm.min.mjs" => "c21d9c326d453a4a61398270c804d5979e118540597cb0c07f7b3d64e6098234",
-        "ort-wasm-simd-threaded.mjs" => {
-            "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3"
-        }
-        "ort-wasm-simd-threaded.wasm" => {
-            "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
-        }
-        "avatarz.js" => "e353516a3c32aec85fed6ef2ecb4fb35ba3b7634bfde082aa1fee88024abfbef",
-        "GLTFLoader-CPqKwYJ9.js" => {
-            "61fffa6c269824f8213ad841db644c3fafb086a064b9ff7af67480f399834ac1"
-        }
-        "gsplat-flame-avatar-renderer.esm.min-BjeZ5NKw.js" => {
-            "a5c69d552a0b031bf42d9a00b38bf619874697a7e3518a488fdb6130676a1408"
-        }
-        "rolldown-runtime-DfEuXgQw.js" => {
-            "5abfaefaa76a29e17f900e715f239d9d8c297a88598516831b8827b1b238454d"
-        }
-        _ => return None,
-    })
-}
-
-fn asset(name: &str) -> Option<(&'static str, &'static str)> {
-    let binary = "application/octet-stream";
-    Some(match name {
-        "Master.zip" => ("result", "application/zip"),
-        "hybrid.bin" | "bust.rgba" | "wav2arkit_cpu.onnx" | "wav2arkit_cpu.onnx.data" => {
-            ("result", binary)
-        }
-        _ if module_hash(name).is_some() => (
-            if name.starts_with("ort") {
-                "result"
-            } else {
-                "avatarz/dist-browser"
-            },
-            if name.ends_with(".wasm") {
-                "application/wasm"
-            } else {
-                "text/javascript"
-            },
-        ),
-        _ => return None,
-    })
 }
 
 // Independent timelines avoid repeating a single full-body clip. Times are
@@ -129,7 +74,7 @@ async fn speak(
     State(port): State<u16>,
     headers: HeaderMap,
     Path(name): Path<String>,
-    body: bytes::Bytes,
+    body: axum::body::Body,
 ) -> Result<Response, StatusCode> {
     if !cfg!(windows)
         || !allowed(&headers, port)
@@ -139,14 +84,20 @@ async fn speak(
     {
         return Err(StatusCode::NOT_FOUND);
     }
-    if name == "flashhead" {
-        return flashhead::animate(body, flashhead::smile_level(&headers)?).await;
+    if name == "gnm" {
+        let request = axum::body::to_bytes(body, gnm::LIMIT)
+            .await
+            .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+        return gnm::animate(request).await;
     }
     let language = match name.as_str() {
         "voice-de" | "voice-sarah" => "de",
         "voice-en" => "en",
         _ => return Err(StatusCode::NOT_FOUND),
     };
+    let body = axum::body::to_bytes(body, 4000 * 4)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
     let text = std::str::from_utf8(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
     if text.trim().is_empty() || text.chars().count() > 4000 || text.contains('\0') {
         return Err(StatusCode::BAD_REQUEST);
@@ -229,18 +180,9 @@ async fn serve(
         )
             .into_response());
     }
-    if name == "flashhead" && cfg!(windows) && flashhead::available() {
-        let expression = if flashhead::calibrated() {
-            "smile"
-        } else {
-            "neutral"
-        };
+    if name == "gnm" && cfg!(windows) && gnm::available() {
         return Ok((
-            [
-                ("x-master-avatar", "flashhead"),
-                ("x-master-expression", expression),
-                ("cache-control", "no-store"),
-            ],
+            [("x-master-avatar", "gnm"), ("cache-control", "no-store")],
             "",
         )
             .into_response());
@@ -252,43 +194,24 @@ async fn serve(
             .subsec_nanos();
         return Ok(axum::Json(motion_plan(seed)).into_response());
     }
-    let root = std::path::Path::new(".local/lam-test");
-    let (folder, mime) = asset(&name).ok_or(StatusCode::NOT_FOUND)?;
-    let path = root.join(folder).join(&name);
-    let body = if let Some(expected) = module_hash(&name) {
-        let data = tokio::fs::read(path)
-            .await
-            .map_err(|_| StatusCode::NOT_FOUND)?;
-        let actual = tokio::task::spawn_blocking(move || {
-            use std::fmt::Write;
-            let mut hash = String::with_capacity(64);
-            for byte in Sha256::digest(&data) {
-                write!(hash, "{byte:02x}").expect("writing to a String");
-            }
-            (hash == expected).then_some(data)
-        })
+    if name != "hybrid.bin" {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    use tokio::io::AsyncReadExt;
+    let file = tokio::fs::File::open(".local/lam-test/result/hybrid.bin")
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-        axum::body::Body::from(actual)
-    } else {
-        // Stream the weights with backpressure instead of allocating 400 MB per tab.
-        use tokio::io::AsyncReadExt;
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(|_| StatusCode::NOT_FOUND)?;
-        axum::body::Body::from_stream(futures_util::stream::try_unfold(
-            file,
-            |mut file| async move {
-                let mut chunk = Vec::with_capacity(256 * 1024);
-                let size = file.read_buf(&mut chunk).await?;
-                Ok::<_, std::io::Error>((size != 0).then_some((chunk, file)))
-            },
-        ))
-    };
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let body = axum::body::Body::from_stream(futures_util::stream::try_unfold(
+        file,
+        |mut file| async move {
+            let mut chunk = Vec::with_capacity(256 * 1024);
+            let size = file.read_buf(&mut chunk).await?;
+            Ok::<_, std::io::Error>((size != 0).then_some((chunk, file)))
+        },
+    ));
     Ok((
         [
-            (header::CONTENT_TYPE, mime),
+            (header::CONTENT_TYPE, "application/octet-stream"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (
                 header::HeaderName::from_static("cross-origin-resource-policy"),
@@ -331,26 +254,35 @@ mod tests {
         assert!(!allowed(&h, 3000));
         h.insert("sec-fetch-site", "cross-site".parse().unwrap());
         assert!(!allowed(&h, 3002));
+    }
+
+    #[tokio::test]
+    async fn private_preview_never_serves_inputs_or_other_assets() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "betaclaw.localhost:3002".parse().unwrap());
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        headers.insert(
+            betaclaw_core::auth::policy::CLIENT_LOOPBACK_HEADER,
+            "1".parse().unwrap(),
+        );
         for name in [
             "../reference.png",
             "reference.png",
             "other.js",
             "../de.pcm",
             "ort.wasm",
+            "Master.zip",
+            "bust.rgba",
+            "avatarz.js",
+            "wav2arkit_cpu.onnx",
+            "performance.safetensors",
         ] {
-            assert!(asset(name).is_none());
+            assert_eq!(
+                serve(State(3002), headers.clone(), Path(name.into()))
+                    .await
+                    .unwrap_err(),
+                StatusCode::NOT_FOUND
+            );
         }
-        assert_eq!(
-            asset("ort-wasm-simd-threaded.wasm"),
-            Some(("result", "application/wasm"))
-        );
-        assert_eq!(
-            asset("bust.rgba"),
-            Some(("result", "application/octet-stream"))
-        );
-        assert_eq!(
-            asset("hybrid.bin"),
-            Some(("result", "application/octet-stream"))
-        );
     }
 }

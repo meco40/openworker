@@ -13,7 +13,6 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 ENV NODE_ENV=production
 COPY . .
-RUN pnpm run avatar:sync-headaudio
 RUN pnpm run build:export
 
 FROM ui-builder AS tool-builder

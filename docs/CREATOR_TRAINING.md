@@ -16,7 +16,6 @@ gleich.
    den aktivierten Avatar bestehen.
 3. Ein Sprachprofil aktivierst du separat unter **Sprachtraining**. Für ein Mundmodell aus eigenen
    Bildern oder ein Bewegungsmodell siehe [Avatar-Training](CREATOR_AVATAR_DATASET.md).
-   **3D-Avatar** führt zum separaten GLB-Modell im Master-Studio.
 
 ## Aufnahme und Kontrolle
 
@@ -233,7 +232,7 @@ oder Lernbereiche heben den Vergleich auf. Das in Master aktive Profil bleibt un
    Seiten dieselbe Mundsteuerung.
 2. Beide Ansichten verwenden dieselbe Tonspur. Ist bereits ein anderes Master-Profil aktiv, kannst
    du es anstelle des Standards als Referenz wählen. Für die optionale Windows-Vorschau muss die
-   Entwicklungsversion mit `NEXT_PUBLIC_MASTER_PREVIEW=lam` über HTTP auf `betaclaw.localhost`
+   Entwicklungsversion mit `NEXT_PUBLIC_MASTER_PREVIEW=1` über HTTP auf `betaclaw.localhost`
    laufen und der lokale Sprachdienst verfügbar sein. Über **Windows-Stimmen prüfen** erreichst du
    dann Vorlagen oder bis zu 240 Zeichen eigenen Text. **Sprechen** sendet den Text an den lokalen
    Dienst. **Wiederholen** verwendet dieselbe Tonspur.

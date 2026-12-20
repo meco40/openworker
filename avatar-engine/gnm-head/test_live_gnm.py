@@ -35,7 +35,14 @@ from actor_gnm import (
     guide_binding,
     mouth_guide,
     open_lips,
+    oral_detail,
+    oral_features,
+    oral_shader,
+    oral_surface,
     steer,
+    surface_features,
+    surface_shader,
+    tongue_light,
 )
 from calibrate_live import portrait_view
 from camera_rig import (
@@ -79,6 +86,7 @@ from turn_gnm import (
     follow_yaw,
     lid_gap,
     local_weights,
+    rgb8,
     sparse_control,
     strand_lag,
     training_indices,
@@ -87,6 +95,111 @@ from turn_gnm import (
 
 
 class ActorTest(unittest.TestCase):
+    def test_only_the_yuv_encoder_needs_a_black_level_offset(self):
+        image = torch.tensor([0.0, 0.4, 1.0])
+        np.testing.assert_array_equal(rgb8(image.clone()), [0, 102, 255])
+        np.testing.assert_array_equal(rgb8(image, yuv=True), [1, 103, 255])
+
+    def test_oral_detail_sees_tongue_and_cannot_paint_outside_lips(self):
+        layer = torch.full((3, 24, 32), 0.4)
+        features = torch.zeros(18, 24, 32)
+        features[10] = 1
+        guide = torch.ones(8, 24, 32)
+        guide[-1, :, :10] = 0
+        x = oral_features(layer, features, guide, torch.zeros(5, 24, 32))
+        self.assertEqual(x.shape, (16, 24, 32))
+        torch.testing.assert_close(x[8], features[10])
+        refined = oral_detail(oral_shader(), x[None])[0]
+        torch.testing.assert_close(refined[..., :10], layer[..., :10])
+        self.assertTrue((refined - layer).abs().max() <= 0.19)
+
+    def test_oral_detail_fades_when_teeth_are_hidden_in_profile(self):
+        x = torch.ones(3, 16, 24, 152)
+        x[:, :3] = 0.4
+        x[0, 4, :, 48:] = 0
+        x[1, 4, :, 90:] = 0
+        net = torch.nn.Conv2d(16, 3, 1).eval()
+        torch.nn.init.zeros_(net.weight)
+        torch.nn.init.ones_(net.bias)
+        result = oral_detail(net, x)
+        torch.testing.assert_close(result[0], x[0, :3])
+        a, b, c = result[:, 0, 12, 24]
+        self.assertTrue(a < b < c)
+
+    def test_tongue_projection_respects_lips_and_dental_occlusion(self):
+        rgb = torch.zeros(3, 32, 48)
+        features = torch.zeros(18, 32, 48)
+        guide = torch.ones(8, 32, 48)
+        guide[0, :8] = 0
+        guide[4, :, :12] = 0
+        dental = torch.zeros(8, 32, 48)
+        dental[5:, 4:24] = 1
+        dental[0, 24:] = 1
+        x = oral_features(rgb, features, guide, dental)
+        self.assertEqual(x.shape, (23, 32, 48))
+        torch.testing.assert_close(
+            x[:16], oral_features(rgb, features, guide, dental[:5])
+        )
+        light = x[16:19]
+        self.assertFalse(
+            light[:, :8].any() or light[:, 24:].any() or light[:, :, :12].any()
+        )
+        self.assertTrue(light[:, 8:24, 12:].all())
+        self.assertEqual(oral_detail(oral_shader(23), x[None])[0].shape, rgb.shape)
+
+    def test_tongue_light_only_reaches_a_visible_raised_blade(self):
+        x = torch.zeros(23, 32, 48)
+        mouth = torch.full((3, 32, 48), 0.1)
+        x[16, 5, 6] = x[18, 5, 6] = 1
+        torch.testing.assert_close(tongue_light(mouth, x), mouth)
+        x[16, 9:24, 12:32] = 1
+        torch.testing.assert_close(tongue_light(mouth, x), mouth)
+        x[18] = 0.4 * x[16]
+        result = tongue_light(mouth, x)
+        self.assertGreater(result[0, 16, 22], 0.3)
+        self.assertTrue(torch.equal(result[:, x[16] == 0], mouth[:, x[16] == 0]))
+        x[17] = x[16]
+        torch.testing.assert_close(tongue_light(mouth, x), mouth)
+
+    def test_surface_keeps_teeth_tongue_and_every_antialiased_edge(self):
+        net = surface_shader().eval()
+        # Force a nonzero residual across the entire patch.
+        with torch.no_grad():
+            for value in net.parameters():
+                value.zero_()
+            net[-1].bias.fill_(0.5)
+        mouth = torch.full((3, 32, 48), 0.4)
+        guide = torch.zeros(23, 32, 48)
+        guide[3, 12:20, 17:31] = 1
+        guide[3, 11, 17:31] = 0.0001
+        guide[4, 6:26, 10:38] = 1
+        guide[5, 2:30, 3:45] = 1
+        features = torch.full((18, 32, 48), 0.5)
+        values = surface_features(mouth, guide, features)
+        self.assertEqual(values.shape, (16, 32, 48))
+        result = oral_surface(net, values[None])[0]
+        keep = (guide[3] > 0) | (guide[5] == 0)
+        self.assertTrue(torch.equal(mouth[:, keep], result[:, keep]))
+        self.assertTrue((result[:, 6, 9] > mouth[:, 6, 9]).all())
+        guide[5] = 0
+        values = surface_features(mouth, guide, features)
+        self.assertTrue(torch.equal(oral_surface(net, values[None])[0], mouth))
+
+    def test_skin_exposure_fades_when_normals_turn_away(self):
+        net = surface_shader().eval()
+        with torch.no_grad():
+            for value in net.parameters():
+                value.zero_()
+        x = torch.full((2, 16, 32, 48), 0.5)
+        x[:, 6:8] = 0
+        x[:, 7, 9:23, 13:35] = 1
+        x[:, 8] = 1
+        x[:, 9:12, :, ::2] += 0.04
+        x[1, 14] = 0.76
+        y = oral_surface(net, x)
+        self.assertGreater(y[0, 0, 7, 5], 0.5)
+        self.assertLess(y[1, 0, 7, 5], 0.5)
+
     def test_expression_does_not_change_the_skull_pose(self):
         random = np.random.default_rng(42)
         points = random.normal(350, 60, (478, 2)).astype("f")
@@ -216,6 +329,28 @@ class ActorTest(unittest.TestCase):
             self.assertAlmostEqual(
                 g[-1, 420 - top - slices[0].start, 360 - left - slices[1].start], 1.0
             )
+
+    def test_occluded_lip_corner_cannot_cut_across_the_profile(self):
+        angles = np.arange(20) * np.pi / 10
+        loop = np.column_stack([-np.cos(angles), -np.sin(angles)])
+        roi = np.s_[100:612, 110:542]
+        for side in (-1, 1):
+            points = np.full((478, 2), [360, 420], "f")
+            for ring, height in ((INNER_LIP, 12), (OUTER_LIP, 23)):
+                points[ring] += loop * [42, height]
+                # The hidden corner projects between the middle and the near corner.
+                points[ring[0 if side == 1 else 10], 0] += 65 * side
+            area, mask = mouth_guide(points, roi)
+            row = 420 - roi[0].start - area[0].start
+            col = 360 + 5 * side - roi[1].start - area[1].start
+            self.assertGreater(mask[0, row, col], 0.99)
+            self.assertEqual(mask[0, row + 20, col], 0)
+            # A curved but sealed mouth must not acquire a triangular opening.
+            points[INNER_LIP, 1] = 420 + 11 * loop[:, 1] ** 2
+            area, sealed = mouth_guide(points, roi)
+            row = 425 - roi[0].start - area[0].start
+            col = 360 + 5 * side - roi[1].start - area[1].start
+            self.assertLess(sealed[0, row, col], 0.01)
 
     def test_profile_lip_blend_cannot_reach_the_crop_edge(self):
         points = np.full((478, 2), [299, 440], "f")
@@ -989,6 +1124,22 @@ class LiveTest(unittest.TestCase):
         )
         self.assertEqual(report["frames"], 3)
         self.assertEqual(output.getvalue(), b"".join(bytes([v]) * 12 for v in range(3)))
+
+    def test_microphone_pacing_waits_at_most_one_audio_packet(self):
+        source = iter([b"a", b"b", b"c", None])
+        output = io.BytesIO()
+        with (
+            patch("live_gnm.time.perf_counter", return_value=0.0),
+            patch("live_gnm.time.sleep") as sleep,
+        ):
+            pump(
+                SimpleNamespace(track=lambda x: x, render=lambda x: x),
+                lambda: next(source),
+                output,
+                pace_audio=True,
+            )
+        self.assertEqual(output.getvalue(), b"abc")
+        self.assertEqual([x.args[0] for x in sleep.call_args_list], [0.020] * 3)
 
     def test_metric_detects_a_shift(self):
         image = np.random.default_rng(42).integers(0, 255, (100, 100)).astype("f")

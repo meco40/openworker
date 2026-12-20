@@ -5,14 +5,14 @@ param(
     [Parameter(Mandatory)][ValidateSet("prepare","train","extract","render","export")][string]$Stage,
     [Parameter(Mandatory)][string]$Run,
     [string]$Training, [string]$Portrait, [string]$PortraitCrop,
-    [string]$Source, [string]$SourceCrop, [string]$Pro, [string]$ProCrop
+    [string]$Source, [string]$SourceCrop
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/asset-safety.ps1"
 $base = Resolve-AvatarPath $Run -Tree
 if ($Stage -eq 'export') {
-    & "$PSScriptRoot/export-personal-renderer.ps1" -Run $base -Source $Source -Pro $Pro -SourceCrop $SourceCrop -ProCrop $ProCrop
+    & "$PSScriptRoot/export-personal-renderer.ps1" -Run $base -Source $Source -SourceCrop $SourceCrop
     return
 }
 $commit = "9b294b3d0536135442ea73cb01e6cb3ca7029dd3"

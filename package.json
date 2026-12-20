@@ -68,17 +68,12 @@
     "world-model:provision-roles": "node scripts/rust-scheduler-ops.mjs provision-roles",
     "world-model:verify-rls": "node scripts/rust-scheduler-ops.mjs verify-rls",
     "world-model:drill": "node scripts/rust-scheduler-ops.mjs drill",
-    "avatar:sync-headaudio": "node scripts/avatar/sync-headaudio-assets.mjs",
     "avatar:sync-tracking": "node scripts/avatar/sync-tracking.mjs",
-    "avatar:validate": "node scripts/avatar/validate-master-avatar.mjs",
     "dev:stack": "pnpm run dev",
-    "postinstall": "pnpm run avatar:sync-headaudio",
     "prepare": "husky"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.4.0",
-    "@met4citizen/headaudio": "1.0.0",
-    "@met4citizen/talkinghead": "1.8.2",
     "@next/env": "^16.5.1",
     "@types/three": "^0.186.0",
     "@xyflow/react": "^12.12.0",

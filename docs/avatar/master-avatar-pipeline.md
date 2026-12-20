@@ -1,57 +1,29 @@
-# Master Avatar Pipeline
+# Master und Creator
 
-## Files
+[Bedienung](../MASTER_PAGE_GUIDE.md#lokale-entwickler-demos) · [GNM einrichten und prüfen](../../avatar-engine/gnm-head/README.md#audio2face-3d) · [Studioaufnahmen im Creator](../CREATOR_AVATAR_DATASET.md)
 
-- Source marker: `assets/avatar/master-avatar.blend`
-- Source GLB copy: `assets/avatar/master-avatar-source.glb`
-- Runtime GLB: `public/models/master-avatar-rigged.glb`
-- Manifest: `public/models/master-avatar-rigged.manifest.json`
+## Auswahl
 
-## Required Technical Contract
+Master bietet lokal die verfügbaren Ansichten an. **Mein Porträt** verwendet das aktivierte Profil der Persona. **Hybrid** liest das vorbereitete WebGL-Paket. **Nicole · GNM** verwendet den persönlichen StudioKopf in `.local/creator20/10/StudioKopf`. Das Creator-Profil und Nicoles trainierte Gewichte sind unabhängig. Ein Fotowechsel im Creator kalibriert keinen neuen GNM-Kopf.
 
-The exported GLB must contain at least:
+Die Entwicklerpakete bleiben außerhalb von Git und dem statischen Export. `pnpm run dev` erkennt sie auf Windows am Loopback-Host. `NEXT_PUBLIC_MASTER_PREVIEW=1` allein erteilt keine Berechtigung. Der lokale Gateway prüft die Freigabe und den Ursprung. Ein aktivierter Demo- oder Authentifizierungsmodus schließt diese Vorschau aus. Die alten Namen der Verzeichnisse für das Hybrid-Paket und die Sarah-Stimme dienen weiterhin ihren lokalen Bind-Mounts.
 
-- Mixamo-compatible core skeleton (`Armature`, `Hips`, `Spine`, `Head`, limbs)
-- Oculus viseme blendshapes:
-  - `viseme_aa`, `viseme_E`, `viseme_I`, `viseme_O`, `viseme_U`
-  - `viseme_PP`, `viseme_SS`, `viseme_TH`, `viseme_DD`, `viseme_FF`
-  - `viseme_kk`, `viseme_nn`, `viseme_RR`, `viseme_CH`, `viseme_sil`
-- ARKit-near expression blendshapes (minimum expected):
-  - `jawOpen`, `eyeBlinkLeft`, `eyeBlinkRight`
+## Nicole im Gespräch
 
-## Validation
+1. Master übergibt die fertige Antwort oder den Entwurf an die ausgewählte lokale Stimme. Sarah ordnet die Lautzeiten der Windows-Referenz per dynamischer Zeitverzerrung ihrer Tonspur zu. Der Browser wertet den Mimikmodus und gegebenenfalls den Satzanfang aus.
+2. Der lokale Rust-Gateway fragt einen Docker-Prozess mit GPU und ohne Netzwerk an. Die Schnittstelle transportiert keine Chattexte zum Renderer. Sie liefert Bilder in Gruppen von höchstens sechs JPEGs bei 720 × 1280 Pixeln. Der Browser lädt die nächste Bildgruppe während der Dekodierung. Pro Äußerung spielt er den Ton in einem zusammenhängenden Puffer ab und richtet die Bilder an der Web-Audio-Uhr aus. Falls der Renderer zurückfällt, überspringt der Browser verspätete Bilder.
+3. [Audio2Face-3D](https://huggingface.co/nvidia/Audio2Face-3D-v3.0) liefert Gesichtsbewegungen. Die Abbildung in `audio2face.py` und `performance_gnm.py` benutzt ausgewählte Punkte des NVIDIA-Netzes, die Kieferbewegung, den Blick und eine persönliche Kalibrierung. Die Punktnummern gelten jeweils nur innerhalb einer Topologie. Die [GNM-Geometrie](https://github.com/google/GNM/blob/b475959770e04718e20ac921ddc32a434e017ba5/gnm/shape/README.md) und die drei kalibrierten Zungenbewegungen verformen das persönliche Gesicht. Der Renderer verwendet die vorhandenen 3D-Gaussians und die Detailmodelle.
+4. Eine gemeinsame Zeitkurve passt Kopf, Schultern und Blinzeln aus dem Studio an den Sprachrhythmus an. Die Übergänge interpolieren die 3D-Posen. In Ruhe, beim Nachdenken und beim Zuhören lassen sich die komprimierten Bilder je Zustand im Speicher wiederverwenden. Bei reduzierter Bewegung steht das Ruhebild still. Ein Sprachstopp verwirft vorgemerkte Bilder und beendet die Audioquelle.
+5. Ohne passende Audio2Face-Kalibrierung bleibt die bisherige Lautsteuerung verfügbar. Bei einer fehlerhaften Modellprüfung stoppt der betreffende Renderer. Ein Wechsel zu Hybrid oder zum eigenen Porträt bleibt möglich, sofern eingerichtet.
 
-Run:
+## Lokales Binärformat
 
-```bash
-npm run avatar:validate
-```
+`HEAD /__rust/master-preview/gnm` prüft das Studio-Paket. Die Antwort belegt weder CUDA-Verfügbarkeit noch eine geladene Audio2Face-Sitzung. `POST` erwartet einen zufälligen 16-Byte-Bezeichner und die Bildposition als 32-Bit-Zahl in Little Endian. Nur die erste Anfrage trägt zusätzliche Daten. Der Prozess hält jeweils einen aktiven Bildstrom. Eine veraltete Fortsetzung erhält HTTP 409.
 
-Validation checks:
+- Die beiden ersten Nutzbytes sind der zuletzt angezeigte Ruheindex (0 bis 95) und der Ausgangszustand plus dreimal der Zielcode (jeweils 0 bis 2). Bei einem Ruhewechsel bedeutet der Zielcode Ruhe, Denken oder Zuhören. Bei Sprache bedeutet er Neutral, Begrüßung oder Lächeln.
+- Bei Sprache folgen auf die beiden Steuerbytes die Anzahl der 32-Bit-Werte, je Laut ein Tripel aus Startsample, Länge und Lautnummer, anschließend PCM16 mono mit 24 kHz. Höchstens 16.000 Lautmarken und 120 Sekunden Ton sind zulässig. Eine leere Tabelle ist für reinen Ton vorgesehen.
+- Jede Antwort enthält pro Bild die 32-Bit-Bytelänge und das JPEG. Sechs Bilder leiten das Sprechen ein, acht Bilder führen zurück zur Ruhe. Die lokale Vorschau spielt eine vorbereitete Äußerung mit 24 Bildern/s. Sie verarbeitet noch keinen fortlaufend entstehenden TTS-Ton aus einem unvollständigen Chattext.
 
-1. Manifest exists and contains required arrays.
-2. Runtime GLB, source GLB and blend source path exist.
-3. Required bone and blendshape names are detectable in the runtime GLB binary.
+## Prüfung und Grenzen
 
-## HeadAudio Runtime Asset Sync
-
-Run:
-
-```bash
-npm run avatar:sync-headaudio
-```
-
-This copies from installed `@met4citizen/headaudio` package:
-
-- `dist/headworklet.min.mjs` -> `public/vendor/headaudio/headworklet.mjs`
-- `dist/model-en-mixed.bin` -> `public/vendor/headaudio/model-en-mixed.bin`
-- `LICENSE` -> `public/vendor/headaudio/LICENSE`
-
-The sync command is also executed on `postinstall`.
-
-## Licenses
-
-HeadAudio's MIT notice is copied together with its assets. The current runtime
-avatar derives from the Ready Player Me `brunette.glb` example and is licensed
-under CC BY-NC 4.0, independently of the project's MIT code license. See
-[third-party notices](../../THIRD_PARTY_NOTICES.md) before commercial use.
+Die [Messanleitung](../../avatar-engine/gnm-head/README.md#audio2face-3d) trennt die Darstellungsqualität bei bekannter Pose von den sichtbaren Lippenbewegungen bei unbekannter Sprache. Für die Wiedergabe zählen die tatsächlich gezeichneten Bilder, Zeit bis zum ersten Ton, Bildabstände und Tonlücken. Eine hohe Geschwindigkeit beim Export belegt keine gleichmäßige Wiedergabe. Die [früheren Versuche](../MASTER_AVATAR_UMSETZUNGSPLAN.md) bleiben dokumentiert. Die Freigabe eines neuen Kopfes erfordert eigenes Material und eine eigene Prüfung.

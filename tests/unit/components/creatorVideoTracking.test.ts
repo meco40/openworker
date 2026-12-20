@@ -14,7 +14,6 @@ const observed: Detection = {
   points,
   body: undefined,
   detail: undefined,
-  motion: undefined,
   outline: [],
 };
 const missing = { ...observed, points: undefined };
@@ -111,7 +110,7 @@ describe('Creator continuous video mesh', () => {
     const view = runtime(vi.fn<typeof cameraTracker>().mockResolvedValue(handle));
     expect(view.open).not.toHaveBeenCalled();
     await view.play();
-    expect(view.open.mock.calls[0][1]).toMatchObject({ clip: 'displayed', withAudio: false });
+    expect(view.open.mock.calls[0][1]).toMatchObject({ clip: 'displayed' });
     expect(view.open.mock.calls[0][3]).toMatchObject({ resizeWidth: 1280, resizeHeight: 720 });
     expect(handle.detect).not.toHaveBeenCalled();
     const pending = deferred<Detection>();

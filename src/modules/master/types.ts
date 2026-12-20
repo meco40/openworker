@@ -155,6 +155,8 @@ export type MasterAvatarAudioEvent =
 
 export type MasterAvatarAudioListener = (event: MasterAvatarAudioEvent) => void;
 
+export type FaceState = 'idle' | 'listening' | 'thinking' | 'speaking';
+
 export interface SpeechMark {
   sample: number;
   length: number;
@@ -176,13 +178,11 @@ export interface MasterAvatarAudioStream {
       pcm: Int16Array,
       audio: AudioContext,
       signal: AbortSignal,
+      marks?: SpeechMark[],
       localText?: string,
     ) => Promise<void>,
   ) => () => void;
   observePcm?: (listener: (playback: PcmPlayback | null) => void) => () => void;
-  subscribe: (listener: MasterAvatarAudioListener) => () => void;
-  // The player owns the only audible output and sends samples ahead for lip sync.
-  subscribeAnalysis?: (listener: MasterAvatarAudioListener) => () => void;
   currentViseme?: () => string;
   speechLevel?: () => number;
 }

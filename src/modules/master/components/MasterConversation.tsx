@@ -4,25 +4,20 @@ import { ChatApprovalCard, approvalToken } from './ChatApprovalCard';
 import { useMasterSpeech } from '../hooks/useMasterSpeech';
 import { useReplyReaction } from '../hooks/useReplyReaction';
 import { useConversationScroll } from '../hooks/useConversationScroll';
-import type { MasterAvatarAudioStream } from '../types';
-import { useTrainedMotion } from '../training/useTrainedMotion';
-import type { Motion } from '../training/model';
-import MasterFaceCanvasThree, { type FaceState } from './MasterFaceCanvasThree';
+import type { FaceState, MasterAvatarAudioStream } from '../types';
 import MasterHybrid from './MasterHybrid';
 import LiveMotionStudio from './LiveMotionStudio';
 import { CreatorPreview, NavigateView, useMasterPreview } from '@/modules/app-shell/navigation';
 import { View } from '@/shared/domain/types';
-import { modeKey, preferAvatar, useActivePortrait } from '../avatar/personalPortrait';
+import { useConfirmDialog } from '@/components/shared/ConfirmDialogProvider';
+import { forgetPortrait, preferAvatar, useActivePortrait } from '../avatar/personalPortrait';
 import { CreatorPortrait, CreatorScope } from '../../creator/creatorContext';
-import { endpoint, type Expression } from '../avatar/flashHead';
+import type { Expression } from '../avatar/speechArticulation';
 
 import ViewErrorBoundary from '@/components/ViewErrorBoundary';
 import styles from './Master.module.css';
 
-const MasterLamPreview =
-  process.env.NODE_ENV === 'development' ? lazy(() => import('./MasterLamPreview')) : null;
-const MasterFlashHead =
-  process.env.NODE_ENV === 'development' ? lazy(() => import('./MasterFlashHead')) : null;
+const MasterGnm = process.env.NODE_ENV === 'development' ? lazy(() => import('./MasterGnm')) : null;
 
 const paths = {
   bubble: 'M21 11a9 8 0 0 1-9 8 11 11 0 0 1-4-.8L3 20l1.5-4A8 8 0 0 1 3 11a9 8 0 0 1 18 0Z',
@@ -33,7 +28,6 @@ const paths = {
   mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6',
   sound: 'M11 4 6 9H3v6h3l5 5ZM15 9q3 3 0 6M18 5q7 7 0 14',
   stop: 'M5 5h14v14H5Z',
-  avatar: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0Z',
 };
 
 function Icon({ name }: { name: keyof typeof paths }) {
@@ -57,9 +51,7 @@ function Icon({ name }: { name: keyof typeof paths }) {
 const models = {
   portrait: 'Mein Porträt',
   hybrid: 'Hybrid',
-  flashhead: 'FlashHead',
-  lam: 'LAM 3D',
-  standard: '3D-Avatar',
+  gnm: 'Nicole · GNM',
 };
 type AvatarMode = keyof typeof models;
 
@@ -78,7 +70,6 @@ export function Stage({
   active,
   personaId,
   outputAudioStream,
-  motion,
   preview: previewRequested = false,
   onReady,
   replyReady,
@@ -96,150 +87,105 @@ export function Stage({
   active: boolean;
   personaId?: string;
   outputAudioStream?: MasterAvatarAudioStream | null;
-  motion?: Motion;
 }) {
   const creatorPreview = useContext(CreatorPreview);
   const navigate = useContext(NavigateView);
   const preview = creatorPreview && previewRequested;
-  const preference = modeKey(personaId ?? '');
   const portrait = personal?.portrait;
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const [framing, setFraming] = useState<'portrait' | 'bust'>('bust');
-  const [previewMode, setPreviewMode] = useState<AvatarMode>();
+  const confirm = useConfirmDialog();
+  const [removeError, setRemoveError] = useState<typeof portrait>();
+  const [assets, setAssets] = useState<{ gnm: boolean; hybrid: boolean; requested: boolean }>();
   const [choice, setChoice] = useState<{ source: typeof personal; mode: AvatarMode }>();
-  const [available, setAvailable] = useState(false);
-  const [hybrid, setHybrid] = useState(false);
-  const [calibrated, setCalibrated] = useState(false);
   const [expression, setExpression] = useState<Expression>('auto');
-  const [unavailable, setUnavailable] = useState('');
+  const [unavailable, setUnavailable] = useState<AvatarMode>();
   useEffect(() => {
     if (process.env.NODE_ENV !== 'development' || !preview) return;
     const request = new AbortController();
     async function detect() {
-      const { hybridEndpoint } = await import('../avatar/hybrid');
+      const [{ hybridEndpoint }, { endpoint }] = await Promise.all([
+        import('../avatar/hybrid'),
+        import('../avatar/gnm'),
+      ]);
       if (request.signal.aborted || !endpoint || !hybridEndpoint) return;
       const detectAsset = (path: string) =>
         fetch(path, {
           method: 'HEAD',
           signal: request.signal,
           cache: 'no-store',
+          redirect: 'error',
         }).catch(() => null);
       const [result, asset] = await Promise.all([
         detectAsset(endpoint),
         detectAsset(hybridEndpoint),
       ]);
-      const trained =
-        !!asset?.ok && asset.headers.get('content-type') === 'application/octet-stream';
-      const found = !!result?.ok && result.headers.get('x-master-avatar') === 'flashhead';
       if (request.signal.aborted) return;
-      let next: AvatarMode = found ? 'flashhead' : 'lam';
-      try {
-        const saved = localStorage.getItem(preference);
-        if (saved === 'standard' || saved === 'lam') next = saved;
-        if (saved === 'hybrid' && trained) next = saved;
-      } catch {
-        /* Optional local preference. */
-      }
-      if (consumeHybridRequest() && trained) next = 'hybrid';
-      setHybrid(trained);
-      setAvailable(found);
-      setCalibrated(found && result?.headers.get('x-master-expression') === 'smile');
-      setPreviewMode(next);
+      setAssets({
+        gnm: !!result?.ok && result.headers.get('x-master-avatar') === 'gnm',
+        hybrid: !!asset?.ok && asset.headers.get('content-type') === 'application/octet-stream',
+        requested: consumeHybridRequest(),
+      });
     }
     void detect().catch(() => {
-      if (!request.signal.aborted) setPreviewMode('standard');
+      if (!request.signal.aborted) setAssets({ gnm: false, hybrid: false, requested: false });
     });
     return () => request.abort();
-  }, [preview, preference]);
+  }, [preview, personaId]);
   function choose(next: AvatarMode) {
     consumeHybridRequest();
-    setUnavailable('');
+    setUnavailable(undefined);
     setChoice({ source: personal, mode: next });
+    if (assets?.requested) setAssets({ ...assets, requested: false });
     if (personaId) preferAvatar(personaId, next);
   }
-  const portraitFailed = useCallback(() => {
-    setUnavailable('Porträt');
-    setChoice({ source: personal, mode: 'standard' });
-  }, [personal]);
-  const fallback = useCallback(() => setChoice({ source: personal, mode: 'standard' }), [personal]);
-  const backToLam = useCallback(() => {
-    setUnavailable('FlashHead');
-    setChoice({ source: personal, mode: 'lam' });
-  }, [personal]);
-  const hybridFailed = useCallback(() => {
-    setUnavailable('Hybrid');
-    setChoice({ source: personal, mode: 'lam' });
-  }, [personal]);
+  const portraitFailed = useCallback(() => setUnavailable('portrait'), []);
+  const gnmFailed = useCallback(() => setUnavailable('gnm'), []);
+  const hybridFailed = useCallback(() => setUnavailable('hybrid'), []);
   const missingAudio = (id?: AvatarMode) =>
-    (id === 'flashhead' && !outputAudioStream?.drivePcm) ||
+    (id === 'gnm' && !outputAudioStream?.drivePcm) ||
     (id === 'hybrid' && !outputAudioStream?.observePcm);
-  const saved = personal?.mode;
+  const modes = (Object.keys(models) as AvatarMode[]).filter((id) =>
+    id === 'portrait' ? !!portrait : preview && assets?.[id],
+  );
   const preferred =
-    portrait && (!saved || saved === 'portrait')
-      ? 'portrait'
-      : saved === 'standard' ||
-          saved === 'lam' ||
-          (saved === 'flashhead' && available) ||
-          (saved === 'hybrid' && hybrid)
-        ? saved
-        : previewMode;
-  const mode = choice && choice.source === personal ? choice.mode : preferred;
-  const selected =
-    portrait && mode === 'portrait'
-      ? 'portrait'
-      : !preview || mode === 'portrait'
-        ? 'standard'
-        : missingAudio(mode)
-          ? 'lam'
-          : mode;
-  const showLam = selected === 'lam';
-
+    choice && choice.source === personal
+      ? choice.mode
+      : assets?.requested && assets.hybrid
+        ? 'hybrid'
+        : personal?.mode;
+  const mode =
+    modes.find((id) => id === preferred) ??
+    (portrait ? 'portrait' : modes.includes('gnm') ? 'gnm' : modes[0]);
+  const selected = mode && !missingAudio(mode) && unavailable !== mode ? mode : undefined;
+  const detecting = preview && !assets;
   useEffect(() => {
-    if (!active || selected !== 'standard') return;
+    if (!active || selected || detecting) return;
     onReady?.(true);
     return () => onReady?.(false);
-  }, [active, selected, onReady]);
-  useEffect(() => {
-    if (!box.current || !active || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width && height) setSize({ width: Math.round(width), height: Math.round(height) });
-    });
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  }, [active]);
+  }, [active, selected, detecting, onReady]);
   const labels = {
     idle: awaitingApproval ? 'Freigabe nötig' : 'Bereit',
     thinking: 'Denkt nach',
     listening: replyReady ? 'Antwort bereit' : 'Hört zu',
     speaking: 'Spricht',
   };
+  if (!mode) return <output className={styles.state}>{labels[state]}</output>;
   return (
-    <div className={styles.stage} data-preview={preview || !!portrait}>
-      {(preview || portrait) && (
-        <fieldset aria-label="Avatar auswählen" className={styles.models}>
-          {(Object.keys(models) as AvatarMode[]).map(
-            (id) =>
-              (id === 'standard' || id === 'portrait' || preview) &&
-              (id !== 'portrait' || portrait) &&
-              (id !== 'flashhead' || available) &&
-              (id !== 'hybrid' || hybrid) && (
-                <button
-                  type="button"
-                  key={id}
-                  aria-pressed={selected === id}
-                  disabled={state === 'speaking' || missingAudio(id)}
-                  title={missingAudio(id) ? 'Bitte eine lokale Stimme wählen' : undefined}
-                  onClick={() => choose(id)}
-                >
-                  {models[id]}
-                </button>
-              ),
-          )}
-        </fieldset>
-      )}
-      <div className={styles.viewport} ref={box}>
+    <div className={styles.stage}>
+      <fieldset aria-label="Avatar auswählen" className={styles.models}>
+        {modes.map((id) => (
+          <button
+            type="button"
+            key={id}
+            aria-pressed={selected === id}
+            disabled={state === 'speaking' || missingAudio(id)}
+            title={missingAudio(id) ? 'Bitte eine lokale Stimme wählen' : undefined}
+            onClick={() => choose(id)}
+          >
+            {models[id]}
+          </button>
+        ))}
+      </fieldset>
+      <div className={styles.viewport}>
         <ViewErrorBoundary key={selected} label="Avatar">
           <Suspense fallback={<output>Avatar wird geladen …</output>}>
             {selected === 'portrait' && active && portrait && (
@@ -263,58 +209,35 @@ export function Stage({
                 onFailure={hybridFailed}
               />
             )}
-            {MasterFlashHead && selected === 'flashhead' && active && outputAudioStream && (
-              <MasterFlashHead
-                expression={calibrated ? expression : 'neutral'}
+            {MasterGnm && selected === 'gnm' && active && outputAudioStream && (
+              <MasterGnm
                 state={state}
+                expression={expression}
                 stream={outputAudioStream}
                 label={labels[state]}
                 onReady={onReady}
-                onFailure={backToLam}
+                onFailure={gnmFailed}
               />
             )}
-            {MasterLamPreview && showLam
-              ? active &&
-                size.width > 0 && (
-                  <MasterLamPreview
-                    state={state}
-                    label={labels[state]}
-                    stream={outputAudioStream}
-                    onReady={onReady}
-                    onFailure={fallback}
-                  />
-                )
-              : selected === 'standard' &&
-                size.width > 0 && (
-                  <MasterFaceCanvasThree
-                    {...size}
-                    active={active}
-                    state={state}
-                    framing={framing}
-                    personaId={personaId}
-                    outputAudioStream={outputAudioStream}
-                    motion={motion}
-                  />
-                )}
           </Suspense>
         </ViewErrorBoundary>
-        {(selected === 'portrait' ||
-          selected === 'hybrid' ||
-          (selected === 'flashhead' && calibrated)) && (
+        {(selected || mode === 'portrait') && (
           <section aria-label="Gesichtsausdruck" className={styles.expression}>
-            <label>
-              Mimik
-              <select
-                aria-label="Mimik"
-                value={expression}
-                disabled={state === 'speaking'}
-                onChange={(event) => setExpression(event.target.value as Expression)}
-              >
-                <option value="auto">Auto</option>
-                <option value="neutral">Neutral</option>
-                <option value="smile">Lächeln</option>
-              </select>
-            </label>
+            {selected && (
+              <label>
+                Mimik
+                <select
+                  aria-label="Mimik"
+                  value={expression}
+                  disabled={state === 'speaking'}
+                  onChange={(event) => setExpression(event.target.value as Expression)}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="neutral">Neutral</option>
+                  <option value="smile">Lächeln</option>
+                </select>
+              </label>
+            )}
             {creatorPreview && navigate && (
               <button type="button" onClick={() => navigate(View.CREATOR)}>
                 Creator
@@ -325,7 +248,36 @@ export function Stage({
                 Live-Studio
               </button>
             )}
-            {readDraft && (
+            {mode === 'portrait' && personal && (
+              <button
+                type="button"
+                disabled={state !== 'idle'}
+                onClick={async () => {
+                  if (
+                    !(await confirm({
+                      title: 'Aktiviertes Porträt entfernen?',
+                      description:
+                        'Das Porträt wird aus Master entfernt. Der Creator-Entwurf bleibt erhalten.',
+                      tone: 'danger',
+                      confirmLabel: 'Entfernen',
+                      cancelLabel: 'Abbrechen',
+                    }))
+                  )
+                    return;
+                  try {
+                    await forgetPortrait(personal.scope);
+                  } catch {
+                    setRemoveError(portrait);
+                  }
+                }}
+              >
+                Porträt entfernen
+              </button>
+            )}
+            {portrait && mode === 'portrait' && removeError === portrait && (
+              <span role="alert">Porträt konnte nicht entfernt werden.</span>
+            )}
+            {selected && readDraft && (
               <button
                 type="button"
                 onClick={readDraft}
@@ -336,21 +288,12 @@ export function Stage({
             )}
           </section>
         )}
-        {unavailable && (
-          <span className={styles.flashError} role="alert">
-            {unavailable} nicht verfügbar
+        {!selected && (
+          <span className={styles.avatarError} role="alert">
+            {unavailable === mode
+              ? models[mode] + ' nicht verfügbar'
+              : 'Bitte eine lokale Stimme wählen'}
           </span>
-        )}
-        {selected === 'standard' && <output className={styles.state}>{labels[state]}</output>}
-        {selected === 'standard' && (
-          <button
-            className={styles.frame}
-            type="button"
-            onClick={() => setFraming(framing === 'bust' ? 'portrait' : 'bust')}
-          >
-            <Icon name="avatar" />
-            {framing === 'bust' ? 'Porträt' : 'Oberkörper'}
-          </button>
         )}
       </div>
     </div>
@@ -437,7 +380,6 @@ export function MasterConversation({
         : ready
           ? 'listening'
           : 'idle';
-  const motion = useTrainedMotion(personaId, active, state);
   function select(id: string) {
     speech.stop();
     chat.select(id);
@@ -525,7 +467,6 @@ export function MasterConversation({
         active={active && !studio}
         personaId={personaId}
         outputAudioStream={speech.outputAudioStream}
-        motion={motion}
       />
       <div className={styles.chat}>
         {!!chat.session?.projects?.length && (

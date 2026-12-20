@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import resample_poly
+from torch import nn
 from torch.nn import functional as F
 
 from live_gnm import load_weights
@@ -17,8 +18,14 @@ from live_shell import Graph
 RATE = 24000
 STEP = RATE // 24
 MAX_PACKET = 6100000
-VISEMES = ("rest", "a", "e", "i", "o", "u", "s", "sh", "f", "d", "m")
-SAPI = (0, 2, 1, 4, 2, 2, 3, 5, 4, 1, 4, 1, 2, 9, 9, 6, 7, 9, 8, 9, 9, 10)
+VISEMES = ("rest", "a", "e", "i", "o", "u", "s", "sh", "f", "d", "m", "r", "l", "k")
+SAPI = (0, 2, 1, 4, 2, 2, 3, 5, 4, 1, 4, 1, 2, 11, 12, 6, 7, 9, 8, 9, 13, 10)
+# R, L and K share the calibrated external D shape, but have distinct tongue poses.
+VOICE_ROWS = np.r_[0:11, 9, 9, 9, 11, 12]
+# Contiguous GNM v4 groups, verified against the source topology when fitting.
+MANDIBLE = slice(13236, 14676)
+TONGUE = slice(14676, 15609)
+MAXILLA = slice(15609, 17049)
 SHAPES = np.eye(len(VISEMES) + 2, dtype="f")  # plus smile and blink
 HOP = 480
 # Wav2Vec2 has a 600-sample receptive field on the 24 kHz clock.
@@ -26,7 +33,10 @@ CENTER = 32 * HOP + 300
 HISTORY = CENTER - 960
 WINDOW = CENTER + 300 + 3 * HOP
 FILTER_TIMES = np.arange(-5, 4) * HOP
-KERNEL = np.exp(-0.5 * (FILTER_TIMES[None, :] / np.array([[850], [480]])) ** 2)
+# Vowels lead the narrower contact window by 2.5 ms on the 24 kHz clock.
+KERNEL = np.exp(
+    -0.5 * ((FILTER_TIMES - np.array([[60], [0]])) / np.array([[900], [440]])) ** 2
+)
 KERNEL = (KERNEL / KERNEL.sum(1, keepdims=True)).astype("f")
 
 
@@ -81,6 +91,8 @@ def marked_frames(data):
 
 
 def encoder(path):
+    if not path.is_dir():
+        raise FileNotFoundError("Missing local Wav2Vec2 model for phoneme recognition")
     from transformers import Wav2Vec2ForCTC
 
     net = Wav2Vec2ForCTC.from_pretrained(
@@ -102,8 +114,83 @@ def features(net, samples):
     return torch.cat([layers[i][:, 27:] for i in (3, 5)], -1).reshape(-1, 1536)
 
 
+def audio_cue(probabilities, power):
+    # Keep quiet consonants next to a voiced sound without lowering the
+    # noise gate throughout a pause. Both use the same nine 20 ms windows.
+    floor = 0.00025 if power.max() > 0.016**2 else 0.0018
+    n = probabilities.shape[1]
+    active = np.where(power[:, None] < floor**2, SHAPES[0, :n], probabilities)
+    mix = KERNEL @ active
+    return seal(np.pad(mix[0], (0, len(SHAPES) - n)), mix[1, 10], 0.43)
+
+
+def tongue_weights(root):
+    if not (root / "tongue.safetensors").is_file():
+        return None
+    data = load_weights(root, "tongue")
+    shapes = {
+        "binding": (32,),
+        "modes": (3, 933, 3),
+        "jaw": (2373, 3),
+        "inp.weight": (96, 1536),
+        "inp.bias": (96,),
+        "temp.weight": (96, 96, 3),
+        "temp.bias": (96,),
+        "out.weight": (14, 96),
+        "out.bias": (14,),
+    }
+    if (
+        set(data) != set(shapes)
+        or any(
+            t.shape != shapes[k]
+            or t.dtype != (torch.uint8 if k == "binding" else torch.float32)
+            for k, t in data.items()
+        )
+        or data["modes"].abs().max() > 0.015
+        or data["jaw"].abs().max() > 0.002
+    ):
+        raise ValueError("Invalid GNM tongue calibration")
+    return data
+
+
+def split_contact(lips, tongue):
+    # Redistribute only D. Preserve the measured closure and vowel probabilities.
+    contact = lips[..., 9:10] * tongue
+    return torch.cat(
+        (lips[..., :9], contact[..., :1], lips[..., 10:], contact[..., 1:]), -1
+    )
+
+
+def lip_probabilities(weights, x):
+    hidden = F.silu(F.linear(x, weights["1.weight"], weights["1.bias"]))
+    return (F.linear(hidden, weights["4.weight"], weights["4.bias"]) / 0.82).softmax(-1)
+
+
+def articulation_mix(lips, logits):
+    scores = logits / 0.82
+    # A Python index list would trigger a host copy during CUDA graph capture.
+    contact = torch.cat((scores[..., 9:10], scores[..., 11:]), -1).softmax(-1)
+    return torch.lerp(scores.softmax(-1), split_contact(lips, contact), 0.30)
+
+
+class Articulator(nn.Module):
+    """Resolve brief tongue contacts using the same nine windows as the lip filter."""
+
+    def __init__(self):
+        super().__init__()
+        self.inp = nn.Linear(1536, 96)
+        self.temp = nn.Conv1d(96, 96, 3, padding=1)
+        self.out = nn.Linear(96, len(VISEMES))
+
+    def forward(self, x):
+        h = F.silu(self.inp(F.dropout(x, 0.18, self.training)))
+        context = self.temp(F.dropout(h, 0.16, self.training).transpose(1, 2))
+        h = h + F.silu(context.transpose(1, 2))
+        return self.out(F.dropout(h, 0.25, self.training))
+
+
 class AudioModel:
-    """Five frozen Wav2Vec2 layers and a local eleven-way German viseme classifier."""
+    """Five frozen Wav2Vec2 layers with local lip and tongue classification."""
 
     def __init__(self, root, path):
         data = load_weights(root, "phonemes")
@@ -125,14 +212,24 @@ class AudioModel:
         ):
             raise ValueError("Invalid phoneme classifier")
         self.weights = {k: t.cuda() for k, t in data.items()}
+        tongue = tongue_weights(root)
+        self.articulation = None
+        if tongue is not None:
+            self.articulation = Articulator().eval().cuda()
+            self.articulation.load_state_dict(
+                {k: tongue[k] for k in self.articulation.state_dict()}
+            )
         self.net = encoder(path)
         self.classify = Graph(self._probabilities)
 
     def _probabilities(self, signal):
         d = self.weights
-        x = features(self.net, signal).float()
-        x = F.silu(F.linear((x - d["mean"]) / d["std"], d["1.weight"], d["1.bias"]))
-        return (F.linear(x, d["4.weight"], d["4.bias"]) / 0.82).softmax(1)
+        x = (features(self.net, signal).float() - d["mean"]) / d["std"]
+        lips = lip_probabilities(d, x)
+        if self.articulation is None:
+            return lips
+        scores = self.articulation(x.reshape(-1, 9, 1536)).flatten(0, 1)
+        return articulation_mix(lips, scores)
 
     @torch.inference_mode()
     def __call__(self, block):
@@ -140,9 +237,15 @@ class AudioModel:
         signal = resample_poly(pcm, 2, 3).astype("f")
         p = self.classify(torch.as_tensor(signal[None], device="cuda")).cpu().numpy()
         energy = pcm[CENTER - 5 * HOP - 240 : CENTER + 3 * HOP + 240].reshape(-1, HOP)
-        p[np.mean(energy**2, axis=1) < 0.0018**2] = SHAPES[0, :11]
-        mix = KERNEL @ p
-        return seal(np.pad(mix[0], (0, 2)), mix[1, 10], 0.43)
+        return audio_cue(p, np.mean(energy**2, axis=1))
+
+
+def pcm_frames(stream):
+    """Audio2Face consumes the original voice. No second phoneme encoder is needed."""
+    while chunk := stream.read(2 * STEP):
+        if len(chunk) % 2:
+            raise ValueError("Truncated PCM16 sample")
+        yield SHAPES[0], chunk
 
 
 def audio_frames(stream, predict):
@@ -163,7 +266,7 @@ def audio_frames(stream, predict):
         buffer = buffer[2 * STEP :]
 
 
-def conversation(stream):
+def conversation(stream, performance=None):
     """Keep the live video clock running across Sarah requests and pauses."""
     silence = bytes(2 * STEP)
     utterance = iter(())
@@ -190,6 +293,8 @@ def conversation(stream):
                 size = length + 4
             elif len(pending) == size:
                 utterance = marked_frames(bytes(memoryview(pending)[4:]))
+                if performance is not None:
+                    utterance = performance.plan(utterance, True)
                 pending.clear()
                 size = 4
                 pair = next(utterance)

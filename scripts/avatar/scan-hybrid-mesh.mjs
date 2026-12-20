@@ -121,8 +121,6 @@ try {
       async ({ width, height }) => {
         window.detector = await window.tracking.localTracker({
           accelerated: true,
-          compensate: false,
-          withAudio: false,
           detailed: true,
         });
         window.ctx = new OffscreenCanvas(width, height).getContext('2d');

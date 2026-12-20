@@ -50,7 +50,7 @@ const request = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'development');
-  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', 'lam');
+  vi.stubEnv('NEXT_PUBLIC_MASTER_PREVIEW', '1');
   vi.stubGlobal('fetch', request.mockReset());
   history.replaceState(null, '', '/?view=creator&creatorPreview=true');
 });

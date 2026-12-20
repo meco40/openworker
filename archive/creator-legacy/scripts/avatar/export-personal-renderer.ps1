@@ -1,18 +1,14 @@
 param(
     [Parameter(Mandatory)][string]$Run,
     [Parameter(Mandatory)][string]$Source,
-    [Parameter(Mandatory)][string]$Pro,
-    [Parameter(Mandatory)][string]$SourceCrop,
-    [Parameter(Mandatory)][string]$ProCrop
+    [Parameter(Mandatory)][string]$SourceCrop
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/asset-safety.ps1"
 $Run = Resolve-AvatarPath $Run -Tree
 $Source = Resolve-AvatarPath $Source -File
-$Pro = Resolve-AvatarPath $Pro -File
 $aCrop = Get-AvatarCrop $SourceCrop
-$cCrop = Get-AvatarCrop $ProCrop
 if ((Get-FileHash -LiteralPath $Source).Hash -ne (Get-Content -LiteralPath "$Run/held/sha256.txt")) { throw 'Wrong audio source' }
 $codec = @('-c:v','libx264','-threads','6','-crf','12','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-t','14')
 foreach ($name in 'personal','base') {
@@ -26,8 +22,7 @@ $title = "$($font):fontsize=24:y=529:fontcolor=white"
 $sub = "$($font):fontsize=17:y=565:fontcolor=0xB2C7D8"
 $a = "[0:v]$aCrop,$panel,$($title):text='Quelle',$($sub):text='Original der Bewegungsprobe'[a]"
 $b = "[1:v]$panel,$($title):text='Master  /  persönlich',$($sub):text='Porträt + Bewegung aus dem Original'[b]"
-$c = "[2:v]$cCrop,$panel,$($title):text='FlashHead Pro',$($sub):text='Porträt + Ton aus dem Original'[c]"
-Invoke-AvatarMedia ffmpeg -v error -y -i $Source -i "$Run/personal.mp4" -i $Pro -filter_complex "$a;$b;$c;[a][b][c]hstack=inputs=3:shortest=1[out]" -map '[out]' -map '0:a:0' @codec "$Run/Vergleich.mp4"
+Invoke-AvatarMedia ffmpeg -v error -y -i $Source -i "$Run/personal.mp4" -filter_complex "$a;$b;[a][b]hstack=inputs=2:shortest=1[out]" -map '[out]' -map '0:a:0' @codec "$Run/Vergleich.mp4"
 $a = "[0:v]$panel,$($title):text='LivePortrait',$($sub):text='Ohne persönliche Erweiterung'[a]"
 $b = "[1:v]$panel,$($title):text='Master',$($sub):text='Mit persönlicher Erweiterung'[b]"
 Invoke-AvatarMedia ffmpeg -v error -y -i "$Run/base.mp4" -i "$Run/personal.mp4" -filter_complex "$a;$b;[a][b]hstack=inputs=2:shortest=1[out]" -map '[out]' -map '1:a:0' @codec "$Run/Training.mp4"

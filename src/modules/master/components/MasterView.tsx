@@ -21,7 +21,6 @@ import { ToolPolicyPanel } from './ToolPolicyPanel';
 import { SubagentSessionsPanel } from './SubagentSessionsPanel';
 import { AutomationPanel } from './AutomationPanel';
 
-const Studio = lazy(() => import('./MasterStudio'));
 const PrivateConversation = lazy(() => import('./PrivateConversation'));
 const ModelRoles = lazy(() => import('./ModelRoles'));
 const Memory = lazy(() =>
@@ -31,7 +30,6 @@ const sections = [
   ['chat', 'Gespräch'],
   ['private', 'Privat'],
   ['memory', 'Gedächtnis'],
-  ['studio', 'Studio'],
   ['runs', 'Aufgaben'],
   ['approvals', 'Freigaben'],
   ['automation', 'Automation'],
@@ -43,24 +41,12 @@ type Tab = (typeof sections)[number][0] | 'new';
 type Props = { companion?: boolean; pinned?: boolean; onPin?: (value: boolean) => void };
 export default function MasterView({ companion = false, pinned = false, onPin }: Props) {
   const view = useMasterView();
-  const [selected, setActiveTab] = useState<Tab>(() =>
-    typeof window !== 'undefined' &&
-    !companion &&
-    new URLSearchParams(location.search).get('studio') === 'avatar'
-      ? 'studio'
-      : 'chat',
-  );
-  const [wasCompanion, setWasCompanion] = useState(companion);
-  if (wasCompanion !== companion) {
-    setWasCompanion(companion);
-    if (!companion && new URLSearchParams(location.search).get('studio') === 'avatar')
-      setActiveTab('studio');
-  }
+  const [selected, setActiveTab] = useState<Tab>('chat');
   const [collapsed, setCollapsed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusTarget = useRef<Tab | null>(null);
   const system = view.masterMode === 'system';
-  const personal = (tab: Tab) => ['settings', 'chat', 'private', 'memory', 'studio'].includes(tab);
+  const personal = (tab: Tab) => ['settings', 'chat', 'private', 'memory'].includes(tab);
   const activeTab = companion ? 'chat' : !system && personal(selected) ? 'runs' : selected;
   const [chatPending, setChatPending] = useState(0);
   const pending =
@@ -70,15 +56,6 @@ export default function MasterView({ companion = false, pinned = false, onPin }:
     focusTarget.current = tab;
     setActiveTab(tab);
   }
-
-  useEffect(() => {
-    if (companion) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('studio') === 'avatar') {
-      url.searchParams.delete('studio');
-      window.history.replaceState(window.history.state, '', url);
-    }
-  }, [companion]);
 
   useEffect(() => {
     if (focusTarget.current === activeTab) {
@@ -231,13 +208,6 @@ export default function MasterView({ companion = false, pinned = false, onPin }:
         <ViewErrorBoundary label="Gedächtnis">
           <Suspense fallback="Gedächtnis wird geladen …">
             <Memory key={view.masterPersona.id} />
-          </Suspense>
-        </ViewErrorBoundary>
-      )}
-      {activeTab === 'studio' && view.masterPersona && (
-        <ViewErrorBoundary label="Studio">
-          <Suspense fallback="Studio wird geladen …">
-            <Studio key={view.masterPersona.id} personaId={view.masterPersona.id} />
           </Suspense>
         </ViewErrorBoundary>
       )}

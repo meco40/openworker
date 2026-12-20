@@ -33,8 +33,7 @@ export function useReplyReaction(
       handled.current = reply;
       return;
     }
-    // Returning from approvals remounts LAM. Give the face time to load
-    // before playing even a very short response.
+    // Give the renderer time to remount after returning from approvals.
     const respond = () => {
       handled.current = reply;
       if (document.hidden) return;

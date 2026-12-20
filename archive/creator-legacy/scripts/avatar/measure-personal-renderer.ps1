@@ -39,7 +39,7 @@ foreach ($name in 'original','personal','base') {
         $crop = "$(Get-AvatarCrop $SourceCrop),"
     }
     Invoke-AvatarMedia ffmpeg -v error -y -i $file -vf "$($crop)scale=352:352,pad=448:540:48:78,setsar=1" -an -crf 10 -pix_fmt yuv420p "$Run/$name-track.mp4"
-    node "$PSScriptRoot/track-lam-reference.mjs" "$Run/$name-track.mp4" "$Run/$name" 288:80:108 --render --scan
+    node "$PSScriptRoot/track-portrait-reference.mjs" "$Run/$name-track.mp4" "$Run/$name" 288:80:108 --render --scan
     $tracks[$name] = @(Read-MotionTrack "$Run/$name/landmarks.json" 24)
 }
 $tracks.pro = @(Read-MotionTrack $ProMarks 25)

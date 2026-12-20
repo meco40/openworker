@@ -108,8 +108,6 @@ export function observeVideoMesh(
       video,
       {
         accelerated: gpu,
-        compensate: false,
-        withAudio: false,
         clip: 'displayed',
         strictSingleFace,
       },

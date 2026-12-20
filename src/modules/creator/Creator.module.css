@@ -129,7 +129,6 @@
   gap: 4px;
 }
 .projectActions button,
-.header .studioLink,
 .header .masterLink {
   padding: 6px 10px;
   gap: 6px;
@@ -143,7 +142,6 @@
   color: #f0f3f8;
 }
 .projectActions svg,
-.studioLink svg,
 .masterLink svg {
   width: 16px;
   height: 16px;
@@ -1038,10 +1036,6 @@
   }
   .header .masterLink {
     grid-area: 1 / 3;
-  }
-  .header .studioLink {
-    grid-column: 1 / -1;
-    justify-self: start;
   }
   .projectActions {
     grid-column: 1 / -1;

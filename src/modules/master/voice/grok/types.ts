@@ -1,5 +1,4 @@
-import type { FaceState } from '../../components/master-face-three/types';
-import type { MasterAvatarAudioListener } from '../../types';
+import type { FaceState, MasterAvatarAudioListener } from '../../types';
 
 export type VoiceAgentStatus =
   'idle' | 'listening' | 'thinking' | 'speaking' | 'error' | 'unsupported';

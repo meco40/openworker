@@ -177,7 +177,7 @@ def fit_smile(rig, frames, vertices, points, poses):
 
 
 def fit_voice(points, vertices, poses, alignment, k):
-    """Studio v2 GNM annotations in order of speech_motion.VISEMES, smile and blink."""
+    """The eleven captured Studio v2 lip shapes, smile and blink. See VOICE_ROWS."""
     # The neutral turn, 11 speech expressions and one blink from even idle frame 272.
     ids = np.r_[
         0,

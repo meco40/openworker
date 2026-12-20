@@ -26,12 +26,6 @@ importers:
       '@mediapipe/tasks-vision':
         specifier: 1.4.0
         version: 1.4.0
-      '@met4citizen/headaudio':
-        specifier: 1.0.0
-        version: 1.0.0
-      '@met4citizen/talkinghead':
-        specifier: 1.8.2
-        version: 1.8.2
       '@next/env':
         specifier: ^16.5.1
         version: 16.5.1
@@ -683,12 +677,6 @@ packages:
 
   '@mediapipe/tasks-vision@1.4.0':
     resolution: {integrity: sha512-XWynWyK9Zv9b7EjFt9gIRLe9GYUubpi0r7y8Tsr/4uoharaPxG1SpntU8l0XT47QenylzuvXnjQBzgnuAamc/g==}
-
-  '@met4citizen/headaudio@1.0.0':
-    resolution: {integrity: sha512-UroGfBIJiBTQ6GJYM6NlqJupid9gg/rja9K9cSgdgf4El+AO3y9NuahgU2Oio+kAZY4v1UvuTFjzHrC+jW9YDA==}
-
-  '@met4citizen/talkinghead@1.8.2':
-    resolution: {integrity: sha512-+1EVKIQovJav2uBW7TE6ul50jI2Yh0F40AFWMLIX3sVY3AphpUZ1ebWhZO4I7M/GKdc95gE2eb0qbLtcYWQvZw==}
 
   '@napi-rs/wasm-runtime@1.2.6':
     resolution: {integrity: sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==}
@@ -3330,12 +3318,6 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@mediapipe/tasks-vision@1.4.0': {}
-
-  '@met4citizen/headaudio@1.0.0': {}
-
-  '@met4citizen/talkinghead@1.8.2':
-    dependencies:
-      three: 0.186.1
 
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)':
     dependencies:

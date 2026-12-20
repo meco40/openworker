@@ -156,7 +156,7 @@ export function articulation(
   const free = (1 - closure) * (1 - rest);
   const shape = free * (1 - 0.8 * teeth);
   const jaw = weights.jawOpen ?? 0;
-  // Compress only the high end of the jaw range on the frontal LAM bust.
+  // Compress only the high end of the jaw range on the frontal portrait.
   const limited = jaw <= 0.22 ? jaw : 0.22 + 0.105 * Math.tanh((jaw - 0.22) / 0.105);
   const level = Math.min(1, Math.max(0, energy));
   const accent = voiced * level;

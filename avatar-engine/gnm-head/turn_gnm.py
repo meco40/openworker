@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from copy import copy
 from pathlib import Path
 
 import cv2 as cv
@@ -27,6 +28,7 @@ from live_gnm import (
 )
 from live_shell import Graph, avg, ease, project_points, tensor
 from rig_motion import _poses
+from strand_gnm import HairCloud
 from teacher_detail import render_detail
 
 
@@ -271,18 +273,12 @@ def upscale(x, shape):
     ].permute(1, 2, 0)
 
 
-def rgb8(image):
-    # Compensate for truncation in the 8-bit RGB / YUV conversion.
-    return (
-        image.mul_(255)
-        .add_(1.15)
-        .round_()
-        .clamp_(0, 255)
-        .byte()
-        .contiguous()
-        .cpu()
-        .numpy()
-    )
+def rgb8(image, *, yuv=False):
+    image.mul_(255)
+    if yuv:
+        # Compensate for RGB/YUV truncation only on paths that use the encoder.
+        image.add_(1.15)
+    return image.round_().clamp_(0, 255).byte().contiguous().cpu().numpy()
 
 
 def strand_lag(current, previous, lag, t):
@@ -350,7 +346,7 @@ class Shoulders:
 
 class TurnRig(GaussianPortrait):
     @torch.inference_mode()
-    def __init__(self, root, learning=False, yaw=False):
+    def __init__(self, root, learning=False, yaw=False, *, use_hair=True):
         data = load_weights(root, "live")
         validate(data)
         super().__init__(root, data)
@@ -358,6 +354,8 @@ class TurnRig(GaussianPortrait):
         self.border = ease((360 - (x + 0.5 - 360).abs()) / 7)
         self.bottom = ease((640 - (y + 0.5 - 640).abs()) / 24)
         self.learning = learning
+        self.yuv = False
+        self.use_hair = use_hair
         self.shoulders = None
         if yaw:
             self.shoulders = Shoulders(self.pixels, data["background"].cuda())
@@ -403,20 +401,36 @@ class TurnRig(GaussianPortrait):
         return slice(y, y + 512), slice(x, x + 432)
 
     def bind(self, values, i):
-        self.color = values["rgb"][i].float().reshape(-1, 3) / 255
         self.points = values["xyz"][i]
         self.weight = values["weight"][i]
         self.lag = values["lag"][i]
+        # A blended turn often alternates the same two views. Keep one previous
+        # binding, sharing its read-only hair tensors. Free speech carries inertia.
+        if self.hair is not None and not self.hair.free and self.idx >= 0:
+            previous = self.previous_chart
+            self.previous_chart = self.idx, self.hair, self.color
+            if previous is not None and previous[0] == i:
+                _, self.hair, self.color = previous
+                return
+            self.hair = copy(self.hair)
+        self.color = values["rgb"][i].float().reshape(-1, 3) / 255
+        if self.hair is not None:
+            self.hair.bind(self, i)
 
     def project(self, h, b):
+        if self.hair is not None:
+            q = self.hair.deform(h, b, self.weight)
+            return project_points(q, self.k) - project_points(
+                self.hair.points[..., :3], self.k
+            )
         p = self.points
         q = (p @ b.T).lerp(p @ h.T, self.weight)
         return project_points(q, self.k) - project_points(p[:, :, :3], self.k)
 
-    def load(self, root, bank="turn"):
+    def load(self, root, bank="turn", *, pending=None):
         if bank not in ("turn", "yaw", "pitch"):
             raise ValueError("Invalid pose bank")
-        data = load_weights(root, bank)
+        data = load_weights(root, bank) if pending is None else pending.result()
         self.centers = data.pop("center").numpy()
         m = len(self.centers)
         self.samples = None
@@ -468,7 +482,14 @@ class TurnRig(GaussianPortrait):
         self.identity = bytes(data.pop("identity").tolist()).hex()
         self.transform = data.pop("poses").numpy()
         self.fields = {name: t.cuda() for name, t in data.items()}
+        hair = root / "turn_hair.safetensors"
+        self.hair = (
+            HairCloud(hair, self.base)
+            if bank == "turn" and self.use_hair and hair.is_file()
+            else None
+        )
         self.idx = -1
+        self.previous_chart = None
         if self.shoulders:
             self._motion_fields()
 
@@ -568,18 +589,25 @@ class TurnRig(GaussianPortrait):
         if mask is not None:
             extra = tensor(local_weights(j - start, phase, self.curve.tangent[j]) - w)
 
+        residual = (
+            self.hair.residual if self.hair is not None else self.fields["res"][i]
+        )
+
         def interpolate(key):
-            x = self.fields[key][i]
+            x = residual if key == "res" else self.fields[key][i]
             field = x.flatten(1).float()
             normal = (weights @ field).view(x.shape[1:])
             if mask is not None and key != "offset":
                 normal.addcmul_(mask, (extra @ field).view_as(normal))
             return normal
 
-        flow = self.project(head, body).permute(2, 0, 1) + interpolate("res")
+        observed = interpolate("res")
+        if self.hair is not None and 0 < t < 1:
+            observed = self.hair.interpolate(observed, t)
+        flow = self.project(head, body).permute(2, 0, 1) + observed
         k = j - start
         if self.samples is not None and k > 0 and 0 < t < 1:
-            before, here, after = self.fields["res"][i, k - 1 : k + 2].float()
+            before, here, after = residual[k - 1 : k + 2].float()
             ratio = (self.samples[j + 1] - self.samples[j]) / (
                 self.samples[j] - self.samples[j - 1]
             )
@@ -589,18 +617,21 @@ class TurnRig(GaussianPortrait):
         motion = upscale(flow, (640, 360))
         light = upscale(interpolate("light"), (1280, 720)).reshape(-1, 3) / 510
         if deform is not None:
-            motion = deform(motion)
+            moved = deform(motion)
+            motion = (
+                self.hair.protect(motion, moved) if self.hair is not None else moved
+            )
         if self.shoulders:
             motion = self.shoulders.warp(motion, self.shoulders.delta)
         rgb, z = self.shell(head, body, motion, light)
         if self.shoulders:
             rgb.copy_(self.shoulders.fill(rgb, z))
-        return rgb, interpolate("offset")
+        return rgb, interpolate("offset") if deform is None else None
 
     @torch.inference_mode()
     def render(self, tracked):
         image = self.layer(tracked)
-        return image if self.learning else rgb8(image)
+        return image if self.learning else rgb8(image, yuv=self.yuv)
 
     def layer(self, tracked, deform=None):
         verts, pose = tracked
@@ -611,7 +642,7 @@ class TurnRig(GaussianPortrait):
         i, other, mix = bracket(self.centers, j + t)
         blink = 0.0
         phase, mask, eye_mix = t, None, mix
-        roi = self.region(verts)
+        roi = self.region(verts) if deform is None else None
         if abs(self.centers[i] - self.centers[other]) == 1:
             left, right = sorted((i, other))
             phase, blink = blink_phase(
@@ -628,12 +659,14 @@ class TurnRig(GaussianPortrait):
             alt, offset = self.surface(verts, pose, other, phase, mask, deform)
             if mask is None:
                 image.lerp_(alt, mix)
-                shift.lerp_(offset, mix)
+                if shift is not None:
+                    shift.lerp_(offset, mix)
             else:
                 amount = mix + mask * (eye_mix - mix)
                 image.lerp_(alt, upscale(amount[None], (1280, 720)).clamp_(0, 1))
-                y, x = (s.start // 4 for s in roi)
-                shift.lerp_(offset, amount[y : y + 128, x : x + 108])
+                if shift is not None:
+                    y, x = (s.start // 4 for s in roi)
+                    shift.lerp_(offset, amount[y : y + 128, x : x + 108])
         if deform is not None:
             # The expression pass supplies the moving face once, after blending the two surfaces.
             return image
@@ -764,6 +797,7 @@ def main():
             if args.realtime:
                 rig.warmup()
             if args.video:
+                rig.yuv = True
                 report = render_file(rig, args.video, args.output)
             else:
                 report = pump(rig, camera, sys.stdout.buffer)
@@ -792,6 +826,7 @@ def main():
             return next(frames, None)
 
         if args.output:
+            rig.yuv = True
             report = encode_file(rig, read, args.output, len(motion))
         else:
             report = pump(rig, read, sys.stdout.buffer)

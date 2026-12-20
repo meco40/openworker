@@ -4,8 +4,6 @@ import { clipGapMs, sceneDiscontinuity } from '@/modules/master/training/clipBou
 
 const options = {
   accelerated: true,
-  compensate: false,
-  withAudio: false,
   clip: 'displayed',
 } as const;
 

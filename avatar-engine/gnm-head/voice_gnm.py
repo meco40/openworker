@@ -6,6 +6,8 @@ import os
 import subprocess as sp
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from mmap import PAGESIZE
 from pathlib import Path
 
 import cv2 as cv
@@ -16,19 +18,27 @@ from safetensors import safe_open
 from actor_gnm import ExpressionPose, ExpressionRenderer
 from landmark_fit import marker_binding
 from live_gnm import load_weights, pump
-from live_shell import project_points, tensor
+from live_shell import ease, project_points, tensor
+from performance_gnm import Performance
 from rig_motion import _poses
 from speech_motion import (
+    MANDIBLE,
     MAX_PACKET,
+    MAXILLA,
     SHAPES,
     STEP,
+    TONGUE,
+    VOICE_ROWS,
     WINDOW,
     AudioModel,
     Microphone,
     audio_frames,
     conversation,
     marked_frames,
+    pcm_frames,
+    tongue_weights,
 )
+from strand_gnm import HairCloud
 from turn_gnm import (
     MotionGuide,
     TurnRig,
@@ -40,13 +50,20 @@ from turn_gnm import (
 )
 
 # Mean inner-lip gap in pixels for the Studio v2 visemes, smile and blink.
-LIP_GAP = np.float32([0.3, 18.9, 14.4, 11.8, 16.9, 4.2, 8.5, 12, 3, 11.6, 0.4, 18, 0])
+LIP_GAP = np.float32([0.3, 18.9, 14.4, 11.8, 16.9, 4.2, 8.5, 12, 3, 11.6, 0.4, 18, 0])[
+    VOICE_ROWS
+]
 
 
 def profile_cue(cue, yaw):
-    # Limit jaw overshoot at oblique angles without widening closed lips.
-    amount = 0.07 * min(1.0, abs(yaw) * 1.6) * min(1.0, float(cue @ LIP_GAP) / 16) ** 2
-    return (1 - amount) * cue + amount * SHAPES[0]
+    # The projected jaw opens too far in three-quarter views. Preserve
+    # bilabial closures and the measured front and full-profile poses.
+    angle = abs(yaw)
+    gap = float(cue @ LIP_GAP)
+    amount = 0.07 * min(1.0, angle * 1.6) * min(1.0, gap / 16) ** 2
+    oblique = smooth((angle - 0.12) / 0.40) * smooth((1 - angle) / 0.28)
+    gain = (1 - amount) * (1 - 0.105 * oblique * smooth((gap - 4) / 5))
+    return gain * cue + (1 - gain) * SHAPES[0]
 
 
 def voice_basis(data, code):
@@ -55,7 +72,7 @@ def voice_basis(data, code):
         or data["binding"].dtype != torch.uint8
         or not np.array_equal(data["binding"], marker_binding(code))
         or any(
-            data[k].shape != (len(SHAPES), n)
+            data[k].shape != (13, n)
             or data[k].dtype != torch.float32
             or data[k][0].count_nonzero()
             or data[k].abs().max() > limit
@@ -63,7 +80,48 @@ def voice_basis(data, code):
         )
     ):
         raise ValueError("Invalid GNM voice calibration")
-    return data["shape"].numpy(), data["offset"].numpy()
+    return data["shape"].numpy()[VOICE_ROWS], data["offset"].numpy()[VOICE_ROWS]
+
+
+# GNM tongue_000 (advance), _001 (lift), _002 (curl), arch opening in mm.
+ARTICULATION = np.float32(
+    [
+        [0, 0, 0, 1.98],  # rest
+        [0.11, 0.23, -0.09, 1.4],  # a
+        [0.14, 0.20, 0.10, 1.15],  # e
+        [0.045, 0.22, -0.16, 2.4],  # i
+        [-0.05, 0.05, -0.10, 0.35],  # o
+        [-0.14, 0.13, -0.18, 0.9],  # u
+        [-0.15, 0.12, 0.02, 2.4],  # s
+        [-0.08, 0.27, 0.08, 1.1],  # sh
+        [0, 0, 0, 4.67],  # f
+        [0.22, 0.13, 0.69, 3.0],  # d/t/n
+        [0, 0, 0, 3.2],  # m/b/p
+        [-0.21, 0.06, -0.31, 3.7],  # r
+        [0.185, 0.08, 1.2, 4.7],  # l
+        [-0.28, 0.25, -0.68, 4.25],  # k/g
+    ]
+)
+
+
+def articulate(shape, data, code, triangles, labels):
+    """Bake the three GNM tongue modes and lower arch motion into the speech rig."""
+    tongue = np.unique(triangles[labels == 5])
+    lower = np.unique(triangles[labels == 4])
+    if (
+        not np.array_equal(data["binding"], marker_binding(code))
+        or not np.array_equal(tongue, np.arange(TONGUE.start, TONGUE.stop))
+        or not len(lower)
+        or lower.min() < MANDIBLE.start
+        or lower.max() >= MANDIBLE.stop
+    ):
+        raise ValueError("Mismatched GNM tongue calibration")
+    controls = ARTICULATION
+    v = shape[:-2].reshape(len(controls), -1, 3)
+    v[:, tongue] += np.einsum("ij,jkl->ikl", controls[:, :3], data["modes"].numpy())
+    v[:, MANDIBLE.start : TONGUE.stop] += (
+        controls[:, 3, None, None] * data["jaw"].numpy()
+    )
 
 
 def blink(t):
@@ -74,6 +132,12 @@ def blink(t):
         if -0.07 < d < 0.16:
             return min(smooth((0.07 + d) / 0.064), smooth((0.16 - d) / 0.134))
     return 0.0
+
+
+def frontal_coverage(cue):
+    # The geometry already interpolates the pose. A second long fade shows
+    # the resting iris through the lid and the sealed lips over the teeth.
+    return smooth(4 * float(cue[-1])), smooth(4 * (1 - float(cue[0])))
 
 
 def gesture(center, t, accent):
@@ -131,34 +195,81 @@ def frontal(root, reference):
     return points, {k: t.cuda() for k, t in data.items()}
 
 
+def read_turn(root):
+    data = load_weights(root, "turn")
+    # Float validation paged in the geometry. Touch one byte per mapped page
+    # of colour data before the GPU transfer without cloning the 606 MiB maps.
+    for key in ("rgb", "light"):
+        data[key].view(-1)[::PAGESIZE].sum()
+    return data
+
+
 class Speaker(TurnRig, ExpressionRenderer):
     @torch.inference_mode()
-    def __init__(self, root, turning=False):
+    def __init__(self, root, turning=False, *, pending=None, performance=False):
         super().__init__(root, learning=True, yaw=not turning)
         self.load_face(root)
         self.shape, self.offset = voice_basis(load_weights(root, "voice"), self.codes)
+        tongue = tongue_weights(root)
+        self.jaw = tongue["jaw"].numpy() if tongue is not None else None
+        self.tongue = tongue["modes"].numpy() if tongue is not None else None
+        self.phones = ARTICULATION[:, :3]
+        self.oral_anchor = None
+        if tongue is not None:
+            articulate(self.shape, tongue, self.codes, self.tri, self.labels)
+            if turning:
+                self.oral_anchor = self.reference[
+                    MANDIBLE.start : MAXILLA.stop
+                ] - self.reference[MAXILLA].mean(0)
         if self.alignment is None:
             raise ValueError("Missing GNM alignment")
         self.turning = turning
         self.emphasis = self.slow = 0.0
         if turning:
-            self.load(root)
+            self.load(root, pending=pending)
             if self.markers is None or not np.array_equal(self.reference, self.path[0]):
                 raise ValueError("Mismatched GNM turn anchors")
             self.guide = MotionGuide(self.markers[:, :956], self.samples)
         else:
+            # The crown can start inside the top 24 px. Let it move with the
+            # skull and let Shoulders.fill reveal the calibrated backdrop.
+            self.bottom = ease((1280 - self.sampling[..., 1]) / 24)
             self.points2d, fields = frontal(root, self.reference)
+            hair = root / "turn_hair.safetensors"
+            if hair.is_file():
+                self.hair = HairCloud(hair, self.reference[None], first=True)
             self.bind(fields, 0)
             self.light = (
                 upscale(fields["light"][0, 0], (1280, 720)).reshape(-1, 3) / 510
             )
             self.res = fields["res"][0, 0].float()
-            self.pivot = self.reference[self.alignment.indices[1]] + np.float32(
-                [0, 0.034, 0.105]
-            )
+            if self.hair is not None:
+                self.hair.prepare_speech(self)
+        self.pivot = self.reference[self.alignment.indices[1]] + np.float32(
+            [0, 0.034, 0.105]
+        )
+        self.performance = Performance(root, self, LIP_GAP) if performance else None
+        if turning and self.performance is not None and self.performance.driver is None:
+            self.performance = None
 
     def track(self, frame):
         i, (cue, pcm) = frame
+        if self.turning:
+            # Stay on the left/right portion of turns.mp4, before the up/down tilt.
+            phase = 216 - abs(i % 432 - 216)
+            z = sample_index(self.samples, phase)
+            pose = self.pose(z)
+        if self.performance is not None:
+            if isinstance(cue, np.ndarray):
+                cue = self.performance.continuous(cue, i)
+            if self.turning:
+                # The recorded turn owns skull, shoulders and hair. Only replace its expression.
+                head = _poses(np.stack([self.reference, pose[0]]), self.head)[1]
+                vertices, _, _, p = self.performance.track((cue[0], head, cue[2]))
+                return pose, ExpressionPose(vertices, 1.0, 1.0), p
+            vertices, head, body, p = self.performance.track(cue)
+            base = self.reference @ head[:, :3].T + head[:, 3]
+            return ExpressionPose(vertices, 1.0, 1.0), base, head, body, p
         level = min(
             1.0, np.sqrt(np.mean(np.frombuffer(pcm, "<i2").astype("f") ** 2)) / 2200
         )
@@ -166,10 +277,6 @@ class Speaker(TurnRig, ExpressionRenderer):
         c = cue.copy()
         idx = self.alignment.indices
         if self.turning:
-            # Stay on the left/right portion of turns.mp4, before the up/down tilt.
-            phase = 216 - abs(i % 432 - 216)
-            z = sample_index(self.samples, phase)
-            pose = self.pose(z)
             base = pose[0]
             raw = self.guide.reference(z).reshape(478, 2)
             c = profile_cue(c, yaw_signal(raw))
@@ -180,6 +287,11 @@ class Speaker(TurnRig, ExpressionRenderer):
             raw = self.points2d
             rotation = np.eye(3, dtype="f")
         v = base.copy()
+        if self.oral_anchor is not None:
+            # The turn already contains speech-independent tongue and jaw motion.
+            v[MANDIBLE.start : MAXILLA.stop] = self.oral_anchor @ rotation.T + base[
+                MAXILLA
+            ].mean(0)
         v[:17821] += (c @ self.shape).reshape(-1, 3) @ rotation.T
         projected = project_points(v[idx], self.matrix) - project_points(
             base[idx], self.matrix
@@ -191,9 +303,10 @@ class Speaker(TurnRig, ExpressionRenderer):
             + projected
             + max(0.0, 1 - abs(yaw_signal(raw)) * 1.6) * (offset - projected)
         )
-        lips = float(np.clip((1 - c[0]) / 0.55, 0, 1))
         if self.turning:
+            lips = float(np.clip((1 - c[0]) / 0.55, 0, 1))
             return pose, ExpressionPose(v, 0.0, lips), p
+        eyes, lips = frontal_coverage(c)
         self.emphasis += 0.32 * (level - self.emphasis)
         self.slow += 0.09 * (self.emphasis - self.slow)
         head, body = gesture(self.pivot, t, self.emphasis - self.slow)
@@ -202,7 +315,7 @@ class Speaker(TurnRig, ExpressionRenderer):
             v[idx], self.matrix
         )
         return (
-            ExpressionPose(moved, float(c[-1]), lips),
+            ExpressionPose(moved, eyes, lips),
             base @ head[:, :3].T + head[:, 3],
             head,
             body,
@@ -212,22 +325,41 @@ class Speaker(TurnRig, ExpressionRenderer):
     @torch.inference_mode()
     def render(self, tracked):
         if self.turning:
-            return rgb8(self.speaking(self, *tracked))
+            return rgb8(self.speaking(self, *tracked), yuv=self.yuv)
         expr, base, head, body, p = tracked
         h, b = tensor(head), tensor(body)
         motion = upscale(self.project(h, b).permute(2, 0, 1) + self.res, (640, 360))
-        motion = self.jaw_motion(motion, self.jaw_field(base, expr, p))
+        field = (
+            self.mesh_flow(base, expr.vertices)
+            if self.performance is not None
+            else self.jaw_field(base, expr, p)
+        )
+        moved = self.jaw_motion(motion, field)
+        motion = self.hair.protect(motion, moved) if self.hair is not None else moved
         image, z = self.shell(h, b, motion, self.light)
         self.last = h
         image.copy_(self.shoulders.fill(image, z))
-        self.paint(image, expr.vertices, p, expr.eyes, expr.lips)
-        return rgb8(image)
+        self.paint(
+            image,
+            expr.vertices,
+            p,
+            expr.eyes,
+            expr.lips,
+            blink_only=self.performance is None,
+        )
+        return rgb8(image, yuv=self.yuv)
 
     def warmup(self):
-        for i in (0, 41, 42):
-            self.render(self.track((i, (SHAPES[1], bytes(2 * STEP)))))
+        # Include silence and an interpolated view. Both otherwise load CUDA
+        # kernels during playback, at the first mouth closure or blended turn.
+        for i, cue in ((0, 1), (21, 0), (41, 1), (42, 1)):
+            self.render(self.track((i, (SHAPES[cue], bytes(2 * STEP)))))
         if not self.turning:
+            if self.performance is not None:
+                self.performance.previous = None
             self.last = tensor(np.eye(3, 4))
+            if self.hair is not None:
+                self.hair.state = None
 
 
 def mux(rig, frames, output):
@@ -364,19 +496,40 @@ def main():
         raise FileExistsError(args.output)
     cv.setNumThreads(5)
     start = time.perf_counter()
-    if args.dialog:
-        frames = conversation(sys.stdin.buffer.raw)
-    elif args.marked:
+    if args.marked:
         frames = marked_frames(sys.stdin.buffer.read(MAX_PACKET + 1))
-    else:
+    elif args.audio:
         source = (
             Microphone(sys.stdin.buffer.raw) if args.microphone else sys.stdin.buffer
         )
-        model = AudioModel(args.model, args.audio)
-        if args.microphone:
-            model(bytes(WINDOW * 2))
-        frames = audio_frames(source, model)
-    rig = Speaker(args.model, args.turn)
+    # Overlap disk reads with speech startup. CUDA initialization and graph
+    # capture stay on the main thread.
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(read_turn, args.model) if args.turn else None
+        rig = Speaker(
+            args.model,
+            args.turn,
+            pending=pending,
+            performance=(args.model / "performance.safetensors").is_file(),
+        )
+    del pending
+    if args.audio:
+        if (
+            not args.microphone
+            and rig.performance is not None
+            and rig.performance.driver is not None
+        ):
+            frames = pcm_frames(source)
+        else:
+            model = AudioModel(args.model, args.audio)
+            if args.microphone:
+                model(bytes(WINDOW * 2))
+            frames = audio_frames(source, model)
+    if args.dialog:
+        frames = conversation(sys.stdin.buffer.raw, rig.performance)
+    elif rig.performance is not None and not args.microphone:
+        frames = rig.performance.plan(frames, args.marked)
+    rig.yuv = not args.microphone
     if not args.output:
         rig.warmup()
     if args.microphone:
@@ -385,7 +538,9 @@ def main():
     if args.microphone:
         # Monitor silently to avoid feeding the speakers back into the microphone.
         control = enumerate(frames)
-        report = pump(rig, lambda: next(control, None), sys.stdout.buffer)
+        report = pump(
+            rig, lambda: next(control, None), sys.stdout.buffer, pace_audio=True
+        )
         report.update(startup_samples=skipped, dropped_samples=source.dropped - skipped)
     else:
         report = mux(rig, frames, args.output)

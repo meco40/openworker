@@ -141,11 +141,7 @@ export function liveSession(
       video.srcObject = stream;
       await video.play();
       signal.throwIfAborted();
-      const worker = await cameraTracker(
-        video,
-        { accelerated: true, compensate: false, withAudio: false, detailed: true },
-        signal,
-      );
+      const worker = await cameraTracker(video, { accelerated: true, detailed: true }, signal);
       if (signal.aborted) return worker.close();
       tracker = worker;
       measured = performance.now();

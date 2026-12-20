@@ -629,16 +629,6 @@ function Workspace({
           <div className={s.workspaces}>
             <AvatarWorkspaces active={avatarTraining} change={changeWorkspace} />
           </div>
-          {navigate && (
-            <button
-              type="button"
-              className={s.studioLink}
-              title="In Master Studio ein 3D-Modell auswählen und Bewegung trainieren"
-              onClick={() => navigate(View.MASTER, 'avatar')}
-            >
-              3D-Avatar <Icon name="arrow" />
-            </button>
-          )}
           {!avatarTraining && (
             <div className={s.projectActions}>
               <button type="button" onClick={() => projectInput.current?.click()}>

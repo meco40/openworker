@@ -7,14 +7,13 @@ import {
 } from '../../creator/creatorContext';
 import { createPersonalRenderer } from '../avatar/portraitRenderer';
 import type { LivePose } from '../training/liveMotion';
-import type { createRestPortrait } from '../avatar/flashHeadMotion';
+import type { createRestPortrait } from '../avatar/portraitMotion';
 import { watchMouth, type MouthSetup } from '../avatar/mouthModel';
-import type { Expression } from '../avatar/flashHead';
+import type { Expression } from '../avatar/speechArticulation';
 import { createArticulationTrack } from '../avatar/speechArticulation';
 import { readSpeechModel, speechStorageKey, type SpeechModel } from '../avatar/speechModel';
-import type { MotionPlan } from '../avatar/lamMotion';
-import type { MasterAvatarAudioStream } from '../types';
-import type { FaceState } from './MasterFaceCanvasThree';
+import type { MotionPlan } from '../avatar/restMotion';
+import type { FaceState, MasterAvatarAudioStream } from '../types';
 import styles from './Master.module.css';
 
 export type DrawSample = { start: number; end: number; width: number; height: number };
@@ -204,7 +203,7 @@ export default function MasterHybrid({
         }
       } else if (process.env.NODE_ENV === 'development' && developmentPreview) {
         const [{ createRestPortrait }, { loadHybrid }] = await Promise.all([
-          import('../avatar/flashHeadMotion'),
+          import('../avatar/portraitMotion'),
           import('../avatar/hybrid'),
         ]);
         signal.throwIfAborted();

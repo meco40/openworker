@@ -65,7 +65,7 @@ def samples(still, name):
     records = json.loads((PRO / f"tr-{name}/landmarks.json").read_text())
     assert len(records) == len(raw)
     for i, rec in enumerate(records):
-        # Undo measure-flashhead.ps1's 448 and 288 crops. Align the eye
+        # Undo the 448 and 288 crops of the training portraits. Align the eye
         # axis and nose, never the gap between the two lips.
         pts = np.array(rec["xyz"]).reshape(-1, 3)[:, :2]*288 + [112, 108]
         a, b = pts[[33, 263]]

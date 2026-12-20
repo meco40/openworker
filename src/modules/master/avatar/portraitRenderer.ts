@@ -13,7 +13,7 @@ import {
 import { surfaceTriangles } from '../../creator/faceGeometry';
 import { learnedShader, lipUnits, mouthUniforms } from './mouthRender';
 import type { PersonalPortrait } from './personalPortrait';
-import type { createRestPortrait } from './flashHeadMotion';
+import type { createRestPortrait } from './portraitMotion';
 import { neutral } from './corrections';
 
 // Image coordinates are measured in image widths, y downwards. Each feature

@@ -49,10 +49,11 @@ export function validPortrait(value: PersonalPortrait) {
   return span(33, 263) >= 32 && span(61, 291) >= 12 && span(33, 133) >= 6 && span(362, 263) >= 6;
 }
 
-export function preferAvatar(scope: string, mode: string) {
+export function preferAvatar(scope: string, mode?: 'portrait' | 'gnm' | 'hybrid') {
   if (!scope) return;
   try {
-    localStorage.setItem(modeKey(scope), mode);
+    if (mode) localStorage.setItem(modeKey(scope), mode);
+    else localStorage.removeItem(modeKey(scope));
   } catch {
     // A session can still use the locally saved portrait.
   }
@@ -76,7 +77,7 @@ export async function activatePortrait(
 export async function forgetPortrait(scope: string) {
   if (!scope) return;
   await writeCreatorData(scope, record);
-  preferAvatar(scope, 'standard');
+  preferAvatar(scope);
 }
 
 export function useActivePortrait(scope?: string) {

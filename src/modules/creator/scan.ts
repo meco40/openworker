@@ -48,8 +48,6 @@ export const inFrame = (p: Point) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 
 export const visible = (p?: Point) => !!p && (p.visibility ?? 1) >= 0.6 && inFrame(p);
 const options = {
   accelerated: true,
-  compensate: false,
-  withAudio: false,
   detailed: true,
   wholeBody: true,
 };

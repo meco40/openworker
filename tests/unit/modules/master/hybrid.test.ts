@@ -5,7 +5,7 @@ import {
   createArticulationTrack,
   parseHybrid,
 } from '@/modules/master/avatar/hybrid';
-import { createRestMotion } from '@/modules/master/avatar/flashHeadMotion';
+import { createRestMotion } from '@/modules/master/avatar/portraitMotion';
 import type { PcmPlayback } from '@/modules/master/types';
 
 function playback(id: number, time = 0.5): PcmPlayback {

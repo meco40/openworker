@@ -8,7 +8,6 @@ import {
   speechEnvelope,
   speechReference,
 } from '@/modules/master/voice/pcm/output';
-import type { MasterAvatarAudioEvent } from '@/modules/master/types';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -20,6 +19,7 @@ function installAudio() {
   const stop = vi.fn<() => void>();
   const close = vi.fn<() => Promise<void>>(async () => {});
   const now = Date.now();
+  let ended: (() => void) | null = null;
 
   class AudioContextStub {
     state = 'running';
@@ -43,14 +43,16 @@ function installAudio() {
         disconnect: vi.fn<() => void>(),
         start,
         stop,
-        onended: null,
+        set onended(callback: (() => void) | null) {
+          ended = callback;
+        },
       };
     }
   }
 
   vi.stubGlobal('AudioContext', AudioContextStub);
 
-  return { start, stop, close };
+  return { start, stop, close, ended: () => ended?.(), snapshot: () => ended };
 }
 
 const response = (headers: Record<string, string>) =>
@@ -64,20 +66,23 @@ const response = (headers: Record<string, string>) =>
   });
 
 describe('Master PCM', () => {
-  it('übergibt FlashHead die Stimme einmal und verwirft den gestoppten Turn', async () => {
+  it('übergibt GNM die Stimme einmal und verwirft den gestoppten Turn', async () => {
     const audio = installAudio();
     const output = createPcmOutput();
     const end = vi.fn<() => void>();
     const error = vi.fn<() => void>();
     const samples = new Int16Array([5, 6, 9]);
     let active: AbortSignal | undefined;
-    output.stream.drivePcm!(async (pcm, _context, signal) => {
+    const marks = [{ id: 21, sample: 0, length: 3 }];
+    output.stream.drivePcm!(async (pcm, _context, signal, received, text) => {
+      expect(text).toBe('Hallo, ich bin Nicole.');
+      expect(received).toBe(marks);
       expect(pcm).toBe(samples);
       active = signal;
       await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
     });
     await output.prepare('live');
-    output.play('live', samples, end, error);
+    output.play('live', samples, end, error, marks, 'Hallo, ich bin Nicole.');
     expect(active?.aborted).toBe(false);
     expect(audio.start).not.toHaveBeenCalled();
     output.cancel();
@@ -159,15 +164,15 @@ describe('Master PCM', () => {
     }
   });
 
-  it('bindet die vollständige LAM-Analyse an die einzige hörbare PCM-Quelle', async () => {
+  it('bindet die Hybrid-Analyse an die einzige hörbare PCM-Quelle', async () => {
     vi.useFakeTimers();
     const audio = installAudio();
     const output = createPcmOutput();
     const observe = vi.fn<(value: unknown) => void>();
     const unsubscribe = output.stream.observePcm!(observe);
-    await output.prepare('lam');
+    await output.prepare('hybrid');
     const pcm = new Int16Array(24000);
-    output.play('lam', pcm, vi.fn(), vi.fn());
+    output.play('hybrid', pcm, vi.fn(), vi.fn());
     expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ pcm, origin: 0.13 }));
     await vi.advanceTimersByTimeAsync(500);
     expect(audio.start).toHaveBeenCalledTimes(1);
@@ -189,114 +194,44 @@ describe('Master PCM', () => {
 
     await vi.advanceTimersByTimeAsync(250);
 
-    expect(audio.start).toHaveBeenCalledTimes(5);
+    expect(audio.start).toHaveBeenCalledTimes(1);
+    expect(end).not.toHaveBeenCalled();
+    audio.ended();
     expect(end).toHaveBeenCalledTimes(1);
     expect(fail).not.toHaveBeenCalled();
     expect(audio.close).toHaveBeenCalledTimes(1);
   });
 
-  it('liefert stumme Analyseframes vor dem einzigen hörbaren Signal und verwirft den Vorlauf beim Abbruch', async () => {
-    vi.useFakeTimers();
+  it('ignoriert verspätete Audiodaten und Endsignale nach einem Wechsel', async () => {
     const audio = installAudio();
     const output = createPcmOutput();
-    const events: MasterAvatarAudioEvent[] = [];
-    const end = vi.fn<() => void>();
-    output.stream.subscribeAnalysis!((event) => events.push(event));
-    await output.prepare('preview');
-    output.play('preview', new Int16Array(2400), end, vi.fn<() => void>());
-    expect(audio.start).toHaveBeenNthCalledWith(1, 0.13);
-    expect(events[1]).toMatchObject({ type: 'chunk', turnId: 'preview' });
-    await vi.advanceTimersByTimeAsync(130);
-    expect(end).not.toHaveBeenCalled();
-    expect(audio.start).toHaveBeenCalledTimes(5);
-    output.cancel();
-    expect(audio.stop).toHaveBeenCalledTimes(5);
-    expect(events.at(-1)?.type).toBe('cancel');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(end).not.toHaveBeenCalled();
-  });
-
-  it('übergibt PCM ausschließlich an einen abspielenden Avatar', async () => {
-    vi.useFakeTimers();
-    const audio = installAudio();
-    const output = createPcmOutput();
-    const events: MasterAvatarAudioEvent[] = [];
-    const second = vi.fn<() => void>();
-    const end = vi.fn<() => void>();
-
-    output.stream.subscribe((event) => events.push(event));
-    output.stream.subscribe(second);
-
-    await output.prepare('turn-1');
-    output.play('turn-1', new Int16Array(2400), end, vi.fn<() => void>());
-
-    await vi.advanceTimersByTimeAsync(250);
-
-    expect(events[0]?.type).toBe('start');
-    expect(events.at(-1)?.type).toBe('end');
-    expect(events.filter((event) => event.type === 'chunk')).toHaveLength(5);
-    expect(events.every((event) => event.turnId === 'turn-1')).toBe(true);
-    expect(events.every((event) => event.sampleRate === 24000)).toBe(true);
-    expect(second).not.toHaveBeenCalled();
-    expect(audio.start).not.toHaveBeenCalled();
-    expect(end).toHaveBeenCalledTimes(1);
-  });
-
-  it('beendet bei Abbruch den Turn und verwirft verspätete Frames', async () => {
-    vi.useFakeTimers();
-    installAudio();
-
-    const output = createPcmOutput();
-    const events: MasterAvatarAudioEvent[] = [];
     const oldEnd = vi.fn<() => void>();
-
-    output.stream.subscribe((event) => events.push(event));
-
-    await output.prepare('old');
-    output.play('old', new Int16Array(24000), oldEnd, vi.fn<() => void>());
-
-    output.cancel();
-    const count = events.length;
-
-    expect(events.at(-1)?.type).toBe('cancel');
-
-    await vi.advanceTimersByTimeAsync(1500);
-
-    expect(events).toHaveLength(count);
-    expect(oldEnd).not.toHaveBeenCalled();
-
-    await output.prepare('new');
-    output.play('old', new Int16Array(2400), oldEnd, vi.fn<() => void>());
-
     const newEnd = vi.fn<() => void>();
-    output.play('new', new Int16Array(2400), newEnd, vi.fn<() => void>());
-
-    await vi.advanceTimersByTimeAsync(250);
-
-    expect(events.slice(count).every((event) => event.turnId === 'new')).toBe(true);
+    await output.prepare('old');
+    output.play('old', new Int16Array(24000), oldEnd, vi.fn());
+    const lateEnd = audio.snapshot();
+    await output.prepare('new');
+    output.play('old', new Int16Array(2400), oldEnd, vi.fn());
+    output.play('new', new Int16Array(2400), newEnd, vi.fn());
+    lateEnd?.();
+    expect(audio.start).toHaveBeenCalledTimes(2);
+    expect(newEnd).not.toHaveBeenCalled();
+    audio.ended();
     expect(newEnd).toHaveBeenCalledTimes(1);
     expect(oldEnd).not.toHaveBeenCalled();
   });
 
-  it('übernimmt nach Abmeldung des Avatars die verbleibenden Frames', async () => {
-    vi.useFakeTimers();
+  it('meldet einen fehlgeschlagenen Audiostart und schließt die Ausgabe', async () => {
     const audio = installAudio();
     const output = createPcmOutput();
-    const end = vi.fn<() => void>();
-
-    const unsubscribe = output.stream.subscribe(vi.fn<() => void>());
-
-    await output.prepare('fallback');
-    output.play('fallback', new Int16Array(24000), end, vi.fn<() => void>());
-
-    expect(audio.start).not.toHaveBeenCalled();
-
-    unsubscribe();
-
-    await vi.advanceTimersByTimeAsync(1200);
-
-    expect(audio.start).toHaveBeenCalled();
-    expect(end).toHaveBeenCalledTimes(1);
+    const fail = vi.fn<() => void>();
+    audio.start.mockImplementationOnce(() => {
+      throw Error('unavailable');
+    });
+    await output.prepare('local');
+    output.play('local', new Int16Array(24), vi.fn(), fail);
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(audio.close).toHaveBeenCalledTimes(1);
   });
 
   it('stoppt bereits geplante lokale Audioquellen unmittelbar', async () => {

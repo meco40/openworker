@@ -2,7 +2,34 @@ import type { PcmPlayback } from '../types';
 import { acousticReader, driveSpeech, type SpeechModel } from './speechModel';
 import { OUTPUT_SAMPLE_RATE, speechEnvelope, speechReference } from '../voice/pcm/output';
 import { articulation } from '../voice/windowsSpeech';
-import { smileLevel, type Expression } from './flashHead';
+
+export type Expression = 'auto' | 'neutral' | 'smile';
+
+// Keep ambiguous replies neutral. Automatic cues apply only to the opening,
+// never to a later quote or to an entire long reply.
+const samples = 23040;
+export function smileLevel(mode: Expression, text: string, offset: number, length: number) {
+  if (mode === 'neutral' || offset >= length) return 0;
+  const block = offset / samples;
+  if (mode === 'auto') {
+    const opening = text
+      .trim()
+      .split(/[.!?\n]/, 1)[0]
+      .slice(0, 100);
+    if (
+      !/^(?:hi|hallo|guten (?:morgen|tag|abend)|prima|klasse|wie schön|das freut mich|ich freue mich|herzlichen glückwunsch|super|toll|wunderbar|great|congratulations|i['’]m happy|wonderful)\b/iu.test(
+        opening,
+      ) ||
+      /\b(?:nicht|kein\w*|leider|aber|fehler|not|but|sorry)\b/iu.test(opening)
+    )
+      return 0;
+    if (block >= 4) return 0;
+  }
+  const peak = mode === 'auto' ? 8 : 10;
+  if (block === 0) return 7;
+  if (length - offset <= samples || (mode === 'auto' && block === 3)) return 2;
+  return peak;
+}
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 

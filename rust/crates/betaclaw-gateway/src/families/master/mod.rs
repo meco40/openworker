@@ -40,7 +40,6 @@ mod speech;
 mod subagents;
 mod support;
 pub mod tool_runner;
-mod training;
 mod voice;
 
 #[cfg(test)]
@@ -186,13 +185,6 @@ pub fn router() -> Router<SharedState> {
                 .post(memories::create)
                 .patch(memories::update)
                 .delete(memories::delete)
-                .fallback(proxy_to_upstream),
-        )
-        .route(
-            "/api/master/training",
-            get(training::get)
-                .post(training::post)
-                .layer(axum::extract::DefaultBodyLimit::max(131072))
                 .fallback(proxy_to_upstream),
         )
         .route(
