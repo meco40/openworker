@@ -106,8 +106,8 @@ try {
   await page.setViewportSize({ width: 360, height: 800 });
   await enter('Gespräch').tap();
   await draft.fill('Lokaler Entwurf');
-  await enter('Studio').tap();
-  await enter('Orbit ausprobieren').waitFor();
+  await enter('Aufgaben').tap();
+  await enter('+ Aufgabe anlegen').waitFor();
   await enter('Gespräch').tap();
   assert.equal(await draft.inputValue(), 'Lokaler Entwurf');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
