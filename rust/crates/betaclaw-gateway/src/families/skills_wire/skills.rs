@@ -349,33 +349,21 @@ pub(super) async fn execute(
     }
 }
 
-/// Runs one dispatch to completion off the reactor.
-///
-/// [`SkillFuture`](crate::families::master::skills::SkillFuture) is deliberately not `Send`,
-/// because the core handlers borrow their transport. A blocking thread with its own
-/// current-thread runtime drives it, exactly as core's `drive_sync` does outside a runtime.
 async fn run_dispatch(
     services: Arc<Services>,
     name: String,
     args: Map<String, Value>,
     workspace_cwd: Option<String>,
 ) -> Result<Value, String> {
-    let task = tokio::task::spawn_blocking(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| format!("Skill execution runtime failed: {error}"))?;
-        runtime.block_on(services.dispatcher.dispatch(SkillInvocation {
+    services
+        .dispatcher
+        .dispatch(SkillInvocation {
             name: &name,
             args: &args,
             bypass_approval: false,
             workspace_cwd: workspace_cwd.as_deref(),
-        }))
-    });
-    match task.await {
-        Ok(result) => result,
-        Err(error) => Err(format!("Skill execution task failed: {error}")),
-    }
+        })
+        .await
 }
 
 /// `normalizeSkillArgs` (`normalizeArgs.ts`): a JSON string is parsed, anything that is not a

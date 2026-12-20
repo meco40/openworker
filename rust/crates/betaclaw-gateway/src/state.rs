@@ -154,14 +154,16 @@ impl AppState {
             approvals: ExecApprovalStore::in_current_dir()?,
             exec: SkillExecConfig::from_env(),
         };
-        let dispatcher: Arc<dyn master::skills::SkillDispatcher> =
-            Arc::new(master::skills::CoreSkillDispatcher::new(
+        let dispatcher: Arc<dyn master::skills::SkillDispatcher> = Arc::new(
+            master::skills::CoreSkillDispatcher::new(
                 Arc::new(ReqwestTransport::new()),
                 std::env::var("BRAVE_SEARCH_API_KEY")
                     .ok()
                     .filter(|key| !key.is_empty()),
                 skills_env,
-            ));
+            )
+            .with_skills_db(paths.skills.clone()),
+        );
         let skills = skills_wire::build(
             &paths.skills,
             &paths.clawhub,
@@ -428,6 +430,7 @@ impl GatewayRuntime {
             &state.config,
             state.registry.clone(),
             transport.clone(),
+            state.skills.dispatcher.clone(),
         )?);
         let channels = channels_wire::build(state.clone(), transport, chat.inbound())?;
         // Set once, before any router is built from this state.

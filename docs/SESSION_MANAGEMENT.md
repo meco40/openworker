@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Referenz fuer Session-Lifecycle, Chat-Flows und Laufzeitkontrolle.
 - Scope: Conversation-Erzeugung, Nachrichtenfluss, Abort/Reset, Idempotenz, Model-Overrides.
 - Source of Truth: This is the active system documentation for this domain and overrides archived documents on conflicts.
-- Last Reviewed: 2026-02-21
+- Last Reviewed: 2026-12-20
 - Related Runbooks: docs/runbooks/chat-cli-smoke-approval.md
 
 ---
@@ -47,22 +47,21 @@ stateDiagram-v2
 sequenceDiagram
     participant U as User
     participant UI as ChatInput
-    participant GW as Gateway
+    participant GW as Gateway (ws_wire)
     participant MS as MessageService
-    participant AC as AbortController
+    participant AC as AbortSignal
     participant MH as ModelHub
 
     U->>UI: Type message
     U->>UI: Press Send
     UI->>GW: chat.send
-    GW->>MS: handleInbound()
+    GW->>MS: handle_inbound()
 
-    MS->>MS: Generate clientMessageId
-    MS->>MS: Check deduplication
-    MS->>AC: Create AbortController
-    MS->>MS: Store active request
+    MS->>MS: Check clientMessageId (dedupe)
+    MS->>AC: Create AbortSignal
+    MS->>MS: Store in active_requests
 
-    MS->>MH: dispatchWithFallback(signal)
+    MS->>MH: dispatch_with_fallback(signal)
 
     par AI Processing
         MH-->>MS: Stream response
@@ -71,7 +70,7 @@ sequenceDiagram
     and User Abort
         U->>UI: Click Stop
         UI->>GW: chat.abort
-        GW->>MS: abortGeneration()
+        GW->>MS: abort_generation()
         MS->>AC: abort()
         AC-->>MH: AbortSignal triggered
         MH-->>MS: Request cancelled
@@ -121,14 +120,14 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant MR as MessageRouter
+    participant MR as route_command_stage
     participant MS as MessageService
     participant DB as SQLite
     participant GW as Gateway
 
     U->>MR: Type /new
-    MR->>MR: Recognize SESSION_COMMAND
-    MR->>MS: handleSessionCommand()
+    MR->>MR: Recognize SessionCommand
+    MR->>MS: create_conversation()
     MS->>DB: Create new conversation
     DB-->>MS: newConversationId
     MS->>GW: Broadcast conversation.reset
@@ -142,111 +141,85 @@ sequenceDiagram
 
 ### 3.1 Komponenten-Übersicht
 
+Der Chat läuft im Rust-Gateway. Die Domänenlogik liegt in `betaclaw-channels`, die
+Speicherung in `betaclaw-store`, die produktiven Ports im Gateway.
+
 ```
-src/server/channels/messages/
-├── service.ts              # MessageService (Kern-Logik)
-├── repository.ts           # Repository-Interface
-├── sqliteMessageRepository.ts  # SQLite-Implementierung
-├── messageRouter.ts        # Routing-Logik
-├── messageRowMappers.ts    # DB-Mapping
-├── historyManager.ts       # Verlaufs-Management
-├── sessionManager.ts       # Session-Management
-├── contextBuilder.ts       # Kontext-Aufbau
-├── attachments.ts          # Datei-Anhänge
-├── autoMemory.ts           # Automatisches Memory
-└── statusIcons.ts          # Status-Indikatoren
+rust/crates/betaclaw-channels/src/channels/messages/service/
+├── message_service.rs      # MessageService: handle_inbound, abort, delete
+├── inbound/                # handle_inbound_message und die Stages
+│   └── stages/             # create_inbound_context, route_command, prepare_dispatch, dispatch_model
+├── dispatchers/ai/         # run_model_tool_loop, dispatch_with_fallback
+├── tool_manager.rs         # Tool-Aufrufe, Command-Policy, Exec-Approvals
+├── summary_service.rs      # Zusammenfassung und Wissensaufnahme
+├── commands/               # Slash-Commands (/new, /reset, /persona, /subagents, …)
+├── approval/               # Tool-Freigaben (chat.approval.respond)
+├── handlers/               # Memory-Save, Shell-Frage aus natürlicher Sprache
+├── execution/              # Build-Direktive, Tool-Budget, Workspace-Preflight
+├── subagent/               # Subagenten-Lauf und -Registry
+└── ports.rs                # Port-Traits, die das Gateway implementiert
+
+rust/crates/betaclaw-store/src/messages_store/
+├── repository.rs           # SqliteMessageRepository
+├── migrations.rs           # Schema und _migrations
+├── conversations.rs, messages.rs, inbox.rs, delete.rs, search.rs, fts.rs
+
+rust/crates/betaclaw-gateway/src/families/
+├── chat_runtime/           # Produktive Ports (repo, model, tools, recall, summary, …)
+├── ws_wire/                # WS-Methoden (chat.*, sessions.*, inbox.list)
+└── channels_wire/          # Channel-Routen, Webhooks, Telegram-Befehle
 ```
 
-### 3.2 Klassendiagramm
+### 3.2 Ablauf eines Turns
 
-```mermaid
-classDiagram
-    class MessageService {
-        +handleInbound(message): Result
-        +sendMessage(conversationId, content): Message
-        +abortGeneration(conversationId): void
-        +deleteConversation(id): void
-        +resetConversation(id): Conversation
-        +setModelOverride(id, model): void
-        -processingMessages: Set
-        -activeRequests: Map
-    }
+`MessageService::handle_inbound` speichert die Nutzernachricht (mit `client_message_id`
+für die Idempotenz) und durchläuft die Stages:
 
-    class Conversation {
-        +string id
-        +string userId
-        +string title
-        +string modelOverride
-        +Date createdAt
-        +Date updatedAt
-        +Message[] messages
-    }
+1. `create_inbound_context_stage`: Unterhaltung, Persona und Workspace auflösen.
+2. `route_command_stage`: Slash-Commands beenden den Turn hier.
+3. `prepare_dispatch_stage`: Memory-Save, Projekt-Guard, Shell-Frage, strikter Recall.
+4. `dispatch_model_stage`: Build-Preflight, Recall-Kontext, Modell- und Tool-Schleife.
 
-    class Message {
-        +string id
-        +string conversationId
-        +string clientMessageId
-        +string role
-        +string content
-        +string status
-        +Date createdAt
-    }
-
-    class MessageRepository {
-        <<interface>>
-        +save(message): void
-        +findById(id): Message
-        +findByConversation(id): Message[]
-        +findByClientId(clientId): Message
-        +deleteConversation(id): void
-        +updateModelOverride(id, model): void
-    }
-
-    class MessageRouter {
-        +route(message): RouteResult
-        +isSessionCommand(text): boolean
-    }
-
-    class AbortController {
-        +AbortSignal signal
-        +abort(): void
-    }
-
-    MessageService --> MessageRepository
-    MessageService --> MessageRouter
-    MessageService --> AbortController
-    MessageRepository --> Conversation
-    MessageRepository --> Message
-```
+`ServiceState` hält `active_requests` (ein `AbortSignal` je Unterhaltung) und
+`processing_messages` (laufende `client_message_id`s). `chat.abort` und das Löschen einer
+Unterhaltung lösen das Signal aus. Das Löschen bricht nur die Generierung des Besitzers ab.
 
 ### 3.3 Datenbank-Schema
 
+Maßgeblich ist `rust/crates/betaclaw-store/src/messages_store/migrations.rs`. Die für
+Sessions wichtigen Spalten:
+
 ```sql
--- Conversations
 CREATE TABLE conversations (
     id TEXT PRIMARY KEY,
+    channel_type TEXT NOT NULL,
+    external_chat_id TEXT,
     user_id TEXT NOT NULL,
-    title TEXT,
-    model_override TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    title TEXT NOT NULL DEFAULT 'Untitled',
+    model_override TEXT,          -- später per ALTER TABLE ergänzt
+    persona_id TEXT,              -- später per ALTER TABLE ergänzt
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
--- Messages
 CREATE TABLE messages (
     id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL,
-    client_message_id TEXT UNIQUE,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL,
-    status TEXT DEFAULT 'pending',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (conversation_id) REFERENCES conversations(id)
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL DEFAULT 0,
+    role TEXT NOT NULL CHECK(role IN ('user', 'agent', 'system')),
+    content TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL,
+    external_msg_id TEXT,
+    sender_name TEXT,
+    metadata TEXT,
+    client_message_id TEXT,       -- später per ALTER TABLE ergänzt
+    created_at TEXT NOT NULL
 );
 
--- Unique Index für Idempotency
-CREATE UNIQUE INDEX idx_client_message
-ON messages(conversation_id, client_message_id);
+-- Idempotenz
+CREATE UNIQUE INDEX idx_msg_dedupe
+  ON messages (conversation_id, client_message_id)
+  WHERE client_message_id IS NOT NULL;
 ```
 
 ### 3.4 Systemarchitektur
@@ -259,21 +232,21 @@ flowchart TB
         List[ConversationList]
     end
 
-    subgraph Gateway
-        WS[WebSocket]
-        RPC[RPC Methods]
-        Events[Events]
+    subgraph Gateway["Rust-Gateway"]
+        WS[ws_wire]
+        Routes[channels_wire / routes]
+        Ports[chat_runtime]
     end
 
-    subgraph Domain
-        MR[MessageRouter]
+    subgraph Domain["betaclaw-channels"]
         MS[MessageService]
-        CB[ContextBuilder]
-        HM[HistoryManager]
+        Stages[Inbound-Stages]
+        TM[ToolManager]
+        SS[SummaryService]
     end
 
     subgraph Database
-        DB[(SQLite)]
+        DB[(SQLite messages.db)]
     end
 
     subgraph External
@@ -283,21 +256,16 @@ flowchart TB
     Chat --> WS
     Input --> WS
     List --> WS
+    Chat --> Routes
 
-    WS --> RPC
-    RPC --> MR
-    RPC --> MS
-
-    MR --> MS
-    MS --> CB
-    MS --> HM
-    MS --> MH
-
-    MR --> DB
-    MS --> DB
-    HM --> DB
-
-    Events --> Chat
+    WS --> MS
+    Routes --> MS
+    MS --> Stages
+    Stages --> TM
+    Stages --> SS
+    Stages --> Ports
+    Ports --> DB
+    Ports --> MH
 ```
 
 ---
@@ -382,7 +350,7 @@ flowchart TD
     B --> C[MessageService]
     C --> D[AbortController]
     D --> E[AbortSignal]
-    E --> F[dispatchWithFallback]
+    E --> F[dispatch_with_fallback]
     F --> G[Provider Adapter]
     G --> H[HTTP Request]
     E -.->|triggers| H
@@ -397,48 +365,48 @@ flowchart TD
 ```
 GET    /api/channels/conversations       # Alle Konversationen
 POST   /api/channels/conversations       # Konversation erstellen
-DELETE /api/channels/conversations       # Konversation löschen
+DELETE /api/channels/conversations       # Konversation löschen (bricht die Generierung ab)
 PATCH  /api/channels/conversations       # Model Override
 GET    /api/channels/messages            # Nachrichten
 POST   /api/channels/messages            # Nachricht senden
+GET    /api/channels/inbox               # Inbox-Seite (resync=1 zählt einen Resync)
 ```
 
 ### 7.2 WebSocket RPC
 
 ```
-chat.send           # Nachricht senden
-chat.stream         # Streaming-Nachricht
-chat.abort          # Generierung abbrechen
-sessions.delete     # Session löschen
-sessions.reset      # Session zurücksetzen
-sessions.patch      # Session aktualisieren
+chat.send               # Nachricht senden
+chat.stream             # Streaming-Nachricht
+chat.abort              # Generierung abbrechen
+chat.history            # Verlauf
+chat.conversations.list # Konversationen
+chat.approval.respond   # Tool-Freigabe beantworten
+sessions.delete         # Session löschen
+sessions.reset          # Session zurücksetzen
+sessions.patch          # Session aktualisieren
+inbox.list              # Inbox-Seite (resync zählt einen Resync)
 ```
 
 ---
 
 ## 8. Verifikation
 
-```bash
-# Unit Tests
-npm run test -- tests/unit/channels
+```powershell
+# Rust: Chat-Service, Store und Gateway-Ports (im Container)
+pnpm run rust:test
 
-# Integration Tests
-npm run test -- tests/integration/channels
+# Schnell auf dem Host, in rust/
+cargo test -p betaclaw-channels messages
+cargo test -p betaclaw-gateway --lib chat_runtime
 
-# Contract Tests
-npm run test -- tests/integration/persistent-chat-session-v2.contract.test.ts
-
-# Lint
-npm run lint
-
-# Typecheck
-npm run typecheck
+# Contract- und E2E-Tests der Chat-Sessions
+pnpm run test -- tests/integration/persistent-chat-session-v2.contract.test.ts
+pnpm run test:e2e:smoke
 ```
 
 ---
 
 ## 9. Siehe auch
 
-- docs/archive/reports/SESSION_MANAGEMENT_IMPLEMENTATION.md - Historische Implementierungsdetails (archiviert)
 - docs/MEMORY_SYSTEM.md - Memory-Integration
 - docs/CORE_HANDBOOK.md

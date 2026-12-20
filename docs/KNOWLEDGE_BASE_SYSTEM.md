@@ -88,7 +88,7 @@ Quelle: `src/server/knowledge/config.ts`
 | `KNOWLEDGE_RETRIEVAL_ENABLED`        | `false`  | Retrieval im Abruf aktiv                                                                         |
 | `KNOWLEDGE_MAX_CONTEXT_TOKENS`       | `4000`   | Kontextlimit (Clamp 200..8000)                                                                   |
 | `KNOWLEDGE_INGEST_INTERVAL_MS`       | `600000` | Loop-Intervall (Clamp 60000..3600000)                                                            |
-| `KNOWLEDGE_INLINE_INGESTION_ENABLED` | `false`  | Aufnahme direkt nach jeder Chat-Zusammenfassung (`chat_runtime/summary.rs`), zusätzlich zum Loop |
+| `KNOWLEDGE_INLINE_INGESTION_ENABLED` | `true`   | Aufnahme direkt nach jeder Chat-Zusammenfassung (`chat_runtime/summary.rs`), zusätzlich zum Loop |
 
 `CHAT_AUTO_SESSION_MEMORY` ist entfernt. Ein Start mit eingeschaltetem Wert schlägt fehl.
 

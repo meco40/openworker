@@ -77,7 +77,7 @@
       "risk": "high",
       "display": "Memory",
       "contract": "docs/contracts/MEMORY_AGENT_CONTRACT.md",
-      "tests": ["tests/e2e/memory/memory-operations.spec.ts"],
+      "tests": ["rust/crates/betaclaw-memory/src/lib.rs"],
       "paths": [
         "rust/crates/betaclaw-memory/**",
         "rust/crates/betaclaw-gateway/src/routes/**",

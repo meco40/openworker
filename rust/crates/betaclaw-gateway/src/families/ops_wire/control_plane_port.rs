@@ -95,26 +95,7 @@ impl ControlPlanePort for LiveControlPlaneFigures {
     }
 
     fn inbox_observability(&self) -> PortFuture<'_, Value> {
-        Box::pin(async {
-            let counters = inbox_observability_counters();
-            let emitted = counters.events_emitted;
-            let dropped = counters.events_dropped;
-            let total = emitted + dropped;
-            let drop_rate = (total > 0).then(|| dropped as f64 / total as f64);
-            Ok(json!({
-                "queries": { "http": counters.queries_http, "ws": 0 },
-                "queryLatencyMs": { "httpP95": null, "httpP99": null, "wsP95": null, "wsP99": null },
-                "liveInsertLatencyMs": { "p95": null, "p99": null },
-                "events": {
-                    "emitted": emitted,
-                    "dropped": dropped,
-                    "dropRate": drop_rate,
-                    "upserts": counters.event_upserts,
-                    "deletes": counters.event_deletes,
-                },
-                "reconnectResyncCount": counters.reconnect_resync_count,
-            }))
-        })
+        Box::pin(async { Ok(inbox_snapshot(&inbox_observability_counters())) })
     }
 }
 
@@ -126,9 +107,14 @@ fn inbox_snapshot(counters: &InboxObservabilityCounters) -> Value {
     let total = emitted + dropped;
     let drop_rate = (total > 0).then(|| dropped as f64 / total as f64);
     json!({
-        "queries": { "http": counters.queries_http, "ws": null },
-        "queryLatencyMs": { "httpP95": null, "httpP99": null, "wsP95": null, "wsP99": null },
-        "liveInsertLatencyMs": { "p95": null, "p99": null },
+        "queries": { "http": counters.queries_http, "ws": counters.queries_ws },
+        "queryLatencyMs": {
+            "httpP95": counters.http_latency[0],
+            "httpP99": counters.http_latency[1],
+            "wsP95": counters.ws_latency[0],
+            "wsP99": counters.ws_latency[1],
+        },
+        "liveInsertLatencyMs": { "p95": counters.emit_latency[0], "p99": counters.emit_latency[1] },
         "events": {
             "emitted": emitted,
             "dropped": dropped,
@@ -148,6 +134,10 @@ mod tests {
     fn counters(emitted: u64, dropped: u64) -> InboxObservabilityCounters {
         InboxObservabilityCounters {
             queries_http: 2,
+            queries_ws: 3,
+            http_latency: [Some(9), Some(12)],
+            ws_latency: [None, None],
+            emit_latency: [None, None],
             events_emitted: emitted,
             events_dropped: dropped,
             event_upserts: 1,
@@ -163,9 +153,10 @@ mod tests {
             snapshot["events"],
             json!({ "emitted": 3, "dropped": 1, "dropRate": 0.25, "upserts": 1, "deletes": 1 })
         );
-        assert_eq!(snapshot["queries"], json!({ "http": 2, "ws": null }));
+        assert_eq!(snapshot["queries"], json!({ "http": 2, "ws": 3 }));
         assert_eq!(snapshot["reconnectResyncCount"], 5);
-        assert_eq!(snapshot["queryLatencyMs"]["httpP95"], Value::Null);
+        assert_eq!(snapshot["queryLatencyMs"]["httpP99"], 12);
+        assert_eq!(snapshot["queryLatencyMs"]["wsP95"], Value::Null);
     }
 
     #[test]

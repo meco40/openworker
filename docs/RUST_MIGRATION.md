@@ -289,11 +289,49 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 - **Aufräumen.** `chat_runtime/unwired.rs` heißt `subagents.rs`. Die Tests von
   `messages_store/repository.rs` liegen in `repository_tests.rs`. Die Gmail-Mock-Tests
   teilen sich eine Sperre, weil sie dasselbe Prozess-Postfach leeren.
-- **Offen.** `ExecutionPort::run_build_workspace_preflight`,
-  `HandlersPort::handle_inferred_shell_question` und `ToolBackend::dispatch_skill` für
-  nicht fest verdrahtete Skills melden weiter `not wired`. Die übrigen `.spec.ts` unter
-  `tests/e2e/{agent,channel,chat}` liegen ebenfalls außerhalb von `testDir`.
 - **Tests:** Container-Lauf 3.634 bestanden, 0 fehlgeschlagen, 6 ignoriert; fmt und clippy grün; `ws-subagents.e2e.test.ts` grün.
+
+### Chat: alle Ports verdrahtet, ein Skill-Dispatcher (2026-12-20)
+
+- **Ein Dispatcher für alle Skills.** Der Chat ruft Skills über denselben
+  `CoreSkillDispatcher` auf wie `/api/skills/execute` und der Master-Tool-Runner. Die
+  doppelte Match-Tabelle in `chat_runtime/tools.rs` ist entfernt. `SkillFuture` ist `Send`,
+  deshalb läuft `/api/skills/execute` ohne eigenen Blocking-Thread mit eigener Runtime.
+  Neu im Dispatcher sind `process_manager`/`process`, `db_query` und `notifications`.
+  `email_send` meldet einen Fehler, weil kein SMTP-Client vorhanden ist. Im Chat kommen
+  `subagents` und `multi_tool_use_parallel` dazu, weil sie den Chat-Kontext brauchen.
+  Nicht portiert bleiben `github_query`, `memory_search`, `memory_get`,
+  `gateway_self_heal`, `agents_list`, `sessions_*`, `session_status`, `message` und
+  `browser`. Keiner davon ist standardmäßig installiert.
+- **Shell-Frage und Build-Preflight verdrahtet.** `HandlersPort::handle_inferred_shell_question`
+  und `ExecutionPort::run_build_workspace_preflight` laufen über die Kern-Handler und den
+  Tool-Manager des Chats. Command-Policy und Exec-Approval gelten wie bei einem Tool-Aufruf
+  des Modells. Kein Chat-Port meldet mehr `not wired`; `not_wired` ist entfernt.
+- **Nie gelaufene Playwright-Specs entfernt.** 21 `.spec.ts` unter
+  `tests/e2e/{agent,channel,chat,memory,performance,security}` lagen außerhalb von `testDir`
+  und prüften nur, ob irgendein Element sichtbar ist. Domain-Registry, Szenario-Matrix und
+  Memory-Contract verweisen jetzt auf `pnpm run rust:test -- memory`.
+- **OP-2 erledigt.** `inbox.list` über WS zählt Abfrage, Latenz und Resync und schreibt
+  `query.ws` und `ws.inbox.complete` wie die HTTP-Route. Der Snapshot meldet `queries.ws`,
+  p95 und p99 der HTTP- und WS-Abfragen und die Sendezeit der Inbox-Events
+  (`liveInsertLatencyMs`). Die zwei unterschiedlichen Snapshot-Builder sind zu einem
+  zusammengeführt.
+- **Inline-Wissensaufnahme standardmäßig an.** `KNOWLEDGE_INLINE_INGESTION_ENABLED`
+  ist ohne Wert `true`. Das wirkt nur bei eingeschalteter Knowledge-Schicht. Eine
+  Zusammenfassung erreicht Episoden und Ledger dann sofort statt erst beim nächsten Loop.
+- **Agent-Room-Reste bleiben.** Sie halten alte Raum-Daten aus Inbox, Memory und Recall
+  heraus. Entfernen ginge nur zusammen mit einer Migration, die diese Daten löscht.
+- **Aufräumen.** `channels_wire/webhooks.rs` ist geteilt: `webhooks/whatsapp.rs`,
+  `webhooks/agent_completion.rs` und `webhooks/tests.rs`. Die selbst geschriebene
+  HMAC-SHA256 ist durch `model_hub::oauth::hmac_sha256` ersetzt.
+  `docs/SESSION_MANAGEMENT.md` beschreibt die Rust-Module statt der TS-Pfade.
+- **Testisolation.** Ein Persona-Test setzte `MODEL_HUB_DB_PATH` auf ein
+  Scratch-Verzeichnis und setzte die Variable nie zurück. Lief er früh, scheiterte danach
+  jeder `AppState::new` an dem gelöschten Pfad, im Container-Lauf 231 Tests. Ein Drop-Guard
+  entfernt die Variable jetzt auch bei einem Panic.
+- **Tests:** Container-Lauf 3.622 bestanden, 0 fehlgeschlagen, 6 ignoriert (weniger als
+  3.634, weil im selben Arbeitsstand Master-Training und Flashhead samt Tests entfernt
+  sind); fmt und clippy grün.
 
 ### Memory-Recall gehärtet, Nicht-kanonische Pfade entfernt (2026-12-19)
 
@@ -431,6 +469,13 @@ benötigt zusätzlich den Entwicklungsbuild unter `http://betaclaw.localhost`.
 Die Offline-Engine für [Creator 2.0](../avatar-engine/ehm-3dgs/README.md)
 hat bis zur Abnahme des unabhängigen Prüfclips keine Gateway-Anbindung.
 
+Für Nicole prüft der Entwicklungs-Gateway `HEAD` und `POST` auf
+`/__rust/master-preview/gnm` unter derselben lokalen Freigabe. Der Renderer
+arbeitet in Docker ohne Netzwerk. Die [Vorschau](avatar/master-avatar-pipeline.md)
+erhält Zustandswerte, Lautzeiten und PCM. Die GLB- und LAM-Ansichten, FlashHead und
+die Gestenroute `/api/master/training` sind entfernt. Vorhandene lokale Datenbanken
+werden dabei nicht umgeschrieben.
+
 Der Gateway prüft für den lokalen Vorschau-Redirect und für die Vorschau-Anfragen
 denselben externen Port aus `BETACLAW_DEV_GATEWAY_PORT`. Zwei zusätzliche Rust-Tests
 decken die Portabweichung ab. Die Entwicklungsroute behält ihre Zugriffsprüfungen.
@@ -550,10 +595,10 @@ Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.
 
 - `GET`, `POST` und `PATCH /api/master/conversations` verwalten persönliche WebChats, projektgebundene Chats und die Modellpräferenz. Eine versionierte Migration bindet neue Projektgespräche dauerhaft an ihren Workspace. Bestehende persönliche Chats bleiben unverändert. Der Nachrichtenpfad bleibt bei `/api/channels/messages`. Siehe [Umsetzungsplan](MASTER_2_0.md).
 - Die globale Eindeutigkeit der Persona-Ordner bleibt erhalten. Bei belegtem `master` erhält die nächste System-Persona einen eigenen Ordner mit UUID. Der Isolationstest prüft die gespeicherten Dateien nach erneutem Öffnen der Datenbank.
-- Der Gateway prüft feste Pipeline-Einträge, verwaltet persönliche Erinnerungen, vermittelt Diktat und Sprachausgabe und trainiert Bewegungsprofile auf der CPU. Die World-Model-Bridge verwendet bei aktivierter Konfiguration den gemeinsamen PostgreSQL-Zugang.
+- Der Gateway prüft feste Pipeline-Einträge, verwaltet persönliche Erinnerungen, vermittelt Diktat und Sprachausgabe und liefert die lokale Master-Vorschau. Die World-Model-Bridge verwendet bei aktivierter Konfiguration den gemeinsamen PostgreSQL-Zugang.
 - Rust verwaltet die Rollenmodelle je Nutzer, Persona und Profil. Der private Pfad verzichtet auf WebChat und Prompt-Protokollierung. Ein erfolgreicher Test gegen einen lokalen Anbieter prüft beide Speicher. Bestätigte Erinnerungen lassen sich mit Revisionsprüfung an den Scheduler übergeben.
 - Prüfstand am 15.12.2026. 347 Tests in Channels und 575 im Model Hub bestanden nach Ergänzung der Wechselgründe. Die isolierte PostgreSQL-Prüfung bestand alle 11 RLS-Checks. 18 Trainingstests und 2 Tests des Rust-Beispiels `train_face` bestanden. `scripts/e2e/master-recovery.ps1` prüft Wiederholungen vor, während und nach einem echten PostgreSQL-Ausfall in einem isolierten Docker-Netz. Der Produktionstest prüft zusätzlich den Tastaturfokus und den Entwurf beim Ansichtswechsel per Touch sowie Backup und Restore. Die Auth-Parität der Statistikroute für Engineering-Snapshots weicht ohne Token ab (401 statt 503).
-- Die Routentabelle umfasst 206 Kombinationen aus Methode und Pfad. Die Abdeckung prüft die Deklaration. Der Integrationstest `master_conversation` prüft das Zusammenspiel von Master, WebChat und Model Hub mit einem Testanbieter.
+- Die Routentabelle umfasst 203 Kombinationen aus Methode und Pfad. Die Abdeckung prüft die Deklaration. Der Integrationstest `master_conversation` prüft das Zusammenspiel von Master, WebChat und Model Hub mit einem Testanbieter.
 
 ### Zeitbibliotheken und PostgreSQL
 
@@ -2183,7 +2228,7 @@ slice-übergreifend nachverfolgbar bleiben.
 | ID    | Punkt                                                                                                                                                                                                                                                                                                                                  | Herkunft              | Status                                                                                                                                   |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | OP-1  | `DELETE /api/channels/conversations` bricht die laufende Generierung ab, wie das WS-Löschen. Das WS-Löschen prüft den Besitzer vor dem Abbruch                                                                                                                                                                                         | S3                    | erledigt 2026-12-19                                                                                                                      |
-| OP-2  | TS-Metriken und Trace-Logs (`recordInbox*`, `logChatDisplayTrace`) fehlen; `resync` hat keine Wirkung                                                                                                                                                                                                                                  | S3                    | offen bis S8                                                                                                                             |
+| OP-2  | TS-Metriken und Trace-Logs (`recordInbox*`, `logChatDisplayTrace`) fehlen; `resync` hat keine Wirkung                                                                                                                                                                                                                                  | S3                    | erledigt 2026-12-20 (HTTP und WS zählen Abfragen, Latenz und Resync)                                                                     |
 | OP-3  | Ungültiges JSON im Body: Rust-Text von `serde_json` weicht vom V8-Text ab (Personas S2, Messages S3); Status und Form stimmen                                                                                                                                                                                                          | S2/S3                 | bewusst, akzeptiert                                                                                                                      |
 | OP-4  | `GET /api/channels/messages?limit=abc`: TS reicht `NaN` durch, Rust nimmt 100                                                                                                                                                                                                                                                          | S3                    | bewusst, akzeptiert                                                                                                                      |
 | OP-5  | `PATCH` mit `modelOverride` als Zahl: Rust schreibt die Zahl als Text                                                                                                                                                                                                                                                                  | S3                    | bewusst, akzeptiert                                                                                                                      |

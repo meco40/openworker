@@ -1,20 +1,21 @@
 //! Port of `dispatchSkill` (`src/server/skills/executeSkill.ts:126-143`) for the names
 //! whose handler ports exist in `betaclaw-core::skills`.
 //!
-//! The TypeScript table holds about 35 handlers and an external-skill host. [`CoreSkillDispatcher`]
-//! answers every name whose core port exists — `file_read`, `read`, `write`, `edit`,
-//! `apply_patch`, `shell_execute`/`exec`, `python_execute`, `playwright_cli`, `web_search`,
-//! `web_fetch`, `http_request`, `browser_snapshot`, `vision_analyze` and `pdf_generate` — and
+//! One dispatcher serves the Master tool runner, `POST /api/skills/execute` and the chat
+//! (`chat_runtime/tools.rs`, which adds the two skills that need the chat context:
+//! `subagents` and `multi_tool_use_parallel`). [`CoreSkillDispatcher`] answers `file_read`,
+//! `read`, `write`, `edit`, `apply_patch`, `shell_execute`/`exec`, `python_execute`,
+//! `playwright_cli`, `process_manager`/`process`, `web_search`, `web_fetch`, `http_request`,
+//! `browser_snapshot`, `vision_analyze`, `pdf_generate`, `db_query` and `notifications`, and
 //! reports every other name as `Unsupported skill`, the TypeScript error for an unknown name.
 //!
-//! The names that still have no port are listed as open points rather than answered wrongly:
-//! - `notifications` (needs the SMTP mail transport and its config, not wired here),
-//! - `db_query` (needs the runtime config store and the workspace database path),
-//! - `process_manager`/`process` (owns mutable process state of its own),
-//! - `memory_search`/`memory_get` (the memory runtime, `MemoryCompatRuntime`, is the S5 slice),
-//! - `gateway_self_heal` (the gateway runtime, `GatewayRuntime`, is the gateway itself),
-//! - `github_query`, `subagents`, `agents_list`, `sessions_*`, `session_status`, `message`,
-//!   `multi_tool_use_parallel` (not ported in S11).
+//! Open points, answered as `Unsupported skill` rather than wrongly:
+//! - `memory_search`/`memory_get` (`MemoryCompatRuntime` has no implementation),
+//! - `gateway_self_heal` (`GatewayRuntime` has no implementation),
+//! - `github_query`, `agents_list`, `sessions_*`, `session_status`, `message` (not ported).
+//!
+//! None of them is installed by default. `notifications` sends webhooks; `email_send` needs
+//! an SMTP client, which the workspace has no crate for, and answers with a named error.
 //!
 //! The exec handlers (`shell_execute`, `python_execute`, `playwright_cli`) keep the exec-approval
 //! gate and the workspace path guard inside the core handlers: the dispatcher only supplies the
@@ -24,33 +25,39 @@
 //! block a runtime inside itself, so the tool runner awaits the whole effect chain
 //! once, at its synchronous boundary.
 
+use std::collections::HashMap;
 use std::env;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use betaclaw_core::model_hub::http::HttpTransport;
+use betaclaw_core::model_hub::http::{BoxFuture as HttpBoxFuture, HttpTransport};
 use betaclaw_core::net_guard::ssrf_guard::{Resolver, SystemResolver};
 use betaclaw_core::skills::browser_snapshot::browser_snapshot;
 use betaclaw_core::skills::coding_compat::{
     apply_patch_compat, edit_compat, read_compat, write_compat,
 };
+use betaclaw_core::skills::db_query::db_query;
 use betaclaw_core::skills::file_read::{file_read, FileReadOutput};
 use betaclaw_core::skills::http_request::http_request;
+use betaclaw_core::skills::notifications::{
+    notifications, MailMessage, MailReceipt, MailTransport, NotificationsConfig, SmtpSettings,
+};
 use betaclaw_core::skills::pdf_generate::pdf_generate;
 use betaclaw_core::skills::playwright_cli::{playwright_cli, PlaywrightResult};
+use betaclaw_core::skills::process_manager::ProcessManager;
 use betaclaw_core::skills::python_execute::python_execute;
+use betaclaw_core::skills::runtime_config::SkillRuntimeConfigStore;
 use betaclaw_core::skills::shell_execute::{shell_execute, ShellOutput};
-use betaclaw_core::skills::types::{SkillDispatchContext, SkillEnv};
+use betaclaw_core::skills::types::{SkillDispatchContext, SkillEnv, SkillError};
 use betaclaw_core::skills::vision_analyze::vision_analyze;
 use betaclaw_core::skills::web_fetch::web_fetch;
 use betaclaw_core::skills::web_search::web_search;
 use betaclaw_core::skills::workspace_fs::resolve_workspace_root;
 use serde_json::{json, Map, Value};
 
-/// The future of one skill call. It is not `Send`, because the core handlers borrow
-/// the transport; the tool runner drives it on the calling thread.
-pub type SkillFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + 'a>>;
+/// The future of one skill call.
+pub type SkillFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
 /// One `dispatchSkill(name, args, context)` call.
 pub struct SkillInvocation<'a> {
@@ -63,6 +70,9 @@ pub struct SkillInvocation<'a> {
 /// The skill seam of the Master runtime. An `Err` is the TypeScript thrown `Error`.
 pub trait SkillDispatcher: Send + Sync {
     fn dispatch<'a>(&'a self, invocation: SkillInvocation<'a>) -> SkillFuture<'a>;
+
+    /// Stops what outlives one call, the `process_manager` processes. Called on shutdown.
+    fn shutdown(&self) {}
 }
 
 /// The core-backed dispatcher for the ported skill handlers.
@@ -76,6 +86,11 @@ pub struct CoreSkillDispatcher {
     /// `BETACLAW_HTTP_SKILL_ENABLED` equal to `"true"`, ignoring case.
     http_request_enabled: bool,
     env: SkillEnv,
+    /// The background processes of `process_manager`, shared by every caller.
+    processes: ProcessManager,
+    /// The skills database, which holds the `sql-bridge` runtime config of `db_query`.
+    /// Without it only `SQLITE_DB_PATH` is read.
+    skills_db_path: Option<String>,
 }
 
 impl CoreSkillDispatcher {
@@ -97,7 +112,37 @@ impl CoreSkillDispatcher {
             http_request_enabled: env::var("BETACLAW_HTTP_SKILL_ENABLED")
                 .is_ok_and(|value| value.to_lowercase() == "true"),
             env,
+            processes: ProcessManager::default(),
+            skills_db_path: None,
         }
+    }
+
+    /// Reads the `db_query` runtime config from the skills database at `path`.
+    pub fn with_skills_db(mut self, path: impl Into<String>) -> Self {
+        self.skills_db_path = Some(path.into());
+        self
+    }
+
+    /// The skill environment: persona workspaces, exec approvals and exec limits.
+    pub fn env(&self) -> &SkillEnv {
+        &self.env
+    }
+
+    /// `dbQueryHandler`: the workspace root and the runtime config, then the query.
+    fn db_query(
+        &self,
+        args: &Map<String, Value>,
+        context: &SkillDispatchContext,
+    ) -> Result<Value, String> {
+        let root = resolve_workspace_root(&self.env.personas, context)
+            .map_err(|error| error.to_string())?;
+        let store = match &self.skills_db_path {
+            Some(path) => SkillRuntimeConfigStore::open(path),
+            None => SkillRuntimeConfigStore::in_memory(),
+        }
+        .map_err(|error| error.to_string())?;
+        let process_env: HashMap<String, String> = env::vars().collect();
+        db_query(args, &root, &store, &process_env).map_err(|error| error.to_string())
     }
 
     /// Replaces the resolver, so tests can point the SSRF guard at chosen addresses.
@@ -113,7 +158,41 @@ impl CoreSkillDispatcher {
     }
 }
 
+/// `email_send` without an SMTP client: the workspace has no SMTP crate yet.
+struct NoSmtpClient;
+
+impl MailTransport for NoSmtpClient {
+    fn send<'a>(
+        &'a self,
+        _settings: &'a SmtpSettings,
+        _message: MailMessage,
+    ) -> HttpBoxFuture<'a, Result<MailReceipt, SkillError>> {
+        Box::pin(std::future::ready(Err(SkillError(
+            "email_send needs an SMTP client, which this gateway does not have.".to_string(),
+        ))))
+    }
+}
+
+/// `BETACLAW_NOTIFICATIONS_ENABLED === 'true'` and the `SMTP_*` settings, read per call.
+fn notifications_config() -> NotificationsConfig {
+    let var = |name: &str| env::var(name).ok();
+    NotificationsConfig {
+        enabled: var("BETACLAW_NOTIFICATIONS_ENABLED").as_deref() == Some("true"),
+        smtp: SmtpSettings::from_env(
+            var("SMTP_HOST").as_deref(),
+            var("SMTP_PORT").as_deref(),
+            var("SMTP_USER").as_deref(),
+            var("SMTP_PASS").as_deref(),
+            var("SMTP_FROM").as_deref(),
+        ),
+    }
+}
+
 impl SkillDispatcher for CoreSkillDispatcher {
+    fn shutdown(&self) {
+        self.processes.kill_all();
+    }
+
     fn dispatch<'a>(&'a self, invocation: SkillInvocation<'a>) -> SkillFuture<'a> {
         Box::pin(async move {
             let context = SkillDispatchContext {
@@ -177,6 +256,25 @@ impl SkillDispatcher for CoreSkillDispatcher {
                         .map_err(|error| error.to_string())
                 }
                 "pdf_generate" => pdf_generate(args, &context).map_err(|error| error.to_string()),
+                "process_manager" | "process" => {
+                    // The TypeScript handler never throws: failures are `{ ok: false }`.
+                    Ok(
+                        match self.processes.handle(args, &context, &self.env).await {
+                            Ok(result) => json!({ "ok": true, "result": result }),
+                            Err(error) => json!({ "ok": false, "error": error }),
+                        },
+                    )
+                }
+                "db_query" => self.db_query(args, &context),
+                "notifications" => notifications(
+                    &*self.transport,
+                    &*self.resolver,
+                    &NoSmtpClient,
+                    &notifications_config(),
+                    args,
+                )
+                .await
+                .map_err(|error| error.to_string()),
                 other => Err(format!("Unsupported skill: {other}")),
             }
         })

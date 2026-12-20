@@ -1,9 +1,9 @@
 //! Port of `inbox.list` in `src/server/gateway/methods/channels.ts`, with the query
 //! contract of `src/server/channels/inbox/contract.ts`.
 //!
-//! The observability calls (`logInboxObservability`, `recordInboxQueryDuration`,
-//! the chat-display trace and the resync counter) belong to OP-2 and are not ported
-//! here. The `resync` flag therefore has no effect on the wire.
+//! Each query feeds the inbox observability (`recordInboxQueryDuration('ws')`, the resync
+//! counter, `logInboxObservability` and the chat-display trace), as the HTTP route does.
+//! The `resync` flag has no effect on the wire, as in TypeScript.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -13,6 +13,10 @@ use betaclaw_core::messages_store::{InboxCursor, InboxListInput, InboxListResult
 use serde_json::{json, Value};
 
 use super::{WsCall, WsServices};
+use crate::routes::channel_support::{
+    get_chat_display_slow_threshold_ms, log_chat_display_trace, log_inbox_observability,
+    record_inbox_query_duration, record_inbox_reconnect_resync, resolve_boolean, InboxSource,
+};
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
@@ -34,11 +38,13 @@ struct Request {
     query: Option<String>,
     limit: i64,
     cursor: Option<InboxCursor>,
+    resync: bool,
 }
 
 /// `inbox.list`: one page of the caller's conversations. `version` 1 keeps the
 /// deprecated shape with a `deprecated.sunset` date.
 pub fn inbox_list(s: &WsServices, call: &WsCall) -> Result<Value, HandlerError> {
+    let started = std::time::Instant::now();
     let request = parse_request(&call.params)?;
     let v2_enabled = inbox_v2_enabled(std::env::var("INBOX_V2_ENABLED").ok().as_deref());
     if request.version == Version::V2 && !v2_enabled {
@@ -56,6 +62,7 @@ pub fn inbox_list(s: &WsServices, call: &WsCall) -> Result<Value, HandlerError> 
         ));
     }
 
+    let has_cursor = request.cursor.is_some();
     let result = s.inbox.list_inbox(InboxListInput {
         user_id: call.user_id(),
         channel: request.channel.as_deref(),
@@ -63,6 +70,43 @@ pub fn inbox_list(s: &WsServices, call: &WsCall) -> Result<Value, HandlerError> 
         limit: Some(request.limit),
         cursor: request.cursor,
     })?;
+
+    let duration_ms = started.elapsed().as_millis() as u64;
+    record_inbox_query_duration(InboxSource::Ws, duration_ms);
+    if request.resync {
+        record_inbox_reconnect_resync();
+    }
+    let version = match request.version {
+        Version::V1 => "v1",
+        Version::V2 => "v2",
+    };
+    log_inbox_observability(
+        "query.ws",
+        &json!({
+            "userId": call.user_id(),
+            "version": version,
+            "resync": request.resync,
+            "limit": request.limit,
+            "hasCursor": has_cursor,
+            "returned": result.items.len(),
+            "totalMatched": result.total_matched,
+            "durationMs": duration_ms,
+        }),
+    );
+    log_chat_display_trace(
+        "ws.inbox.complete",
+        &json!({
+            "userId": call.user_id(),
+            "connId": call.client.conn_id,
+            "version": version,
+            "resync": request.resync,
+            "returned": result.items.len(),
+            "totalMatched": result.total_matched,
+            "hasMore": result.has_more,
+            "durationMs": duration_ms,
+        }),
+        duration_ms >= get_chat_display_slow_threshold_ms(),
+    );
     Ok(match request.version {
         Version::V2 => v2_response(&result),
         Version::V1 => v1_response(&result),
@@ -83,6 +127,7 @@ fn parse_request(params: &Value) -> Result<Request, HandlerError> {
         query,
         limit,
         cursor,
+        resync: resolve_boolean(Some(&js_text(params.get("resync")))),
     })
 }
 
@@ -245,6 +290,22 @@ mod tests {
             err,
             HandlerError::new(ErrorCode::RateLimited, "Too many inbox requests.")
         );
+    }
+
+    /// A WS query counts as a `ws` query; `resync: true` also counts as a resync.
+    #[tokio::test]
+    async fn a_ws_resync_query_feeds_the_inbox_observability() {
+        use crate::routes::channel_support::inbox_observability_counters;
+        let (_fake, services) = fixture();
+        let (client, _rx) = test_client();
+        let before = inbox_observability_counters();
+        let body =
+            payload(invoke(&services, "inbox.list", json!({ "resync": true }), &client).await);
+        assert_eq!(body["ok"], true);
+        let after = inbox_observability_counters();
+        assert!(after.queries_ws > before.queries_ws);
+        assert!(after.reconnect_resync_count > before.reconnect_resync_count);
+        assert!(after.ws_latency[0].is_some());
     }
 
     #[test]

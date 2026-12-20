@@ -1,9 +1,7 @@
 //! Chat runtime family: the S8 dispatch (`MessageService`) with production
 //! implementations of its ports.
 //!
-//! A port with a production type is wired to that type (the adapter modules below).
-//! A port without one answers with a [`PortError`] that names it, see [`not_wired`]
-//! and `tools.rs`, so a turn that reaches it fails visibly.
+//! Every port is wired to a production type (the adapter modules below).
 //!
 //! The integrator calls [`build`] once and hands [`Services::inbound`] to
 //! `channels_wire::build`. The chat routes stay in `channels_wire`; this family has
@@ -39,6 +37,7 @@ use betaclaw_core::channels::messages::service::core::project_management::{
 };
 use betaclaw_core::channels::messages::service::core::types::ServiceState;
 use betaclaw_core::channels::messages::service::execution::ports::PortError;
+use betaclaw_core::channels::messages::service::handlers::shell_inference::ShellInferenceDeps;
 use betaclaw_core::channels::messages::service::inbound::handle_inbound::InboundDeps;
 use betaclaw_core::channels::messages::service::message_service::MessageService;
 use betaclaw_core::channels::messages::service::orchestration::subagent_tool_approval::SubagentCommandDeps;
@@ -156,6 +155,7 @@ pub fn build(
     config: &GatewayConfig,
     registry: SharedRegistry,
     transport: Arc<dyn HttpTransport>,
+    skills: Arc<dyn crate::families::master::skills::SkillDispatcher>,
 ) -> Result<Services, BuildError> {
     let env = EnvOverrides::new();
     let process_env: HashMap<String, String> = std::env::vars().collect();
@@ -220,11 +220,7 @@ pub fn build(
             .unwrap_or_else(|_| ExecApprovalStore::new(".local/exec-approvals.json")),
         exec: SkillExecConfig::from_env(),
     });
-    let tool_backend = Arc::new(Tools::new(
-        Arc::new(skill_store),
-        skill_env,
-        transport.clone(),
-    ));
+    let tool_backend = Arc::new(Tools::new(Arc::new(skill_store), skill_env, skills));
 
     let subagent_invoker = Arc::new(WiredSubagentInvoker::new());
     let subagent: Arc<dyn SubagentToolInvoker> = subagent_invoker.clone();
@@ -310,7 +306,7 @@ pub fn build(
         tool_manager: Arc::new(ToolPort(tools.clone())),
         summary: summary_port.clone(),
         persona: personas.clone(),
-        model_loop,
+        model_loop: model_loop.clone(),
         get_conversation,
         set_project_guard_approved: {
             let repo = repo_port.clone();
@@ -329,7 +325,14 @@ pub fn build(
                     .flatten()
             })
         },
+        resolve_routing: resolve_routing.clone(),
+    };
+    let shell_inference = ShellInferenceDeps {
+        chat: history.clone(),
+        tool_manager: Arc::new(ToolPort(tools.clone())),
+        model_loop,
         resolve_routing,
+        resolve_workspace_cwd: approval_deps.resolve_workspace_cwd.clone(),
     };
     let approvals: Arc<dyn ApprovalResponder> = Arc::new(Approvals {
         deps: approval_deps,
@@ -373,7 +376,7 @@ pub fn build(
         tools,
         commands,
         approvals,
-        handlers: Arc::new(Handlers::new(memory)),
+        handlers: Arc::new(Handlers::new(memory, shell_inference)),
         execution: Arc::new(Execution::from_env(&env)),
         send,
         state: state.clone(),
@@ -439,11 +442,6 @@ pub(crate) fn failed(error: impl std::fmt::Display) -> PortError {
     PortError::Failed(error.to_string())
 }
 
-/// A port with no production implementation yet. The message names the port and the method.
-pub(crate) fn not_wired(port: &str, method: &str) -> PortError {
-    PortError::Failed(format!("chat_runtime: {port}::{method} is not wired yet"))
-}
-
 /// A count as the store takes it. Values above `i64::MAX` cannot occur in practice.
 pub(crate) fn to_i64(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
@@ -495,6 +493,21 @@ mod tests {
     use betaclaw_core::messages_store::MessagesStore;
     use betaclaw_core::model_hub::http::UnreachableTransport;
 
+    fn test_skills(scratch: &Scratch) -> Arc<dyn crate::families::master::skills::SkillDispatcher> {
+        use betaclaw_core::personas::PersonaWorkspace;
+        use betaclaw_core::skills::exec_approval::ExecApprovalStore;
+        use betaclaw_core::skills::types::{SkillEnv, SkillExecConfig};
+        Arc::new(crate::families::master::skills::CoreSkillDispatcher::new(
+            Arc::new(crate::model_hub_transport::ReqwestTransport::new()),
+            None,
+            SkillEnv {
+                personas: PersonaWorkspace::new(scratch.dir("skill-personas")),
+                approvals: ExecApprovalStore::new(scratch.path("approvals.json")),
+                exec: SkillExecConfig::from_env(),
+            },
+        ))
+    }
+
     fn config_in(scratch: &Scratch) -> GatewayConfig {
         let mut config = GatewayConfig::from_env().expect("test configuration resolves");
         config.messages_db_path = scratch.path("messages.db");
@@ -513,6 +526,7 @@ mod tests {
             &config_in(&scratch),
             Arc::new(ClientRegistry::new()),
             Arc::new(UnreachableTransport),
+            test_skills(&scratch),
         )
         .expect("the chat runtime builds from a fresh configuration");
         let conversation = services
@@ -553,6 +567,7 @@ mod tests {
             &config,
             Arc::new(ClientRegistry::new()),
             Arc::new(UnreachableTransport),
+            test_skills(&scratch),
         )
         .expect("the chat runtime builds from a fresh configuration");
 

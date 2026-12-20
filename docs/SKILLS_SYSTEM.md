@@ -5,7 +5,7 @@
 - Purpose: Verbindliche Referenz fuer Skill-Lifecycle und Skill-Execution-Governance.
 - Scope: Skill-Registry, Installation, Runtime-Konfiguration, Dispatch und Sicherheitsgrenzen.
 - Source of Truth: This is the active system documentation for this domain and overrides archived documents on conflicts.
-- Last Reviewed: 2026-03-04
+- Last Reviewed: 2026-12-20
 - Related Runbooks: docs/runbooks/chat-cli-smoke-approval.md
 
 ---
@@ -290,46 +290,33 @@ const SKILL_RUNTIME_CONFIG_FIELDS: SkillRuntimeConfigField[] = [
 - Text >8 chars: `abcd...wxyz` (first/last 4)
 - Text ≤8 chars: shown as-is
 
-### 4. Execution Dispatcher (`executeSkill.ts`)
+### 4. Execution Dispatcher (`CoreSkillDispatcher`)
 
-Central dispatch for skill handler execution.
+One dispatcher serves `POST /api/skills/execute`, the Master tool runner and the chat:
+`CoreSkillDispatcher` in `rust/crates/betaclaw-gateway/src/families/master/skills.rs`,
+built once in `state.rs`. The chat backend (`families/chat_runtime/tools.rs`) adds the two
+skills that need the chat context and hands every other name to the shared dispatcher.
 
-```typescript
-const SKILL_HANDLERS: Partial<Record<string, SkillHandler>> = {
-  file_read: fileReadHandler,
-  read: readCompatHandler,
-  write: writeCompatHandler,
-  edit: editCompatHandler,
-  apply_patch: applyPatchCompatHandler,
-  shell_execute: shellExecuteHandler,
-  exec: shellExecuteHandler,
-  python_execute: pythonExecuteHandler,
-  github_query: githubQueryHandler,
-  db_query: dbQueryHandler,
-  browser_snapshot: browserSnapshotHandler,
-  browser: browserToolHandler,
-  vision_analyze: visionAnalyzeHandler,
-  subagents: subagentsHandler,
-  agents_list: agentsListHandler,
-  sessions_list: sessionsListHandler,
-  sessions_history: sessionsHistoryHandler,
-  sessions_send: sessionsSendHandler,
-  sessions_spawn: sessionsSpawnHandler,
-  session_status: sessionStatusHandler,
-  message: messageCompatHandler,
-  memory_search: memorySearchHandler,
-  memory_get: memoryGetHandler,
-  process_manager: processManagerHandler,
-  process: processManagerHandler,
-  'multi_tool_use.parallel': multiToolUseParallelHandler,
-};
+| Skill names                                               | Runs in                |
+| --------------------------------------------------------- | ---------------------- |
+| `file_read`, `read`, `write`, `edit`, `apply_patch`       | `CoreSkillDispatcher`  |
+| `shell_execute`, `exec`, `python_execute`                 | `CoreSkillDispatcher`  |
+| `playwright_cli`, `browser_snapshot`, `vision_analyze`    | `CoreSkillDispatcher`  |
+| `process_manager`, `process`                              | `CoreSkillDispatcher`  |
+| `web_search`, `web_fetch`, `http_request`, `pdf_generate` | `CoreSkillDispatcher`  |
+| `db_query`, `notifications`                               | `CoreSkillDispatcher`  |
+| `subagents`, `multi_tool_use_parallel`                    | chat only (`tools.rs`) |
 
-export async function dispatchSkill(name: string, args: Record<string, unknown>) {
-  const handler = SKILL_HANDLERS[name];
-  if (!handler) throw new Error(`Unsupported skill: ${name}`);
-  return handler(args);
-}
-```
+Every other name fails with `Unsupported skill: <name>` (HTTP 400 on the route). Not
+ported: `github_query`, `memory_search`, `memory_get`, `gateway_self_heal`, `agents_list`,
+`sessions_*`, `session_status`, `message`, `browser`. None of them is installed by default.
+
+- `process_manager` keeps its processes in the dispatcher. The gateway stops them on
+  shutdown.
+- `notifications` sends webhooks. `email_send` answers with an error, because the gateway
+  has no SMTP client.
+- `multi_tool_use_parallel` runs the calls concurrently. Each nested call must be in the
+  TypeScript list of parallel tools and installed. A nested parallel call is refused.
 
 ---
 

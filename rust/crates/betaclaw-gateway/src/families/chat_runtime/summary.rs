@@ -90,7 +90,7 @@ fn reject_auto_session_memory(env: &HashMap<String, String>) -> Result<(), Build
         return Ok(());
     }
     Err(BuildError::Unported(
-        "CHAT_AUTO_SESSION_MEMORY is removed; set KNOWLEDGE_INLINE_INGESTION_ENABLED=true instead",
+        "CHAT_AUTO_SESSION_MEMORY is removed; inline knowledge ingestion (KNOWLEDGE_INLINE_INGESTION_ENABLED, on by default) replaces it",
     ))
 }
 

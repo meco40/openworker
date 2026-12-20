@@ -8,7 +8,10 @@
 //!
 //! `parseBoolean` is byte-identical to the helper `config.ts:57-64` already
 //! carries, so the port reuses [`crate::knowledge::config::parse_boolean`]
-//! instead of duplicating it. Both flags default to `false`.
+//! instead of duplicating it. Inline ingestion defaults to `true`: with the knowledge
+//! layer on, a chat summary reaches the episodes and the ledger at once instead of on
+//! the next loop tick. It has no effect while the layer is off. Pre-ingest on recall
+//! defaults to `false`.
 //!
 //! # Deviation
 //!
@@ -21,12 +24,13 @@
 /// `type EnvLike = Record<string, string | undefined>` (`inlineIngestionPolicy.ts:1`).
 pub type EnvLike = std::collections::HashMap<String, String>;
 
-/// `isInlineKnowledgeIngestionEnabled(env)` (`inlineIngestionPolicy.ts:11-13`).
+/// `isInlineKnowledgeIngestionEnabled(env)` (`inlineIngestionPolicy.ts:11-13`), on
+/// unless the variable is set to something other than a truthy spelling.
 pub fn is_inline_knowledge_ingestion_enabled(env: &EnvLike) -> bool {
     crate::knowledge::config::parse_boolean(
         env.get("KNOWLEDGE_INLINE_INGESTION_ENABLED")
             .map(String::as_str),
-        false,
+        true,
     )
 }
 
@@ -51,9 +55,9 @@ mod tests {
     }
 
     #[test]
-    fn both_flags_default_to_false() {
+    fn inline_ingestion_defaults_to_on_and_pre_ingest_to_off() {
         let empty = EnvLike::new();
-        assert!(!is_inline_knowledge_ingestion_enabled(&empty));
+        assert!(is_inline_knowledge_ingestion_enabled(&empty));
         assert!(!is_knowledge_pre_ingest_on_recall_enabled(&empty));
     }
 
@@ -68,7 +72,7 @@ mod tests {
                 "{value}"
             );
         }
-        for value in ["0", "false", "no", "off", "2", ""] {
+        for value in ["0", "false", "no", "off", "2"] {
             assert!(!is_inline_knowledge_ingestion_enabled(&env(&[(
                 "KNOWLEDGE_INLINE_INGESTION_ENABLED",
                 value
@@ -78,7 +82,10 @@ mod tests {
 
     #[test]
     fn the_two_flags_do_not_share_a_key() {
-        let only_pre_ingest = env(&[("KNOWLEDGE_PRE_INGEST_ON_RECALL", "true")]);
+        let only_pre_ingest = env(&[
+            ("KNOWLEDGE_PRE_INGEST_ON_RECALL", "true"),
+            ("KNOWLEDGE_INLINE_INGESTION_ENABLED", "false"),
+        ]);
         assert!(is_knowledge_pre_ingest_on_recall_enabled(&only_pre_ingest));
         assert!(!is_inline_knowledge_ingestion_enabled(&only_pre_ingest));
     }

@@ -1,15 +1,16 @@
 //! Execution directives and the tool-call budget: the `ExecutionPort`.
 //!
 //! Port of `src/server/channels/messages/service/execution/buildExecution.ts` as composed by
-//! `dispatchModelStage`. The build workspace preflight needs the sandboxed tool runtime,
-//! which is not wired.
+//! `dispatchModelStage`. The build workspace preflight lists the workspace through the chat's
+//! tool manager, so a required exec approval is asked for before the build starts.
 
 use std::sync::Arc;
 
 use betaclaw_core::channels::messages::service::core::configuration::resolve_autonomous_build_max_tool_calls;
 use betaclaw_core::channels::messages::service::execution::build_execution::{
-    build_autonomous_execution_directive, resolve_max_tool_calls as resolve_budget, ActivePersona,
-    DirectiveParams, MaxToolCallsParams, PreflightResult,
+    build_autonomous_execution_directive, resolve_max_tool_calls as resolve_budget,
+    run_build_workspace_preflight, ActivePersona, DirectiveParams, MaxToolCallsParams,
+    PreflightParams, PreflightResult,
 };
 use betaclaw_core::channels::messages::service::execution::ports::PortResult;
 use betaclaw_core::channels::messages::service::ports::{
@@ -19,7 +20,7 @@ use betaclaw_core::channels::messages::service::tool_manager::ToolManager;
 use betaclaw_core::messages_store::types::{ChannelType, Conversation};
 use betaclaw_core::model_hub::env::EnvOverrides;
 
-use super::not_wired;
+use super::tools::ToolPort;
 
 pub struct Execution {
     autonomous_build_max_tool_calls: u32,
@@ -69,17 +70,22 @@ impl ExecutionPort for Execution {
 
     fn run_build_workspace_preflight(
         &self,
-        _conversation: Conversation,
-        _platform: ChannelType,
-        _external_chat_id: String,
-        _workspace_cwd: String,
-        _tools: Arc<ToolManager>,
-        _send: Arc<dyn SendResponse>,
+        conversation: Conversation,
+        platform: ChannelType,
+        external_chat_id: String,
+        workspace_cwd: String,
+        tools: Arc<ToolManager>,
+        send: Arc<dyn SendResponse>,
     ) -> BoxFuture<'_, PortResult<PreflightResult>> {
-        Box::pin(std::future::ready(Err(not_wired(
-            "ExecutionPort",
-            "run_build_workspace_preflight",
-        ))))
+        Box::pin(async move {
+            let params = PreflightParams {
+                conversation: &conversation,
+                platform,
+                external_chat_id: &external_chat_id,
+                workspace_cwd: &workspace_cwd,
+            };
+            run_build_workspace_preflight(&ToolPort(tools), &*send, params).await
+        })
     }
 }
 

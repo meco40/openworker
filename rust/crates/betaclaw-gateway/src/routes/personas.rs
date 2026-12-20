@@ -1358,11 +1358,28 @@ mod tests {
     /// tests that touch `MODEL_HUB_DB_PATH` serialise on this lock.
     static MODEL_HUB_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+    /// Removes `MODEL_HUB_DB_PATH` again, also when the test panics. Left set, it points
+    /// at a deleted scratch directory and every later `AppState::new` fails to open it.
+    struct ModelHubEnv;
+
+    impl ModelHubEnv {
+        fn set(path: String) -> Self {
+            std::env::set_var("MODEL_HUB_DB_PATH", path);
+            Self
+        }
+    }
+
+    impl Drop for ModelHubEnv {
+        fn drop(&mut self) {
+            std::env::remove_var("MODEL_HUB_DB_PATH");
+        }
+    }
+
     #[tokio::test]
     async fn unavailable_models_and_blank_profile_ids_are_rejected() {
         let _lock = MODEL_HUB_ENV_LOCK.lock().await;
         let scratch = ScratchDir::new();
-        std::env::set_var("MODEL_HUB_DB_PATH", scratch.path_string("model-hub.db"));
+        let _env = ModelHubEnv::set(scratch.path_string("model-hub.db"));
         let state = state_in(&scratch);
 
         // An empty pipeline has no active model, so the name is not available.

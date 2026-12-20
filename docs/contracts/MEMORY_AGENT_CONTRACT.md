@@ -29,4 +29,4 @@
 
 ## Pflicht-Tests
 
-1. tests/e2e/memory/memory-operations.spec.ts
+1. `pnpm run rust:test -- memory` (Rust tests of `betaclaw-memory` and the memory routes)

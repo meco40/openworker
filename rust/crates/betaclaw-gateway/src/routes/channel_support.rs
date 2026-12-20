@@ -4,7 +4,10 @@
 //! shapes and the same inbox events as their TypeScript originals, so the
 //! helpers live in one place.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -128,19 +131,71 @@ pub(crate) fn log_inbox_observability(stage: &str, payload: &Value) {
     );
 }
 
-/// `InboxObservabilityState` counters (`observability.ts:6-17`) as process
-/// statics. Only `reconnectResyncCount` has a reader a test can reach.
+/// `InboxObservabilityState` (`observability.ts:6-17`) as process statics.
 static QUERIES_HTTP: AtomicU64 = AtomicU64::new(0);
+static QUERIES_WS: AtomicU64 = AtomicU64::new(0);
 static EVENTS_EMITTED: AtomicU64 = AtomicU64::new(0);
 static EVENTS_DROPPED: AtomicU64 = AtomicU64::new(0);
 static EVENT_UPSERTS: AtomicU64 = AtomicU64::new(0);
 static EVENT_DELETES: AtomicU64 = AtomicU64::new(0);
 static RECONNECT_RESYNC: AtomicU64 = AtomicU64::new(0);
 
-/// `recordInboxQueryDuration('http', …)` (`observability.ts:57-67`): only the
-/// counter survives the port.
-pub(crate) fn record_inbox_query_duration_http() {
-    QUERIES_HTTP.fetch_add(1, Ordering::Relaxed);
+/// `MAX_DURATION_SAMPLES`: the latency percentiles are taken over the last 1,000 values.
+const MAX_DURATION_SAMPLES: usize = 1_000;
+
+/// The duration samples of the HTTP queries, the WS queries and the event emits.
+static SAMPLES: Mutex<[VecDeque<u64>; 3]> =
+    Mutex::new([VecDeque::new(), VecDeque::new(), VecDeque::new()]);
+const HTTP_SAMPLES: usize = 0;
+const WS_SAMPLES: usize = 1;
+const EMIT_SAMPLES: usize = 2;
+
+fn push_duration(series: usize, duration_ms: u64) {
+    let mut samples = SAMPLES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let target = &mut samples[series];
+    target.push_back(duration_ms);
+    if target.len() > MAX_DURATION_SAMPLES {
+        target.pop_front();
+    }
+}
+
+/// `percentile(samples, fraction)`: the nearest-rank value, `None` without samples.
+fn percentile(samples: &VecDeque<u64>, fraction: f64) -> Option<u64> {
+    if samples.is_empty() {
+        return None;
+    }
+    let mut sorted: Vec<u64> = samples.iter().copied().collect();
+    sorted.sort_unstable();
+    let rank = (sorted.len() as f64 * fraction).ceil() as usize;
+    Some(sorted[rank.clamp(1, sorted.len()) - 1])
+}
+
+/// Where an inbox query came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InboxSource {
+    Http,
+    Ws,
+}
+
+/// `recordInboxQueryDuration(source, durationMs)` (`observability.ts:57-67`).
+pub(crate) fn record_inbox_query_duration(source: InboxSource, duration_ms: u64) {
+    match source {
+        InboxSource::Http => {
+            QUERIES_HTTP.fetch_add(1, Ordering::Relaxed);
+            push_duration(HTTP_SAMPLES, duration_ms);
+        }
+        InboxSource::Ws => {
+            QUERIES_WS.fetch_add(1, Ordering::Relaxed);
+            push_duration(WS_SAMPLES, duration_ms);
+        }
+    }
+}
+
+/// `resolveBoolean` (`contract.ts:156-163`), for the `resync` flag of both transports.
+pub(crate) fn resolve_boolean(value: Option<&str>) -> bool {
+    value.is_some_and(|text| matches!(text.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
 }
 
 /// `recordInboxReconnectResync` (`observability.ts:86-89`).
@@ -164,11 +219,15 @@ pub(crate) fn record_inbox_event_dropped() {
     EVENTS_DROPPED.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The scalar half of `getInboxObservabilitySnapshot` (`observability.ts:91-137`).
-/// The latency percentiles are not kept because the gateway has no reader. The
-/// ops family reads it for `GET /api/control-plane/metrics`.
+/// The figures of `getInboxObservabilitySnapshot` (`observability.ts:91-137`). The ops
+/// family reads them for `GET /api/control-plane/metrics`.
 pub(crate) struct InboxObservabilityCounters {
     pub queries_http: u64,
+    pub queries_ws: u64,
+    /// p95 and p99 of the HTTP queries, the WS queries and the event emits, in ms.
+    pub http_latency: [Option<u64>; 2],
+    pub ws_latency: [Option<u64>; 2],
+    pub emit_latency: [Option<u64>; 2],
     pub events_emitted: u64,
     pub events_dropped: u64,
     pub event_upserts: u64,
@@ -177,8 +236,21 @@ pub(crate) struct InboxObservabilityCounters {
 }
 
 pub(crate) fn inbox_observability_counters() -> InboxObservabilityCounters {
+    let samples = SAMPLES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let tail = |series: usize| {
+        [
+            percentile(&samples[series], 0.95),
+            percentile(&samples[series], 0.99),
+        ]
+    };
     InboxObservabilityCounters {
         queries_http: QUERIES_HTTP.load(Ordering::Relaxed),
+        queries_ws: QUERIES_WS.load(Ordering::Relaxed),
+        http_latency: tail(HTTP_SAMPLES),
+        ws_latency: tail(WS_SAMPLES),
+        emit_latency: tail(EMIT_SAMPLES),
         events_emitted: EVENTS_EMITTED.load(Ordering::Relaxed),
         events_dropped: EVENTS_DROPPED.load(Ordering::Relaxed),
         event_upserts: EVENT_UPSERTS.load(Ordering::Relaxed),
@@ -189,7 +261,7 @@ pub(crate) fn inbox_observability_counters() -> InboxObservabilityCounters {
 
 /// Port of `emitInboxUpdated` (`src/server/channels/inbox/events.ts:45-77`).
 /// Sends `inbox.updated` to every connection of the user, unless the events flag
-/// is off. The dropped/emitted counters and the observability records are OP-2.
+/// is off. The send time feeds `liveInsertLatencyMs` (`recordInboxEventLatency`).
 pub(crate) fn emit_inbox_updated(
     state: &AppState,
     user_id: &str,
@@ -214,6 +286,7 @@ pub(crate) fn emit_inbox_updated(
         "event.emit",
         &json!({ "action": action, "conversationId": conversation_id }),
     );
+    let started = Instant::now();
     let payload: Value = json!({
         "version": "v2",
         "action": action,
@@ -222,11 +295,31 @@ pub(crate) fn emit_inbox_updated(
         "serverTs": now_iso(),
     });
     broadcast_to_user(&state.registry, user_id, INBOX_UPDATED, Some(payload));
+    push_duration(EMIT_SAMPLES, started.elapsed().as_millis() as u64);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percentile_takes_the_nearest_rank() {
+        let samples: VecDeque<u64> = (1..=100).collect();
+        assert_eq!(percentile(&samples, 0.95), Some(95));
+        assert_eq!(percentile(&samples, 0.99), Some(99));
+        assert_eq!(percentile(&VecDeque::from([7]), 0.95), Some(7));
+        assert_eq!(percentile(&VecDeque::new(), 0.95), None);
+    }
+
+    #[test]
+    fn resolve_boolean_follows_the_contract() {
+        assert!(resolve_boolean(Some("1")));
+        assert!(resolve_boolean(Some(" TRUE ")));
+        assert!(resolve_boolean(Some("yes")));
+        assert!(!resolve_boolean(Some("0")));
+        assert!(!resolve_boolean(Some("no")));
+        assert!(!resolve_boolean(None));
+    }
 
     #[test]
     fn parse_int_prefix_follows_parse_int() {

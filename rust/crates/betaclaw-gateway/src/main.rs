@@ -133,6 +133,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             ticker.abort();
             knowledge_loop.stop();
             if let Some(chat) = state.chat.get() { chat.shutdown(); }
+            state.skills.dispatcher.shutdown();
             let drain = async {
                 if let Some(poller) = persona_poller { poller.stop().await; }
                 for client in state.registry.get_all() { client.enqueue_close(1001, "server shutting down"); }

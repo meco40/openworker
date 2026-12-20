@@ -21,10 +21,10 @@
       "command": "pnpm run rust:test -- auth"
     },
     {
-      "runner": "playwright",
+      "runner": "shell",
       "id": "memory-operations",
       "domains": ["memory"],
-      "command": "pnpm exec playwright test tests/e2e/memory/memory-operations.spec.ts"
+      "command": "pnpm run rust:test -- memory"
     },
     {
       "runner": "shell",

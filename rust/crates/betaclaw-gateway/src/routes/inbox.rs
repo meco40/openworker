@@ -6,10 +6,9 @@
 //! keeps the deprecated shape and adds `Deprecation` and `Sunset` headers. Other
 //! methods are proxied.
 //!
-//! The `recordInbox*` counters and the `logChatDisplayTrace` /
-//! `logInboxObservability` records are ported in `channel_support` (OP-2): the
-//! `resync` flag still only feeds observability, as in TypeScript, but it now
-//! increments the resync counter instead of being dropped.
+//! Each query feeds the inbox observability in `channel_support` (query count and
+//! latency, the resync counter) and the `logChatDisplayTrace` / `logInboxObservability`
+//! records. The `resync` flag only feeds observability, as in TypeScript.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -29,7 +28,8 @@ use crate::auth_gate::{unauthorized_response, user_id_from_headers};
 use crate::proxy::proxy_to_upstream;
 use crate::routes::channel_support::{
     get_chat_display_slow_threshold_ms, log_chat_display_trace, log_inbox_observability,
-    parse_int_prefix, record_inbox_query_duration_http, record_inbox_reconnect_resync,
+    parse_int_prefix, record_inbox_query_duration, record_inbox_reconnect_resync, resolve_boolean,
+    InboxSource,
 };
 use crate::state::SharedState;
 
@@ -130,7 +130,7 @@ async fn list_inbox(
     };
 
     let duration_ms = started.elapsed().as_millis() as u64;
-    record_inbox_query_duration_http();
+    record_inbox_query_duration(InboxSource::Http, duration_ms);
     if request.resync {
         record_inbox_reconnect_resync();
     }
@@ -189,14 +189,6 @@ fn parse_request(params: &HashMap<String, String>) -> Result<InboxRequest, &'sta
         cursor: parse_cursor(query_value(params, "cursor"))?,
         resync: resolve_boolean(query_value(params, "resync")),
     })
-}
-
-/// `resolveBoolean` (`contract.ts:156-163`).
-fn resolve_boolean(value: Option<&str>) -> bool {
-    match value {
-        Some(text) => matches!(text.trim().to_lowercase().as_str(), "1" | "true" | "yes"),
-        None => false,
-    }
 }
 
 fn version_str(version: Version) -> &'static str {
@@ -612,15 +604,5 @@ mod tests {
             after.event_upserts,
             after.event_deletes,
         );
-    }
-
-    #[test]
-    fn resolve_boolean_follows_the_contract() {
-        assert!(resolve_boolean(Some("1")));
-        assert!(resolve_boolean(Some(" TRUE ")));
-        assert!(resolve_boolean(Some("yes")));
-        assert!(!resolve_boolean(Some("0")));
-        assert!(!resolve_boolean(Some("no")));
-        assert!(!resolve_boolean(None));
     }
 }
