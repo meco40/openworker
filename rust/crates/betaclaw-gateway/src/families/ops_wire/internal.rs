@@ -795,13 +795,11 @@ async fn engineering_snapshots(
     let stored = store_ingest(&store, &idempotency_key, &received_at, &ingest_body, now);
     let pruned_events = match stored {
         Ok(pruned) => pruned,
-        Err(message) => {
-            let status = if message.contains("Duplicate ingest idempotency key") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            return ingest_error(status, message);
+        Err(IngestFailure::Duplicate) => {
+            return ingest_error(StatusCode::CONFLICT, "Duplicate ingest idempotency key.");
+        }
+        Err(IngestFailure::Storage(message)) => {
+            return ingest_error(StatusCode::BAD_REQUEST, message);
         }
     };
 
@@ -822,17 +820,33 @@ async fn engineering_snapshots(
 
 /// Writes one parsed ingest body in the TypeScript order. Returns the number of
 /// pruned harness events.
+/// Why an ingest was not stored.
+enum IngestFailure {
+    /// A concurrent request stored the same idempotency key first.
+    Duplicate,
+    Storage(String),
+}
+
 fn store_ingest(
     store: &betaclaw_core::stats::engineering_snapshot_repository::EngineeringSnapshotRepository,
     idempotency_key: &str,
     received_at: &str,
     body: &IngestBody,
     now: DateTime<Utc>,
-) -> Result<usize, String> {
-    let storage = |error: betaclaw_core::stats::StatsError| error.to_string();
+) -> Result<usize, IngestFailure> {
+    let storage =
+        |error: betaclaw_core::stats::StatsError| IngestFailure::Storage(error.to_string());
     store
         .create_ingest_receipt(idempotency_key, received_at)
-        .map_err(storage)?;
+        .map_err(|error| match &error {
+            betaclaw_core::stats::StatsError::Database(rusqlite::Error::SqliteFailure(
+                failure,
+                _,
+            )) if failure.code == rusqlite::ErrorCode::ConstraintViolation => {
+                IngestFailure::Duplicate
+            }
+            _ => storage(error),
+        })?;
     for snapshot in &body.snapshots {
         store
             .store_snapshot(
@@ -1252,5 +1266,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A concurrent request that stores the same key first makes the insert fail on
+    /// the unique constraint: that is a duplicate (409), not a bad request.
+    #[test]
+    fn a_racing_duplicate_receipt_is_a_duplicate() {
+        use betaclaw_core::db::{open, OpenOptions};
+        use betaclaw_core::stats::engineering_migrations::run_engineering_migrations;
+        use betaclaw_core::stats::engineering_snapshot_repository::EngineeringSnapshotRepository;
+
+        let mut connection = open(OpenOptions::new(":memory:")).expect("open");
+        run_engineering_migrations(&mut connection).expect("migrate");
+        let store = EngineeringSnapshotRepository::from_connection(connection);
+        store
+            .create_ingest_receipt("key-1", "t0")
+            .expect("first receipt");
+        let body = super::IngestBody {
+            snapshots: Vec::new(),
+            pr_facts: Vec::new(),
+            events: Vec::new(),
+            baseline: None,
+            gate_run: None,
+        };
+        let outcome = super::store_ingest(&store, "key-1", "t1", &body, chrono::Utc::now());
+        assert!(matches!(outcome, Err(super::IngestFailure::Duplicate)));
     }
 }

@@ -1,19 +1,9 @@
-//! Control-plane figures of the ops family that have no Rust store of their own.
+//! Control-plane figures of the ops family.
 //!
-//! `app/api/control-plane/metrics/route.ts` reads three of them from modules the
-//! Rust gateway does not carry yet:
-//!
-//! * `resolveVectorNodeCountSafe` (`src/server/control-plane/vectorNodeCount.ts`)
-//!   counts the memory service per scope. The Rust memory service is built from the
-//!   gateway state, which the ops family does not hold, so the figure stays
-//!   [`PortError::NotWired`] and the route answers `-1`.
-//! * `getKnowledgeRepository().getKnowledgeStats` has a Rust trait
-//!   (`knowledge::repository::KnowledgeRepository::get_knowledge_stats`) but no
-//!   implementation, so the figure stays `NotWired` and the route answers `null`.
-//! * `getInboxObservabilitySnapshot` is ported here from the counters that
-//!   `routes::channel_support` keeps. Rust counts only the HTTP queries and no
-//!   WebSocket queries, and it keeps no latency samples, so `queries.ws` and every
-//!   latency are `null`.
+//! [`LiveControlPlaneFigures`] reads the process RSS, the knowledge statistics from
+//! `SqliteKnowledgeRepository` and the inbox snapshot from the HTTP and WebSocket
+//! counters in `routes::channel_support`. The vector node count has no Rust source:
+//! it stays [`PortError::NotWired`] and the route answers `-1`.
 
 use std::sync::Arc;
 

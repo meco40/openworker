@@ -7,7 +7,7 @@
 //!
 //! Wiring: [`build`] opens the stores this family owns, [`router`] returns the
 //! routes, and the handlers read the services from `Extension<Arc<Services>>`.
-//! The integrator attaches the extension with
+//! The gateway attaches the extension with
 //! `.layer(Extension(Arc::new(services)))`. Other families publish SSE events
 //! through [`Services::events`].
 

@@ -1,6 +1,6 @@
 //! Harness for the master route tests. Compiled for `cargo test` only.
 //!
-//! The harness attaches [`Services`] as the integrator does, and gives the proxy
+//! The harness attaches [`Services`] as the gateway does, and gives the proxy
 //! fallback a refused upstream so a proxied call answers `502` at once.
 
 use std::path::PathBuf;

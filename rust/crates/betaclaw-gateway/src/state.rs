@@ -13,7 +13,7 @@ use betaclaw_core::logging::repository::{LogRepository, LogRepositoryError};
 use betaclaw_core::master::feature_flags::process_env;
 use betaclaw_core::memory::lifecycle::MemoryLifecycleBus;
 use betaclaw_core::messages_store::{MessageRepositoryError, MessagesStore};
-use betaclaw_core::migration_runner::{DbPaths, MigrationError, StartupGuard};
+use betaclaw_core::migration_runner::{migrate_for_startup, DbPaths, MigrationError, StartupGuard};
 use betaclaw_core::model_hub::env::EnvOverrides;
 use betaclaw_core::model_hub::http::HttpTransport;
 use betaclaw_core::personas::repository::{PersonaRepository, PersonaRepositoryError};
@@ -27,12 +27,11 @@ use betaclaw_core::world_model::db::{PgError, PgExecutor};
 use betaclaw_core::world_model::driver::{PgPoolSettings, SqlxPgExecutor};
 use tokio::sync::{Mutex, OnceCell};
 
-use crate::families::cutover::{CutoverError, CutoverPolicy};
 use crate::families::tasks::ports::{
     GatewayPromptRunner, IntegratedBetaClawRuntime, SkillStoreInventory,
 };
 use crate::families::{
-    channels_wire, chat_runtime, master, migrations_wire, ops_wire, skills_wire, stats_wire, tasks,
+    channels_wire, chat_runtime, master, ops_wire, skills_wire, stats_wire, tasks,
 };
 use crate::model_hub_transport::ReqwestTransport;
 use crate::routes::inbox::InboxRateLimiter;
@@ -71,8 +70,8 @@ pub struct AppState {
     pub upstream: reqwest::Client,
     /// Shared by canonical memory and Master actions, connected on first use.
     world_model_pg_executor: Arc<WorldModelPgPool>,
-    /// Migrated databases and the paths the families open.
-    pub migrations: Arc<migrations_wire::Services>,
+    /// The migrated databases the families open.
+    pub db_paths: Arc<DbPaths>,
     pub master: Arc<master::Services>,
     pub skills: Arc<skills_wire::Services>,
     pub stats: Arc<stats_wire::Services>,
@@ -87,8 +86,6 @@ pub struct AppState {
     /// [`AppState::channels`], [`GatewayRuntime::bind`] sets it once the state is in
     /// its `Arc`; a state built without a bind has no chat runtime.
     pub chat: Arc<OnceLock<Arc<chat_runtime::Services>>>,
-    /// Runtime switch between the Rust route and the proxy, one per family.
-    pub cutover: Arc<CutoverPolicy>,
 }
 
 impl AppState {
@@ -99,8 +96,9 @@ impl AppState {
 
     fn build(config: GatewayConfig) -> Result<(Self, StartupGuard), StateError> {
         // Migrations first: every store below opens a file that is already migrated.
-        let (migrations, startup_guard) = migrations_wire::build(migration_paths(&config))?;
-        let paths = &migrations.paths;
+        let db_paths = migration_paths(&config);
+        let startup_guard = migrate_for_startup(&db_paths)?;
+        let paths = &db_paths;
 
         let registry: SharedRegistry = Arc::new(ClientRegistry::new());
         let logs = LogRepository::open(&config.logs_db_path)?;
@@ -252,8 +250,6 @@ impl AppState {
             config.require_auth,
         );
 
-        let cutover = CutoverPolicy::from_env()?;
-
         let state = Self {
             ui: crate::static_ui::StaticUi::from_env(),
             config,
@@ -269,7 +265,7 @@ impl AppState {
             memory_lifecycle_bus: MemoryLifecycleBus::default(),
             upstream,
             world_model_pg_executor,
-            migrations: Arc::new(migrations),
+            db_paths: Arc::new(db_paths),
             master: Arc::new(master),
             skills: Arc::new(skills),
             stats: Arc::new(stats),
@@ -277,7 +273,6 @@ impl AppState {
             tasks: Arc::new(tasks),
             channels: OnceLock::new(),
             chat,
-            cutover: Arc::new(cutover),
         };
         Ok((state, startup_guard))
     }
@@ -399,8 +394,6 @@ pub enum StateError {
     Tasks(#[from] tasks::ServicesError),
     #[error(transparent)]
     TaskSkills(#[from] SkillError),
-    #[error(transparent)]
-    Cutover(#[from] CutoverError),
     #[error(transparent)]
     Automation(#[from] AutomationError),
     #[error("failed to resolve the working directory: {0}")]

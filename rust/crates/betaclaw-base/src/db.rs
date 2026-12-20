@@ -8,6 +8,20 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
+/// Runs synchronous SQLite work without stalling the async workers.
+///
+/// On a multi-threaded runtime the work runs in `block_in_place`, which moves the
+/// worker's other tasks to another thread first. A current-thread runtime (tests)
+/// and a plain thread run it inline: there is no other task to protect.
+pub fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
 /// `SqliteSynchronousMode` from `src/server/db/sqlite.ts:5`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SynchronousMode {
@@ -152,6 +166,16 @@ pub fn default_db_path(file_name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocking_runs_inline_outside_a_runtime() {
+        assert_eq!(blocking(|| 7), 7);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn blocking_runs_in_place_on_a_multi_threaded_runtime() {
+        assert_eq!(blocking(|| 7), 7);
+    }
 
     #[test]
     fn detects_memory_paths() {

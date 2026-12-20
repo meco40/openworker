@@ -13,7 +13,7 @@
 //! browser runtime lands. Without the other ports the routes answer with the
 //! TypeScript status for a stopped runtime.
 //!
-//! The integrator builds the services with [`build`], attaches them as
+//! The gateway builds the services with [`build`], attaches them as
 //! `Extension<Arc<Services>>`, and merges [`router`] into the route table.
 //!
 //! `app/api/webhooks/agent-completion` is not a member of this family. It is its own
@@ -66,7 +66,7 @@ pub struct Services {
     pub test_queue: Arc<TestQueue>,
     /// The browser check of one deliverable. Replace it with the Playwright runner when it exists.
     pub deliverable_runner: Arc<dyn DeliverableRunner>,
-    /// `TASK_WORKSPACES_ROOT`, resolved by the integrator.
+    /// `TASK_WORKSPACES_ROOT`, resolved by the gateway.
     pub task_root: PathBuf,
     /// `getProjectsPath()`.
     pub projects_path: String,

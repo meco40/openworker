@@ -110,12 +110,14 @@ async fn list_inbox(
 
     let outcome = {
         let store = state.messages.lock().await;
-        store.list_inbox(&InboxListInput {
-            user_id: user_id.as_str(),
-            channel: request.channel.as_deref(),
-            query: request.query.as_deref(),
-            limit: Some(request.limit),
-            cursor: request.cursor,
+        betaclaw_core::db::blocking(|| {
+            store.list_inbox(&InboxListInput {
+                user_id: user_id.as_str(),
+                channel: request.channel.as_deref(),
+                query: request.query.as_deref(),
+                limit: Some(request.limit),
+                cursor: request.cursor,
+            })
         })
     };
     let result = match outcome {

@@ -15,9 +15,7 @@
 use std::sync::{Arc, Mutex};
 
 use betaclaw_core::automation::error::AutomationError;
-use betaclaw_core::automation::service::{
-    AutomationService, PromptRunInput, PromptRunOutput, PromptRunner,
-};
+use betaclaw_core::automation::service::{AutomationService, PromptRunner};
 use betaclaw_core::automation::sqlite_repository::SqliteAutomationRepository;
 use betaclaw_core::automation::types::{
     AutomationRule, CreateAutomationRuleInput, UpdateAutomationRuleInput,
@@ -25,16 +23,8 @@ use betaclaw_core::automation::types::{
 use betaclaw_core::master::reminders::ReminderSchedulerBridge;
 use betaclaw_core::master::types::{MasterReminder, WorkspaceScope};
 
-/// The prompt runner of the master automation service. The chat dispatch behind it
-/// is S8 (OP-S10-2), so a due rule fails with this message until it lands.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct UnwiredPromptRunner;
-
-impl PromptRunner for UnwiredPromptRunner {
-    async fn run_prompt(&self, _input: PromptRunInput) -> Result<PromptRunOutput, String> {
-        Err("The automation prompt runner is not wired (S8).".to_string())
-    }
-}
+/// The master automation service creates and deletes rules; the scheduler runs them.
+pub use betaclaw_core::automation::service::UnwiredPromptRunner;
 
 /// The automation calls `cronBridge.ts` makes, with errors as text.
 pub trait AutomationRuntimePort: Send + Sync {

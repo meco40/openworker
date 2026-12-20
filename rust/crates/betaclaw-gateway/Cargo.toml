@@ -24,6 +24,7 @@ path = "src/bin/betaclaw-scheduler.rs"
 
 [dependencies]
 betaclaw-core = { path = "../betaclaw-core" }
+betaclaw-ops = { path = "../betaclaw-ops" }
 
 axum = { workspace = true }
 base64 = { workspace = true }
@@ -54,3 +55,6 @@ uuid = { workspace = true }
 name = "gateway_http"
 path = "tests/gateway_http.rs"
 required-features = ["test-support"]
+
+[lints]
+workspace = true

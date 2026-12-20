@@ -40,8 +40,10 @@ impl MessagesRepo {
 
     /// Runs `operation` on the store and keeps the store's own result type.
     pub(crate) fn with_store<T>(&self, operation: impl FnOnce(&MessagesStore) -> T) -> T {
-        let guard = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        operation(&guard)
+        betaclaw_core::db::blocking(|| {
+            let guard = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+            operation(&guard)
+        })
     }
 
     /// Runs `operation` on the store and maps its error to a port error.
@@ -49,8 +51,7 @@ impl MessagesRepo {
         &self,
         operation: impl FnOnce(&MessagesStore) -> Result<T, MessageRepositoryError>,
     ) -> PortResult<T> {
-        let guard = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        operation(&guard).map_err(failed)
+        self.with_store(operation).map_err(failed)
     }
 }
 

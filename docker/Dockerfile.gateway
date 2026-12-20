@@ -42,6 +42,7 @@ COPY rust/crates/betaclaw-channels/Cargo.toml /workspace/rust/crates/betaclaw-ch
 COPY rust/crates/betaclaw-master/Cargo.toml /workspace/rust/crates/betaclaw-master/
 COPY rust/crates/betaclaw-features/Cargo.toml /workspace/rust/crates/betaclaw-features/
 COPY rust/crates/betaclaw-core/Cargo.toml /workspace/rust/crates/betaclaw-core/
+COPY rust/crates/betaclaw-ops/Cargo.toml /workspace/rust/crates/betaclaw-ops/
 COPY rust/crates/betaclaw-gateway/Cargo.toml /workspace/rust/crates/betaclaw-gateway/
 RUN for crate in /workspace/rust/crates/*/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
     && mkdir -p /workspace/rust/crates/betaclaw-gateway/src/bin \

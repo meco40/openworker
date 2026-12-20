@@ -1,3 +1,3 @@
-//! Family hardening, services and routes, filled in by its wiring agent.
+//! Outbound HTTP hardening: the pinned client and the capped body read.
 
 pub mod transport;

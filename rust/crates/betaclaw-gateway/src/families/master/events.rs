@@ -44,7 +44,7 @@ const CHANNEL_CAPACITY: usize = 256;
 /// caller: with no subscriber the event is dropped, as the TypeScript publish is.
 pub struct MasterEventBus {
     sender: broadcast::Sender<MasterUpdatedEvent>,
-    /// The gateway client registry, when the integrator attaches one.
+    /// The gateway client registry, when the gateway attaches one.
     process_bus: Option<Arc<ClientRegistry>>,
 }
 

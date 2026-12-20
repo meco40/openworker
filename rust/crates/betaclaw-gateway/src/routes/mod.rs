@@ -22,27 +22,9 @@ pub mod security;
 #[cfg(test)]
 mod test_support;
 
-use std::sync::Arc;
-
-use axum::extract::{Extension, Request};
-use axum::middleware::{from_fn, Next};
 use axum::Router;
 
-use crate::families::cutover::{gate, CutoverPolicy};
 use crate::families::{channels_wire, master, ops_wire, skills_wire, stats_wire, tasks};
-
-/// Puts one family's routes behind the cutover switch. `route_layer` runs only for
-/// matched routes, so an unmatched path keeps its fallback to the proxy.
-fn gated(
-    family: &'static str,
-    routes: Router<crate::state::SharedState>,
-) -> Router<crate::state::SharedState> {
-    routes.route_layer(from_fn(
-        move |policy: Extension<Arc<CutoverPolicy>>, request: Request, next: Next| {
-            gate(family, policy, request, next)
-        },
-    ))
-}
 
 pub fn router() -> Router<crate::state::SharedState> {
     Router::new()
@@ -56,13 +38,13 @@ pub fn router() -> Router<crate::state::SharedState> {
         .merge(model_hub::router())
         .merge(personas::router())
         .merge(security::router())
-        .merge(gated("auth", auth::router()))
-        .merge(gated("master", master::router()))
-        .merge(gated("channels_wire", channels_wire::router()))
-        .merge(gated("skills_wire", skills_wire::router()))
-        .merge(gated("stats_wire", stats_wire::router()))
-        .merge(gated("ops_wire", ops_wire::router()))
-        .merge(gated("tasks", tasks::router()))
+        .merge(auth::router())
+        .merge(master::router())
+        .merge(channels_wire::router())
+        .merge(skills_wire::router())
+        .merge(stats_wire::router())
+        .merge(ops_wire::router())
+        .merge(tasks::router())
 }
 
 #[cfg(test)]

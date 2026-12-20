@@ -51,7 +51,7 @@ use serde_json::Value;
 
 use self::ports::{InboxRateLimit, InboxStore};
 
-/// The family services the WS handlers call. The integrator fills the fields from
+/// The family services the WS handlers call. The gateway fills the fields from
 /// the family services.
 pub struct WsServices {
     pub messages: Arc<dyn MessageService>,

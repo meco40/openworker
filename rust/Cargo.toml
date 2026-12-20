@@ -9,6 +9,15 @@ rust-version = "1.94"
 license = "MIT"
 publish = false
 
+# Enforced in every crate through `[lints] workspace = true`. The code has no
+# `unsafe`, `dbg!` or `todo!`; these keep it that way.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
 [workspace.dependencies]
 aes-gcm = "0.11"
 axum = { version = "0.8", features = ["http1", "json", "query", "tokio", "ws"] }

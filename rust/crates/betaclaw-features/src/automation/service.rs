@@ -50,6 +50,20 @@ pub trait PromptRunner: Send + Sync {
     ) -> impl Future<Output = Result<PromptRunOutput, String>> + Send;
 }
 
+/// The error of a run without a chat runtime behind it.
+pub const PROMPT_RUNNER_NOT_WIRED: &str = "automation prompt runner is not wired (S8)";
+
+/// No prompt runner: a process that only creates and deletes rules, or a run before the
+/// chat runtime is bound. Every run fails with [`PROMPT_RUNNER_NOT_WIRED`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UnwiredPromptRunner;
+
+impl PromptRunner for UnwiredPromptRunner {
+    async fn run_prompt(&self, _input: PromptRunInput) -> Result<PromptRunOutput, String> {
+        Err(PROMPT_RUNNER_NOT_WIRED.to_string())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ProcessTickOptions {
     /// Tick time; `None` means the current time.

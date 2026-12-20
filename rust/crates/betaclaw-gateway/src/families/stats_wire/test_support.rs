@@ -92,7 +92,7 @@ pub fn state_in(scratch: &Scratch, require_auth: bool) -> SharedState {
     Arc::new(AppState::new(config).expect("state initialises"))
 }
 
-/// The family's router with the state and the services attached, as the integrator
+/// The family's router with the state and the services attached, as the gateway
 /// wires it.
 pub fn app(state: &SharedState, services: &Arc<Services>) -> Router {
     super::router()

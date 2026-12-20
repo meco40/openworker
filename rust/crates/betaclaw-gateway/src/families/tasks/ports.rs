@@ -4,7 +4,7 @@
 //! Mission Control runtime client (`getBetaClawClient`, S8), the installed skills
 //! (`getSkillRepository`, S11), the automation prompt runner (S8) and the browser
 //! check of a deliverable (`deliverableTester.ts`). The family takes them as
-//! traits. The `Unwired*` types are the defaults until the integrator passes the
+//! traits. The `Unwired*` types are the defaults until the gateway passes the
 //! real implementations. They fail the way the TypeScript route fails when the
 //! runtime is down.
 
@@ -106,15 +106,7 @@ impl SkillInventory for NoSkills {
     }
 }
 
-/// No prompt runner: every automation run fails with this text until S8 is wired.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct UnwiredPromptRunner;
-
-impl PromptRunner for UnwiredPromptRunner {
-    async fn run_prompt(&self, _input: PromptRunInput) -> Result<PromptRunOutput, String> {
-        Err("automation prompt runner is not wired (S8)".to_string())
-    }
-}
+pub use betaclaw_core::automation::service::UnwiredPromptRunner;
 
 /// Production prompt runner over the gateway's chat runtime (`defaultRunPrompt` in
 /// `src/server/automation/runtime.ts:79-113`). Falls back to the unwired message when
@@ -139,7 +131,7 @@ impl GatewayPromptRunner {
 impl PromptRunner for GatewayPromptRunner {
     async fn run_prompt(&self, input: PromptRunInput) -> Result<PromptRunOutput, String> {
         let Some(chat) = self.chat.get() else {
-            return Err("automation prompt runner is not wired (S8)".to_string());
+            return Err(betaclaw_core::automation::service::PROMPT_RUNNER_NOT_WIRED.to_string());
         };
         let conversation_id = chat
             .ws_messages

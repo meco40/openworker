@@ -66,6 +66,7 @@
         "rust/crates/betaclaw-world-model/src/world_model/role_provisioning.rs",
         "rust/crates/betaclaw-world-model/src/world_model/role_verification.rs",
         "rust/crates/betaclaw-gateway/src/world_model_ops/**",
+        "rust/crates/betaclaw-ops/**",
         "scripts/rust-scheduler-ops.mjs"
       ],
       "owner": "team-core",

@@ -1,7 +1,7 @@
 //! Family master, services and routes.
 //!
 //! Port of the 18 route files under `app/api/master/**/route.ts`. Every handler
-//! module names the TypeScript files it mirrors. The integrator builds [`Services`]
+//! module names the TypeScript files it mirrors. The gateway builds [`Services`]
 //! once with [`build`] and attaches it as `Extension<Arc<Services>>`.
 //!
 //! # Migration surface
@@ -17,7 +17,7 @@
 //!
 //! Reminders are native: the writes sync the cron scheduler through
 //! [`automation::CronBridge`], so they need the [`automation::AutomationRuntimePort`]
-//! the integrator passes in [`RuntimeSeams`]. Gmail is native too ([`gmail`]).
+//! the gateway passes in [`RuntimeSeams`]. Gmail is native too ([`gmail`]).
 //!
 //! Partly migrated paths keep the proxy as the method fallback, the same way the
 //! personas routes do. Otherwise axum would answer `405` for the unported method.
@@ -102,7 +102,7 @@ pub struct Services {
     pub action_bridge: Arc<ActionBridge>,
 }
 
-/// The runtime collaborators the integrator supplies to [`build`].
+/// The runtime collaborators the gateway supplies to [`build`].
 pub struct RuntimeSeams {
     /// The automation service behind the cron bridge (see [`automation::open_automation_port`]).
     pub automation: Arc<dyn AutomationRuntimePort>,

@@ -185,7 +185,8 @@ mod tests {
         );
         assert_eq!(metrics["knowledge"], serde_json::Value::Null);
         assert_eq!(metrics["worldModel"], serde_json::Value::Null);
-        // The inbox snapshot is productive (`ControlPlaneFigures`); rooms has no port yet.
+        // The inbox snapshot is productive (`ControlPlaneFigures`). `rooms` stays null:
+        // agent rooms are gone, the field is kept for the wire format.
         assert!(metrics["inbox"].is_object());
         assert_eq!(metrics["rooms"], serde_json::Value::Null);
         assert_eq!(metrics["vectorNodeCount"], -1);

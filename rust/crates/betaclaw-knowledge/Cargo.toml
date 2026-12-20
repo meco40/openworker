@@ -26,3 +26,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 betaclaw-world-model = { path = "../betaclaw-world-model", features = ["test-support"] }
+
+[lints]
+workspace = true

@@ -123,7 +123,7 @@ entfernt. Die Suche des PostgreSQL-Memory-Clients ist lexikalisch.
 
 ## 6. Operative Befehle
 
-Die Befehle laufen als Unterbefehle von `betaclaw-scheduler` (`scripts/rust-scheduler-ops.mjs`, Quelle `rust/crates/betaclaw-gateway/src/world_model_ops/`). Namen und Flags sind unverändert.
+Die Befehle laufen als Unterbefehle von `betaclaw-scheduler` (`scripts/rust-scheduler-ops.mjs`, Quelle `rust/crates/betaclaw-ops/src/`, `knowledge-ingest` in `rust/crates/betaclaw-gateway/src/world_model_ops/`). Namen und Flags sind unverändert.
 
 ```bash
 npm run memory:reset

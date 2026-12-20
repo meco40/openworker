@@ -29,7 +29,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
 use super::{connect_lazy_executor, connect_url, env_or, iso_now, js_number, load_config};
-use crate::families::master::automation::UnwiredPromptRunner;
+use betaclaw_core::automation::service::UnwiredPromptRunner;
 
 /// The scenarios of `all`, in the order of the script.
 const ALL_SCENARIOS: [&str; 3] = ["postgres-outage", "scheduler-restart", "duplicate-webhook"];

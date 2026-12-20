@@ -200,7 +200,7 @@ pub(crate) fn assemble(
     })
 }
 
-/// Every route of the family. The integrator merges this into the gateway router
+/// Every route of the family. The gateway merges this into the gateway router
 /// and attaches `Extension(Arc::new(services))`.
 pub fn router() -> Router<SharedState> {
     Router::new()

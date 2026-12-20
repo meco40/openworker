@@ -18,7 +18,7 @@
 //! - The node-process listing runs `ps` on Linux and `Get-CimInstance` on Windows,
 //!   with the 1.2 s timeout of the TypeScript probe.
 //!
-//! Wiring: [`RustDiagnostics::open`] builds the port. The integrator assigns it to
+//! Wiring: [`RustDiagnostics::open`] builds the port. The gateway assigns it to
 //! `Services::diagnostics`; this file does not change `Services` or the router.
 
 use std::collections::HashMap;

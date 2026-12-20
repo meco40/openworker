@@ -24,9 +24,9 @@ use betaclaw_core::knowledge::sqlite_knowledge_repository::{
 };
 use rusqlite::types::Value;
 
-use super::reconcile::open_readonly;
-use super::{js_number, messages_db_path, process_env, sql_text};
 use crate::knowledge_runtime::IngestionPass;
+use betaclaw_ops::reconcile::open_readonly;
+use betaclaw_ops::{js_number, messages_db_path, process_env, sql_text};
 
 const DEFAULT_LIMIT: i64 = 200;
 const DEFAULT_CONCURRENCY: usize = 4;

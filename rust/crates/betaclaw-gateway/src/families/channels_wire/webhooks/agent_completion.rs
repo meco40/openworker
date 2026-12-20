@@ -74,7 +74,7 @@ pub(super) async fn agent_completion_post(
         .env
         .get("DATABASE_PATH")
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| state.migrations.paths.mission_control.clone());
+        .unwrap_or_else(|| state.db_paths.mission_control.clone());
     let Ok(conn) = rusqlite::Connection::open(&db_path) else {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,

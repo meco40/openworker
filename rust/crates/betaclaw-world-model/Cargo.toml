@@ -28,3 +28,6 @@ uuid = { workspace = true }
 [features]
 # Exposes `world_model::db::testing` to the tests of dependent crates.
 test-support = []
+
+[lints]
+workspace = true

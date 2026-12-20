@@ -13,7 +13,8 @@
 //! subcommand the binary runs the scheduler as before.
 //!
 //! The other one-shot subcommands are Phase 3 ports of the operations scripts, implemented
-//! in `betaclaw_gateway::world_model_ops`: `provision-roles [--apply]`, `verify-rls`,
+//! in `betaclaw_ops`, `knowledge-ingest` in `betaclaw_gateway::world_model_ops`:
+//! `provision-roles [--apply]`, `verify-rls`,
 //! `reconcile`, `backfill`, `workspaces-cleanup`,
 //! `attachments-consistency`, `knowledge-ingest`, `memory-reset`,
 //! `memory-backfill-channel-scope` and `drill`. `drill-lease-child` is
@@ -38,6 +39,7 @@ use betaclaw_core::world_model::role_provisioning::{provision_roles, RolePasswor
 use betaclaw_gateway::scheduler_runtime::start_scheduler_runtime;
 use betaclaw_gateway::state::GatewayRuntime;
 use betaclaw_gateway::world_model_ops;
+use betaclaw_ops as ops;
 
 /// How long the one-shot command waits for a connection (`connectionTimeoutMillis`
 /// of the provisioning script).
@@ -61,32 +63,26 @@ async fn main() {
             exit_on_error(run_provision_roles(rest).await);
             return;
         }
-        Some("verify-rls") => std::process::exit(world_model_ops::verify_rls::run(rest).await),
-        Some("reconcile") => std::process::exit(world_model_ops::reconcile::run(rest).await),
-        Some("backfill") => std::process::exit(world_model_ops::backfill::run(rest).await),
-        Some("workspaces-cleanup") => {
-            std::process::exit(world_model_ops::workspaces::run(rest).await)
-        }
-        Some("attachments-consistency") => {
-            std::process::exit(world_model_ops::attachments::run(rest).await)
-        }
+        Some("verify-rls") => std::process::exit(ops::verify_rls::run(rest).await),
+        Some("reconcile") => std::process::exit(ops::reconcile::run(rest).await),
+        Some("backfill") => std::process::exit(ops::backfill::run(rest).await),
+        Some("workspaces-cleanup") => std::process::exit(ops::workspaces::run(rest).await),
+        Some("attachments-consistency") => std::process::exit(ops::attachments::run(rest).await),
         Some("knowledge-ingest") => {
             // The pass logs its warnings like the scheduler does.
             init_cli_tracing();
             std::process::exit(world_model_ops::knowledge_ingest::run(rest).await)
         }
-        Some("memory-reset") => std::process::exit(world_model_ops::memory_reset::run(rest).await),
+        Some("memory-reset") => std::process::exit(ops::memory_reset::run(rest).await),
         Some("memory-backfill-channel-scope") => {
-            std::process::exit(world_model_ops::memory_backfill_channel_scope::run(rest).await)
+            std::process::exit(ops::memory_backfill_channel_scope::run(rest).await)
         }
         Some("drill") => {
             // The scenarios log their degradation warnings like the scheduler does.
             init_cli_tracing();
-            std::process::exit(world_model_ops::drill::run(rest).await)
+            std::process::exit(ops::drill::run(rest).await)
         }
-        Some("drill-lease-child") => {
-            std::process::exit(world_model_ops::drill::lease_child(rest).await)
-        }
+        Some("drill-lease-child") => std::process::exit(ops::drill::lease_child(rest).await),
         // A mistyped subcommand must not start the scheduler and its workers.
         Some(other) if !other.starts_with('-') => {
             eprintln!("unknown subcommand `{other}`; {USAGE}");

@@ -170,7 +170,8 @@ counterpart.
   covers the need. Check `rust/Cargo.toml` first.
 - The domains live in separate workspace crates (`rust/crates/betaclaw-*`, layered
   base → model-hub → store → world-model → memory → knowledge/skills → channels,
-  with master and features beside them). `betaclaw-core` is a facade that
+  with master and features beside them; `betaclaw-ops` holds the scheduler's
+  operations subcommands beside the gateway). `betaclaw-core` is a facade that
   re-exports them as `betaclaw_core::<module>`; the gateway imports through it.
   Each crate's `lib.rs` re-exports its sibling modules, so `crate::<module>` paths
   keep working. Put new code in the lowest crate that owns the domain and never

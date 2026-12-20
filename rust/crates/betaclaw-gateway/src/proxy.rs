@@ -32,7 +32,6 @@ use betaclaw_core::auth::policy::CLIENT_LOOPBACK_HEADER;
 use crate::auth_gate::auth_gate_middleware;
 #[cfg(debug_assertions)]
 mod avatar_preview;
-use crate::families::cutover::ProxyFallback;
 use crate::routes;
 use crate::state::SharedState;
 
@@ -79,12 +78,6 @@ pub(crate) fn build_router_with_env(
         published,
         local_proxy.then_some(state.config.port),
     );
-    // Fallback for families that are switched to the proxy. The cutover gate reads it
-    // from the request.
-    let proxy = ProxyFallback::new({
-        let state = state.clone();
-        move |request: Request| proxy_to_upstream(State(state.clone()), request)
-    });
     let router = Router::new()
         // Infrastructure endpoint. Deliberately outside `/api` so it cannot be
         // confused with the public API contract.
@@ -94,10 +87,8 @@ pub(crate) fn build_router_with_env(
         // reviewable at a glance; see docs/RUST_MIGRATION.md.
         .merge(routes::router())
         .fallback(crate::static_ui::static_fallback)
-        // Family services and the cutover switch. The layers wrap every route merged
-        // above, so they are attached after the merge.
-        .layer(Extension(state.cutover.clone()))
-        .layer(Extension(proxy))
+        // Family services. The layers wrap every route merged above, so they are
+        // attached after the merge.
         .layer(Extension(state.master.clone()))
         .layer(Extension(state.skills.clone()))
         .layer(Extension(state.stats.clone()))

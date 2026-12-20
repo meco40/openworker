@@ -3,7 +3,7 @@
 //!
 //! Every port is wired to a production type (the adapter modules below).
 //!
-//! The integrator calls [`build`] once and hands [`Services::inbound`] to
+//! The gateway calls [`build`] once and hands [`Services::inbound`] to
 //! `channels_wire::build`. The chat routes stay in `channels_wire`; this family has
 //! no router.
 

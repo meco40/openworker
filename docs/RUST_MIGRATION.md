@@ -330,6 +330,33 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
   jedes Gespräch.
   Container-Lauf danach 3.618 bestanden, 0 fehlgeschlagen, 6 ignoriert: fünf Room-Tests
   entfallen, ein Migrationstest kommt hinzu.
+- **Migrationsgerüst entfernt.** `families/cutover` (296 Zeilen, `BETACLAW_RUST_FAMILIES`)
+  schaltete einzelne Routen-Familien an den TS-Proxy zurück. Das TS-Backend gibt es nicht
+  mehr, die Familien hängen jetzt direkt am Router. `families/migrations_wire` war eine
+  Hülle um `migrate_for_startup`; `AppState` ruft es direkt auf und hält `db_paths`.
+  Kommentare aus der Agenten-Verdrahtung („the integrator“, „wiring agent“) nennen jetzt
+  den Gateway, der veraltete Modul-Doc von `control_plane_port.rs` ist korrigiert. Die
+  `Port of`-Header bleiben nach Regel als Historie.
+- **Workspace-Lints.** `[workspace.lints]` verbietet `unsafe_code` und lehnt `dbg!` und
+  `todo!` ab; jede Crate übernimmt sie mit `[lints] workspace = true`.
+- **SQLite ohne Worker-Stillstand.** `db::blocking` (Basis-Crate) führt synchrone
+  SQLite-Arbeit auf einem Multi-Thread-Runtime in `block_in_place` aus, sonst direkt. Der
+  Chat-Store (`MessagesRepo::with_store`) und beide Inbox-Abfragen (HTTP und WS) laufen
+  darüber. Die Postgres-Brücke `drive_sync` nutzt denselben Weg; im Produktivcode sind es
+  12 Aufrufe, nicht 180 (die übrigen stehen in Tests).
+- **Doppelte Ingest-Quittung ist 409.** Ein paralleler Request mit derselben
+  Idempotenz-ID scheiterte am UNIQUE-Constraint und bekam 400, weil die Route den
+  Fehlertext nach „Duplicate…“ durchsuchte (schon in TS so). `store_ingest` liefert jetzt
+  `IngestFailure::Duplicate`; neuer Test `a_racing_duplicate_receipt_is_a_duplicate`.
+- **Tests aus Riesen-Dateien ausgelagert.** `memory/service.rs` (4.916 auf 2.758 Zeilen),
+  `memory/postgres.rs`, `memory/sqlite/repository.rs`, `model_hub/service/embedding.rs`,
+  `providers/xai.rs` und `providers/anthropic.rs` binden ihre Tests mit
+  `#[path = "…_tests.rs"]` ein, wie `messages_store/repository_tests.rs`.
+- **Neue Crate `betaclaw-ops`.** Die Ops-Unterbefehle des Schedulers (verify-rls,
+  reconcile, backfill, workspaces, attachments, drill, memory-reset,
+  memory-backfill-channel-scope) liegen nicht mehr im Gateway. `knowledge-ingest` braucht den
+  Gateway-Zustand und bleibt dort. `UnwiredPromptRunner` gab es zweimal; es liegt jetzt
+  einmal in `automation::service` neben dem Trait.
 - **Aufräumen.** `channels_wire/webhooks.rs` ist geteilt: `webhooks/whatsapp.rs`,
   `webhooks/agent_completion.rs` und `webhooks/tests.rs`. Die selbst geschriebene
   HMAC-SHA256 ist durch `model_hub::oauth::hmac_sha256` ersetzt.

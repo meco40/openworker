@@ -301,6 +301,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "betaclaw-core",
+ "betaclaw-ops",
  "bytes",
  "futures-util",
  "http",
@@ -408,6 +409,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "betaclaw-ops"
+version = "0.1.0"
+dependencies = [
+ "betaclaw-core",
+ "rusqlite",
+ "sad-chrono",
+ "serde",
+ "serde_json",
  "tokio",
  "uuid",
 ]

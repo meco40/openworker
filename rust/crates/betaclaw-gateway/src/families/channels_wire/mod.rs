@@ -3,7 +3,7 @@
 //!
 //! Ports `src/server/channels/pairing/*`, the attachment and delete parts of
 //! `src/server/channels/messages/*`, `src/server/channels/inbound/normalizers.ts`
-//! and `src/server/channels/webhookAuth.ts`. The integrator calls [`build`] once and
+//! and `src/server/channels/webhookAuth.ts`. The gateway calls [`build`] once and
 //! attaches the result as `Extension<Arc<Services>>`.
 //!
 //! Outside this family: `GET /api/channels/messages` (in `routes::messages`), and
@@ -130,7 +130,7 @@ pub fn build(
     })
 }
 
-/// The family's routes. The integrator attaches the services with
+/// The family's routes. The gateway attaches the services with
 /// `.layer(Extension(Arc::new(services)))`.
 pub fn router() -> Router<SharedState> {
     Router::new()

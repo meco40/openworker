@@ -291,7 +291,8 @@ impl MessagesPorts {
 
 impl InboxStore for MessagesPorts {
     fn list_inbox(&self, input: InboxListInput<'_>) -> Result<InboxListResult, HandlerError> {
-        self.messages()?.list_inbox(&input).map_err(store_error)
+        let store = self.messages()?;
+        betaclaw_core::db::blocking(|| store.list_inbox(&input)).map_err(store_error)
     }
 }
 
