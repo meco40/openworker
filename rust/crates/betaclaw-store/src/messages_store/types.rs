@@ -110,8 +110,6 @@ pub enum ChannelType {
     WebChat,
     #[serde(rename = "iMessage")]
     IMessage,
-    #[serde(rename = "AgentRoom")]
-    AgentRoom,
 }
 
 impl ChannelType {
@@ -123,7 +121,6 @@ impl ChannelType {
             ChannelType::Discord => "Discord",
             ChannelType::WebChat => "WebChat",
             ChannelType::IMessage => "iMessage",
-            ChannelType::AgentRoom => "AgentRoom",
         }
     }
 
@@ -135,7 +132,6 @@ impl ChannelType {
             "Discord" => Some(ChannelType::Discord),
             "WebChat" => Some(ChannelType::WebChat),
             "iMessage" => Some(ChannelType::IMessage),
-            "AgentRoom" => Some(ChannelType::AgentRoom),
             _ => None,
         }
     }

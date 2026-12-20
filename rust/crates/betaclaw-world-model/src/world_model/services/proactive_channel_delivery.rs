@@ -110,14 +110,13 @@ pub type DeliverOutbound = Arc<
 pub type Clock = Arc<dyn Fn() -> String + Send + Sync>;
 
 /// `Object.values(ChannelType)` (`:82`).
-const CHANNEL_TYPE_VALUES: [ChannelType; 7] = [
+const CHANNEL_TYPE_VALUES: [ChannelType; 6] = [
     ChannelType::WhatsApp,
     ChannelType::Telegram,
     ChannelType::Slack,
     ChannelType::Discord,
     ChannelType::WebChat,
     ChannelType::IMessage,
-    ChannelType::AgentRoom,
 ];
 
 /// `Number.MAX_SAFE_INTEGER` (`:75`).

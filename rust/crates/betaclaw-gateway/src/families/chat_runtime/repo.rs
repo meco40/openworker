@@ -190,14 +190,6 @@ impl MessageRepositoryPort for MessagesRepo {
         self.run(|s| s.update_persona_id(id, persona_id, user_id))
     }
 
-    fn is_agent_room_conversation(
-        &self,
-        id: &str,
-        user_id: Option<&str>,
-    ) -> Result<bool, PortError> {
-        self.run(|s| s.is_agent_room_conversation(id, user_id))
-    }
-
     fn get_channel_binding(
         &self,
         user_id: &str,

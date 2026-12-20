@@ -71,7 +71,6 @@ pub fn channel_binding(user_id: &str, channel: &str, persona_id: &str) -> Channe
 pub struct FakeRepo {
     pub conversations: Vec<Conversation>,
     pub messages: Vec<StoredMessage>,
-    pub agent_room_ids: Vec<String>,
     /// Channel key (`ChannelType::as_str`) to persona id.
     pub bindings: Mutex<HashMap<String, String>>,
     pub seen_user_ids: Mutex<Vec<String>>,
@@ -219,14 +218,6 @@ impl MessageRepositoryPort for FakeRepo {
             .unwrap()
             .push((id.to_string(), persona_id.map(str::to_string)));
         Ok(())
-    }
-
-    fn is_agent_room_conversation(
-        &self,
-        id: &str,
-        _user_id: Option<&str>,
-    ) -> Result<bool, PortError> {
-        Ok(self.agent_room_ids.iter().any(|room| room == id))
     }
 
     fn get_channel_binding(

@@ -41,8 +41,6 @@ pub struct MemorySaveParams<'a> {
     pub content: &'a str,
     pub platform: ChannelType,
     pub external_chat_id: &'a str,
-    /// TS default `true`. Legacy private conversations turn it off.
-    pub memory_enabled: bool,
 }
 
 /// `{ saved, message? }`.
@@ -69,14 +67,6 @@ pub async fn handle_memory_save(
         });
     };
 
-    if !params.memory_enabled {
-        return reply_only(
-            sink,
-            params,
-            "Memory-Speicherung ist für diese Unterhaltung deaktiviert.",
-        )
-        .await;
-    }
     if memory_content.is_empty() {
         return reply_only(
             sink,
@@ -181,7 +171,6 @@ mod tests {
             content,
             platform: ChannelType::WebChat,
             external_chat_id: "web-1",
-            memory_enabled: true,
         }
     }
 
@@ -309,18 +298,5 @@ mod tests {
             sink.sent()[0].content,
             "⚠️ Memory konnte nicht gespeichert werden."
         );
-    }
-
-    #[tokio::test]
-    async fn disabled_memory_explains_why_nothing_was_saved() {
-        let conv = conversation("conv-1", "user-1", Some("p-1"));
-        let sink = FakeSink::default();
-        let mut request = params(&conv, "Speichere ab: Milch");
-        request.memory_enabled = false;
-        let outcome = handle_memory_save(&FakeMemory::default(), &sink, request)
-            .await
-            .unwrap();
-        assert!(!outcome.saved);
-        assert!(sink.sent()[0].content.starts_with("Memory-Speicherung ist"));
     }
 }

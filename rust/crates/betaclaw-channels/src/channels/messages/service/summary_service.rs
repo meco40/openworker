@@ -17,7 +17,6 @@ use crate::channels::messages::service::execution::ports::PortResult;
 use crate::channels::messages::service::ports::{
     ChatEvents, ConversationWindowInput, ModelGateway, SummaryPort, SummaryRefreshedEvent,
 };
-use crate::channels::messages::service::routing::model_routing::is_agent_room_conversation_record;
 use crate::channels::messages::service::utils::js_regex::suffix_utf16;
 use crate::messages_store::types::{now_iso, Conversation, StoredMessage};
 use crate::model_hub::service::types::DispatchWithFallbackOptions;
@@ -161,13 +160,6 @@ impl SummaryService {
         messages: &[StoredMessage],
         merged_summary: &str,
     ) {
-        let Ok(is_room) = is_agent_room_conversation_record(conversation, self.repo.as_ref())
-        else {
-            return;
-        };
-        if is_room {
-            return;
-        }
         let Some(persona_id) = conversation.persona_id.clone() else {
             return;
         };
@@ -348,9 +340,6 @@ mod tests {
         }
         fn create_conversation(&self, _: &NewConversation) -> PortResult<Conversation> {
             unimplemented!("not used by the summary service")
-        }
-        fn is_agent_room_conversation(&self, _: &str, _: Option<&str>) -> PortResult<bool> {
-            Ok(false)
         }
         fn update_model_override(&self, _: &str, _: Option<&str>, _: &str) -> PortResult<()> {
             unimplemented!("not used by the summary service")

@@ -3,8 +3,8 @@
 //! maintenance and command modules use them. The SQLite/PostgreSQL store (`messages_store/`, S3)
 //! and the session manager implement these traits.
 //!
-//! The TS optional methods (`getMessage?`, `deleteMessage?`, `isAgentRoomConversation?`,
-//! `getChannelBinding?`, `updateChannelBindingPersona?`) have default bodies that return the value
+//! The TS optional methods (`getMessage?`, `deleteMessage?`, `getChannelBinding?`,
+//! `updateChannelBindingPersona?`) have default bodies that return the value
 //! the TS guard returns when the method is missing.
 
 use serde_json::{Map, Value};
@@ -102,15 +102,6 @@ pub trait MessageRepositoryPort: Send + Sync {
         persona_id: Option<&str>,
         user_id: &str,
     ) -> Result<(), PortError>;
-
-    /// `isAgentRoomConversation?`: fehlt die Methode, gilt die Konversation nicht als Agent-Room.
-    fn is_agent_room_conversation(
-        &self,
-        _id: &str,
-        _user_id: Option<&str>,
-    ) -> Result<bool, PortError> {
-        Ok(false)
-    }
 
     /// `getChannelBinding?`: fehlt die Methode, existiert keine Bindung.
     fn get_channel_binding(

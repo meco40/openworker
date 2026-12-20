@@ -634,23 +634,6 @@ impl MessagesStore {
         self.projects()
             .set_conversation_project_guard_approved(conversation_id, user_id, approved)
     }
-
-    pub fn is_agent_room_conversation(
-        &self,
-        conversation_id: &str,
-        user_id: Option<&str>,
-    ) -> Result<bool, MessageRepositoryError> {
-        let normalized_user_id = super::types::scoped_user_id(user_id);
-        // Old rooms may be linked to ordinary chats. Keep them out of memory.
-        self.connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_room_swarms
-             WHERE conversation_id = ?1 AND (?2 IS NULL OR user_id = ?2))",
-                rusqlite::params![conversation_id.trim(), normalized_user_id],
-                |row| row.get(0),
-            )
-            .map_err(Into::into)
-    }
 }
 
 /// `MESSAGES_DB_PATH || '.local/messages.db'`, with the relative part anchored at

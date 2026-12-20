@@ -167,7 +167,6 @@ mod tests {
     fn ui_allow_lists_match_the_shared_schema() {
         assert_eq!(ALLOWED_UI_DEFAULT_VIEWS.len(), 17);
         assert!(is_allowed_ui_default_view("dashboard"));
-        assert!(!is_allowed_ui_default_view("agent-room"));
         assert!(!is_allowed_ui_default_view("nope"));
         assert!(is_allowed_ui_density("compact"));
         assert!(!is_allowed_ui_density("cozy"));

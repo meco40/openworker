@@ -23,8 +23,8 @@
 //! proactive and security stores: each of them resolves
 //! `<OWN_STORE>_DB_PATH || MESSAGES_DB_PATH || '.local/messages.db'`. The same
 //! SQLite file therefore carries this store's seven tables *and* the tables of
-//! the slices S5, S7 and S12. That is why this module only ever adds, never
-//! drops, and why it tolerates foreign tables it does not know.
+//! the slices S5, S7 and S12. That is why this module tolerates foreign tables it
+//! does not know and only drops a table of its own (`agent_room_swarms`, version 2).
 
 use std::collections::HashMap;
 
@@ -213,31 +213,6 @@ pub fn run_migrations(connection: &Connection) -> rusqlite::Result<()> {
     "#,
     )?;
 
-    connection.execute_batch(
-        r#"
-    CREATE TABLE IF NOT EXISTS agent_room_swarms (
-      id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-      user_id TEXT NOT NULL,
-      session_id TEXT,
-      title TEXT NOT NULL,
-      task TEXT NOT NULL,
-      lead_persona_id TEXT NOT NULL,
-      units_json TEXT NOT NULL,
-      status TEXT NOT NULL,
-      current_phase TEXT NOT NULL,
-      consensus_score INTEGER NOT NULL DEFAULT 0,
-      hold_flag INTEGER NOT NULL DEFAULT 0,
-      artifact_json TEXT NOT NULL DEFAULT '',
-      artifact_history_json TEXT NOT NULL DEFAULT '[]',
-      friction_json TEXT NOT NULL DEFAULT '{}',
-      last_seq INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    "#,
-    )?;
-
     if !has_column(connection, "conversations", "user_id")? {
         connection.execute_batch("ALTER TABLE conversations ADD COLUMN user_id TEXT")?;
         connection.execute(
@@ -327,37 +302,6 @@ pub fn run_migrations(connection: &Connection) -> rusqlite::Result<()> {
     "#,
     )?;
 
-    connection.execute_batch(
-        r#"
-    CREATE INDEX IF NOT EXISTS idx_agent_room_swarms_user_updated
-      ON agent_room_swarms (user_id, updated_at DESC);
-    "#,
-    )?;
-
-    connection.execute_batch(
-        r#"
-    CREATE INDEX IF NOT EXISTS idx_agent_room_swarms_conversation_updated
-      ON agent_room_swarms (conversation_id, updated_at DESC);
-    "#,
-    )?;
-
-    connection.execute_batch(
-        r#"
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_room_swarms_session_unique
-      ON agent_room_swarms (session_id)
-      WHERE session_id IS NOT NULL;
-    "#,
-    )?;
-
-    // ─── Additive migrations: agent_room_swarms v2 columns ───
-    for (column, definition) in ADDITIVE_SWARM_COLUMNS {
-        if !has_column(connection, "agent_room_swarms", column)? {
-            connection.execute_batch(&format!(
-                "ALTER TABLE agent_room_swarms ADD COLUMN {definition};"
-            ))?;
-        }
-    }
-
     // ─── FTS5 full-text search on messages ───────────────────
 
     connection.execute_batch(
@@ -400,7 +344,74 @@ pub fn run_migrations(connection: &Connection) -> rusqlite::Result<()> {
 
     // Rebuild FTS index for any existing rows inserted before triggers existed.
     // 'rebuild' is idempotent — it truncates and re-indexes from the content table.
-    migrate_fts_rebuild(connection)
+    migrate_fts_rebuild(connection)?;
+
+    migrate_remove_agent_rooms_v2(connection)
+}
+
+/// The tables that hold rows of one conversation, deleted with a retired agent room.
+/// The knowledge tables live in this file only when it is the shared fallback store.
+const ROOM_ROW_TABLES: [&str; 7] = [
+    "messages",
+    "conversation_context",
+    "conversation_project_state",
+    "knowledge_ingestion_checkpoints",
+    "knowledge_episodes",
+    "knowledge_meeting_ledger",
+    "knowledge_retrieval_audit",
+];
+
+fn table_exists(connection: &Connection, table: &str) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        params![table],
+        |row| row.get(0),
+    )
+}
+
+/// Agent rooms are retired. Version 2 deletes the room conversations with their
+/// messages, context, project state and knowledge rows, and drops `agent_room_swarms`.
+/// A swarm row that pointed at an ordinary chat goes with the table; the chat stays.
+fn migrate_remove_agent_rooms_v2(connection: &Connection) -> rusqlite::Result<()> {
+    let tx = connection.unchecked_transaction()?;
+    let applied: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages_store_migrations WHERE version = 2)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !applied {
+        tx.execute_batch(
+            "CREATE TEMP TABLE retired_rooms AS
+               SELECT id FROM conversations
+               WHERE LOWER(TRIM(channel_type)) IN ('agentroom', 'agent-room', 'agent_room');",
+        )?;
+        let rooms: i64 = tx.query_row("SELECT COUNT(*) FROM temp.retired_rooms", [], |row| {
+            row.get(0)
+        })?;
+        if rooms > 0 {
+            // The delete trigger removes each message from the external-content index,
+            // so the index must match `messages` first. Its row count cannot show that.
+            tx.execute_batch("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")?;
+        }
+        for table in ROOM_ROW_TABLES {
+            if table_exists(&tx, table)? {
+                tx.execute(
+                    &format!(
+                        "DELETE FROM {table} WHERE conversation_id IN (SELECT id FROM temp.retired_rooms)"
+                    ),
+                    [],
+                )?;
+            }
+        }
+        tx.execute_batch(
+            "DROP TABLE IF EXISTS agent_room_swarms;
+             DELETE FROM conversations WHERE id IN (SELECT id FROM temp.retired_rooms);
+             DROP TABLE temp.retired_rooms;
+             INSERT INTO messages_store_migrations (version, name)
+             VALUES (2, 'remove_agent_rooms');",
+        )?;
+    }
+    tx.commit()
 }
 
 /// Existing conversations remain personal. Never infer ownership from an
@@ -469,28 +480,6 @@ fn migrate_master_workspaces_v1(connection: &Connection) -> rusqlite::Result<()>
     tx.commit()
 }
 
-/// `ALTER TABLE agent_room_swarms` ladder from `migrations/index.ts:250-269`,
-/// in source order.
-const ADDITIVE_SWARM_COLUMNS: &[(&str, &str)] = &[
-    (
-        "current_deploy_command_id",
-        "current_deploy_command_id TEXT",
-    ),
-    (
-        "search_enabled",
-        "search_enabled INTEGER NOT NULL DEFAULT 0",
-    ),
-    ("swarm_template", "swarm_template TEXT"),
-    (
-        "pause_between_phases",
-        "pause_between_phases INTEGER NOT NULL DEFAULT 0",
-    ),
-    (
-        "phase_buffer_json",
-        "phase_buffer_json TEXT NOT NULL DEFAULT '[]'",
-    ),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -544,8 +533,7 @@ mod tests {
     /// migration declares, and `better-sqlite3` on the TypeScript side produces
     /// the same four. [`table_names`] filters them out so this constant stays a
     /// statement about what `runMigrations` itself creates.
-    const OWNED_TABLES: [&str; 10] = [
-        "agent_room_swarms",
+    const OWNED_TABLES: [&str; 9] = [
         "channel_bindings",
         "channel_credentials",
         "conversation_context",
@@ -568,9 +556,6 @@ mod tests {
         assert_eq!(
             index_names(&connection),
             vec![
-                "idx_agent_room_swarms_conversation_updated",
-                "idx_agent_room_swarms_session_unique",
-                "idx_agent_room_swarms_user_updated",
                 "idx_channel_bindings_user_updated",
                 "idx_conv_external",
                 "idx_conv_external_user",
@@ -615,34 +600,57 @@ mod tests {
                 "client_message_id",
             ]
         );
-        assert_eq!(
-            column_names(&connection, "agent_room_swarms"),
-            vec![
-                "id",
-                "conversation_id",
-                "user_id",
-                "session_id",
-                "title",
-                "task",
-                "lead_persona_id",
-                "units_json",
-                "status",
-                "current_phase",
-                "consensus_score",
-                "hold_flag",
-                "artifact_json",
-                "artifact_history_json",
-                "friction_json",
-                "last_seq",
-                "created_at",
-                "updated_at",
-                "current_deploy_command_id",
-                "search_enabled",
-                "swarm_template",
-                "pause_between_phases",
-                "phase_buffer_json",
-            ]
-        );
+    }
+
+    /// Version 2 deletes the retired agent rooms with their rows and drops the swarm
+    /// table. An ordinary chat a swarm row pointed at stays, with its messages.
+    #[test]
+    fn remove_agent_rooms_v2_deletes_the_rooms_and_keeps_ordinary_chats() {
+        let db = open(OpenOptions::new(":memory:")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE conversations (
+                id TEXT PRIMARY KEY, channel_type TEXT NOT NULL, external_chat_id TEXT,
+                user_id TEXT NOT NULL, title TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+             );
+             CREATE TABLE messages (
+                id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+                seq INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+                platform TEXT NOT NULL, external_msg_id TEXT, sender_name TEXT, metadata TEXT,
+                created_at TEXT NOT NULL
+             );
+             CREATE TABLE agent_room_swarms (
+                id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL
+             );
+             INSERT INTO conversations VALUES
+                ('room', 'AgentRoom', NULL, 'u1', 'Raum', 't0', 't1'),
+                ('linked', 'WebChat', 'w', 'u1', 'Chat', 't0', 't1');
+             INSERT INTO messages (id, conversation_id, role, content, platform, created_at) VALUES
+                ('m1', 'room', 'agent', 'swarm output', 'AgentRoom', 't0'),
+                ('m2', 'linked', 'user', 'hallo', 'WebChat', 't0');
+             INSERT INTO agent_room_swarms VALUES ('s1', 'linked', 'u1');",
+        )
+        .unwrap();
+
+        run_migrations(&db).unwrap();
+        run_migrations(&db).unwrap();
+
+        let ids = |sql: &str| -> Vec<String> {
+            let mut statement = db.prepare(sql).unwrap();
+            let rows = statement.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(ids("SELECT id FROM conversations ORDER BY id"), ["linked"]);
+        assert_eq!(ids("SELECT id FROM messages ORDER BY id"), ["m2"]);
+        assert!(!table_exists(&db, "agent_room_swarms").unwrap());
+        let fts: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'swarm'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(fts, 0, "the deleted room message left the search index");
     }
 
     #[test]
@@ -673,7 +681,7 @@ mod tests {
         run_migrations(&connection).expect("third");
 
         assert_eq!(table_names(&connection), OWNED_TABLES);
-        assert_eq!(index_names(&connection).len(), 14);
+        assert_eq!(index_names(&connection).len(), 11);
         let triggers: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'messages_%'",

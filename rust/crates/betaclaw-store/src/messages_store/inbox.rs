@@ -167,12 +167,6 @@ impl<'a> InboxQueries<'a> {
             LIMIT 1
           )
         WHERE c.user_id = ?1
-          AND LOWER(TRIM(c.channel_type)) NOT IN ('agentroom', 'agent-room', 'agent_room')
-          AND NOT EXISTS (
-            SELECT 1
-            FROM agent_room_swarms s
-            WHERE s.conversation_id = c.id AND s.user_id = c.user_id
-          )
           AND (?2 = '' OR LOWER(c.channel_type) = ?3)
           AND (?4 = '' OR LOWER(c.title) LIKE ?5 OR LOWER(COALESCE(lm.content, '')) LIKE ?6)
           AND (
@@ -257,12 +251,6 @@ impl<'a> InboxQueries<'a> {
           )
         WHERE c.id = ?1
           AND c.user_id = ?2
-          AND LOWER(TRIM(c.channel_type)) NOT IN ('agentroom', 'agent-room', 'agent_room')
-          AND NOT EXISTS (
-            SELECT 1
-            FROM agent_room_swarms s
-            WHERE s.conversation_id = c.id AND s.user_id = c.user_id
-          )
         LIMIT 1
         ",
         )?;

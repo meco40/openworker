@@ -16,20 +16,15 @@ pub struct EvidenceReply {
     pub metadata: Value,
 }
 
-/// `buildStrictEvidenceReply`. Returns `None` unless memory is enabled, the
-/// conversation has a persona, and strict evidence recall is on
-/// (`strict_enabled`).
+/// `buildStrictEvidenceReply`. Returns `None` unless the conversation has a
+/// persona and strict evidence recall is on (`strict_enabled`).
 pub async fn build_strict_evidence_reply<M: RecallMemory>(
     memory: &M,
     conversation: &Conversation,
     user_input: &str,
-    is_memory_enabled: bool,
     chat_hits: &[StoredMessage],
     strict_enabled: bool,
 ) -> Option<EvidenceReply> {
-    if !is_memory_enabled {
-        return None;
-    }
     let persona_id = conversation.persona_id.as_deref()?;
     if !strict_enabled {
         return None;
@@ -91,18 +86,13 @@ mod tests {
         let memory = FakeMemory::answering(Ok(no_memory()));
         let with_persona = conversation("WebChat", Some("p1"));
         assert!(
-            build_strict_evidence_reply(&memory, &with_persona, "x", false, &[], true)
-                .await
-                .is_none()
-        );
-        assert!(
-            build_strict_evidence_reply(&memory, &with_persona, "x", true, &[], false)
+            build_strict_evidence_reply(&memory, &with_persona, "x", &[], false)
                 .await
                 .is_none()
         );
         let personaless = conversation("WebChat", None);
         assert!(
-            build_strict_evidence_reply(&memory, &personaless, "x", true, &[], true)
+            build_strict_evidence_reply(&memory, &personaless, "x", &[], true)
                 .await
                 .is_none()
         );
@@ -125,16 +115,10 @@ mod tests {
             "Ich wollte Yoga",
             "2026-10-05T09:00:00.000Z",
         )];
-        let reply = build_strict_evidence_reply(
-            &memory,
-            &conv,
-            "Welche Übung wollte ich?",
-            true,
-            &hits,
-            true,
-        )
-        .await
-        .expect("reply");
+        let reply =
+            build_strict_evidence_reply(&memory, &conv, "Welche Übung wollte ich?", &hits, true)
+                .await
+                .expect("reply");
         assert!(reply
             .content
             .starts_with("Nach den belegbaren Erinnerungen"));
@@ -147,7 +131,7 @@ mod tests {
     async fn no_hits_yield_low_confidence_without_conflict_key() {
         let memory = FakeMemory::answering(Ok(no_memory()));
         let conv = conversation("WebChat", Some("p1"));
-        let reply = build_strict_evidence_reply(&memory, &conv, "Pizza", true, &[], true)
+        let reply = build_strict_evidence_reply(&memory, &conv, "Pizza", &[], true)
             .await
             .expect("reply");
         assert_eq!(reply.metadata["confidence"], "low");

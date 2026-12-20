@@ -588,7 +588,7 @@ fn build_outbox_handler_ports(
                     return Ok(None);
                 };
                 let outcome = match platform {
-                    ChannelType::WebChat | ChannelType::AgentRoom => return Ok(None),
+                    ChannelType::WebChat => return Ok(None),
                     ChannelType::Telegram => {
                         let persona_token = PersonaTelegramBotRegistry::open(&personas_db_path)
                             .ok()

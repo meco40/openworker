@@ -42,7 +42,7 @@ AGENT_V2_MAX_REQUESTS_PER_MINUTE=1000
 ### Before (Legacy)
 
 ```
-ws://localhost:3000/ws-agent-v2  → v2 Protocol (Agent-V2, Swarm, Commands)
+ws://localhost:3000/ws-agent-v2  → v2 Protocol (Agent-V2, Commands)
 ```
 
 ### After (v2-only)

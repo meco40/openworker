@@ -135,7 +135,6 @@ Rules:
 - Filtering runs before pagination.
 - Stable sort: `updatedAt DESC`, tie-breaker `conversationId DESC`.
 - Cursor is based on `(updatedAt, conversationId)`.
-- Legacy Agent Room conversations and linked chats are excluded from inbox listing.
 - User context scoping is mandatory for every query.
 
 ---

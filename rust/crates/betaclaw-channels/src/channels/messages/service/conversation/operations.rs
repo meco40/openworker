@@ -88,7 +88,6 @@ mod tests {
     use crate::channels::messages::service::conversation::fakes::{
         conversation, FakeRepo, FakeSession,
     };
-    use crate::channels::messages::service::routing::model_routing::is_agent_room_conversation_record;
     use crate::messages_store::types::LEGACY_LOCAL_USER_ID;
 
     #[test]
@@ -110,26 +109,5 @@ mod tests {
             repo.seen_user_ids.lock().unwrap().clone(),
             vec![LEGACY_LOCAL_USER_ID.to_string()]
         );
-    }
-
-    #[test]
-    fn agent_room_channel_short_circuits_before_the_repository() {
-        let repo = FakeRepo::default();
-        let room = conversation("room-1", "user-1", None, "AgentRoom");
-
-        assert!(is_agent_room_conversation_record(&room, &repo).unwrap());
-    }
-
-    #[test]
-    fn agent_room_flag_of_the_repository_is_used_for_other_channels() {
-        let repo = FakeRepo {
-            agent_room_ids: vec!["c9".to_string()],
-            ..FakeRepo::default()
-        };
-        let web = conversation("c9", "user-1", None, "WebChat");
-        let other = conversation("c8", "user-1", None, "WebChat");
-
-        assert!(is_agent_room_conversation_record(&web, &repo).unwrap());
-        assert!(!is_agent_room_conversation_record(&other, &repo).unwrap());
     }
 }

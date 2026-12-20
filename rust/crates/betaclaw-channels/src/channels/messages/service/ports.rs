@@ -203,7 +203,6 @@ pub struct MemorySaveInput {
     pub content: String,
     pub platform: ChannelType,
     pub external_chat_id: String,
-    pub memory_enabled: bool,
 }
 
 /// Argument of `handleInferredShellQuestion` (`prepareDispatchStage.ts:94-111`).

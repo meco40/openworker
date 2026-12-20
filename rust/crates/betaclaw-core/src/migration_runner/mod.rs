@@ -574,7 +574,7 @@ mod tests {
         });
         assert_eq!(ledger(&paths.mission_control), typescript_ledger());
         let messages = Connection::open(&paths.messages).unwrap();
-        assert!(has_column(&messages, "agent_room_swarms", "swarm_template").unwrap());
+        assert!(has_column(&messages, "messages", "client_message_id").unwrap());
     }
 
     #[test]

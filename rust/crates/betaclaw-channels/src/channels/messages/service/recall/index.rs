@@ -18,7 +18,7 @@ use std::time::Instant;
 use futures_util::future::join;
 
 use crate::memory::service::{RecallMode, RecallRequest};
-use crate::messages_store::{ChannelType, Conversation, StoredMessage};
+use crate::messages_store::{Conversation, StoredMessage};
 
 use super::evidence::{build_strict_evidence_reply, EvidenceReply};
 use super::fusion::{fuse_recall_sources, RecallSourcesInput};
@@ -31,10 +31,6 @@ use crate::channels::messages::service::types::{
     MEMORY_RECALL_LIMIT,
 };
 
-/// Gate for "may memory be recalled in this conversation". The default is
-/// `channelType !== AGENT_ROOM`.
-type MemoryGate = Box<dyn Fn(&Conversation) -> bool + Send + Sync>;
-
 /// `RecallService`. `chat` is `None` where the TypeScript constructor leaves
 /// `searchMessages` undefined. The recall then returns no chat hits.
 pub struct RecallService<K, M, C> {
@@ -42,7 +38,6 @@ pub struct RecallService<K, M, C> {
     memory: M,
     chat: Option<C>,
     settings: RecallSettings,
-    memory_gate: Option<MemoryGate>,
 }
 
 impl<K, M, C> RecallService<K, M, C>
@@ -57,24 +52,6 @@ where
             memory,
             chat,
             settings,
-            memory_gate: None,
-        }
-    }
-
-    /// Replaces the default gate, as the `isMemoryEnabledForConversation`
-    /// constructor argument does.
-    pub fn with_memory_gate(
-        mut self,
-        gate: impl Fn(&Conversation) -> bool + Send + Sync + 'static,
-    ) -> Self {
-        self.memory_gate = Some(Box::new(gate));
-        self
-    }
-
-    fn is_memory_enabled(&self, conversation: &Conversation) -> bool {
-        match &self.memory_gate {
-            Some(gate) => gate(conversation),
-            None => conversation.channel_type != ChannelType::AgentRoom.as_str(),
         }
     }
 
@@ -84,9 +61,6 @@ where
         conversation: &Conversation,
         user_input: &str,
     ) -> Option<String> {
-        if !self.is_memory_enabled(conversation) {
-            return None;
-        }
         let persona_id = conversation.persona_id.as_deref()?;
         if !should_recall_memory_for_input(user_input) {
             return None;
@@ -159,13 +133,11 @@ where
         conversation: &Conversation,
         user_input: &str,
     ) -> Option<EvidenceReply> {
-        let memory_enabled = self.is_memory_enabled(conversation);
         let chat_hits = self.recall_from_chat(conversation, user_input);
         build_strict_evidence_reply(
             &self.memory,
             conversation,
             user_input,
-            memory_enabled,
             &chat_hits,
             self.settings.strict_evidence_enabled,
         )
@@ -252,24 +224,6 @@ mod tests {
         settings: RecallSettings,
     ) -> TestService {
         RecallService::new(knowledge, memory, Some(chat), settings)
-    }
-
-    fn default_service(memory: FakeMemory, chat: FakeChat) -> TestService {
-        service(FakeKnowledge::with_context(""), memory, chat, settings())
-    }
-
-    #[tokio::test]
-    async fn agent_room_has_no_recall() {
-        let svc = default_service(
-            FakeMemory::answering(Ok(no_memory())),
-            FakeChat::returning(vec![]),
-        );
-        let room = conversation("AgentRoom", Some("p1"));
-        assert_eq!(
-            svc.build_recall_context(&room, "Was haben wir gestern besprochen?")
-                .await,
-            None
-        );
     }
 
     #[tokio::test]

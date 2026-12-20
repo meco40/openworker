@@ -90,7 +90,6 @@ fn missing_database_is_created_with_the_full_schema() {
     assert_eq!(
         tables,
         vec![
-            "agent_room_swarms",
             "channel_bindings",
             "channel_credentials",
             "conversation_context",
@@ -548,67 +547,6 @@ fn the_default_webchat_conversation_is_a_singleton_per_user() {
         .get_default_webchat_conversation(Some("u-2"))
         .expect("other user");
     assert_ne!(other.id, first.id, "the default is per user");
-}
-
-#[test]
-fn the_inbox_hides_agent_room_conversations() {
-    let dir = TempDir::new("agent-room-hidden");
-    let store = open(&dir);
-
-    let plain = conversation(&store, Some("u-1"));
-    let room = store
-        .create_conversation(&CreateConversationInput {
-            channel_type: "AgentRoom",
-            title: Some("Room"),
-            user_id: Some("u-1"),
-            ..Default::default()
-        })
-        .expect("agent room conversation");
-
-    store
-        .connection()
-        .execute(
-            "INSERT INTO agent_room_swarms
-         (id, conversation_id, user_id, title, task, lead_persona_id, units_json,
-          status, current_phase, created_at, updated_at)
-         VALUES ('legacy', ?1, 'u-1', '', '', '', '[]', 'idle', 'analysis', '', '')",
-            [&plain.id],
-        )
-        .unwrap();
-    assert!(store
-        .is_agent_room_conversation(&plain.id, Some("u-1"))
-        .unwrap());
-    assert!(!store
-        .is_agent_room_conversation(&plain.id, Some("u-2"))
-        .unwrap());
-
-    let listed = store.list_conversations(50, Some("u-1")).expect("list");
-    assert!(
-        listed.iter().all(|item| item.id != plain.id),
-        "a conversation with a swarm is excluded: {listed:?}"
-    );
-    assert!(
-        listed.iter().all(|item| item.id != room.id),
-        "an AgentRoom channel type is excluded: {listed:?}"
-    );
-    assert!(
-        listed.is_empty(),
-        "both conversations are hidden in this fixture"
-    );
-
-    store
-        .connection()
-        .execute("DELETE FROM agent_room_swarms WHERE id = 'legacy'", [])
-        .unwrap();
-    let after = store.list_conversations(50, Some("u-1")).expect("list");
-    assert_eq!(
-        after
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![plain.id.as_str()],
-        "removing the swarm brings the plain conversation back"
-    );
 }
 
 // ─── Messages ──────────────────────────────────────────────────────────

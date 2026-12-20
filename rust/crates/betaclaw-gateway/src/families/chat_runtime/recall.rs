@@ -614,10 +614,11 @@ impl RecallPort for Recall {
                 };
                 use betaclaw_core::world_model::db::NormalizedScope;
                 let mut found = None;
-                if let Some(persona) = conversation.persona_id.as_ref().filter(|_| {
-                    conversation.channel_type != "AgentRoom"
-                        && should_recall_memory_for_input(&user_input)
-                }) {
+                if let Some(persona) = conversation
+                    .persona_id
+                    .as_ref()
+                    .filter(|_| should_recall_memory_for_input(&user_input))
+                {
                     let client = crate::hindsight::Hindsight::shared().map_err(super::failed)?;
                     let db = pg.executor().map_err(super::failed)?;
                     for user_id in memory_user_ids(&conversation) {
@@ -670,7 +671,7 @@ impl RecallPort for Recall {
     ) -> BoxFuture<'_, PortResult<Option<StrictRecallReply>>> {
         Box::pin(async move {
             if let Some(pg) = &self.canonical {
-                if !self.strict || conversation.channel_type == "AgentRoom" {
+                if !self.strict {
                     return Ok(None);
                 }
                 let Some(persona_id) = conversation.persona_id.clone() else {

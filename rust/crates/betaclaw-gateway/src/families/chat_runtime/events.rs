@@ -91,7 +91,7 @@ impl Outbound {
         let env = self.env.as_ref();
         let credentials = self.credentials.as_ref();
         let outcome = match platform {
-            ChannelType::WebChat | ChannelType::AgentRoom => Ok(None),
+            ChannelType::WebChat => Ok(None),
             ChannelType::Telegram => {
                 let options = TelegramTextOptions {
                     persona_token: persona_id.and_then(|id| self.persona_token(id)),
@@ -330,13 +330,9 @@ mod tests {
             .await
             .expect("no persona, nothing to bridge");
 
-        // Never forward WebChat or archived room messages to external channels.
+        // Never forward WebChat messages to external channels.
         assert!(events
             .deliver_outbound(ChannelType::WebChat, "w".into(), "x".into(), None)
-            .await
-            .is_ok());
-        assert!(events
-            .deliver_outbound(ChannelType::AgentRoom, "a".into(), "x".into(), None)
             .await
             .is_ok());
 

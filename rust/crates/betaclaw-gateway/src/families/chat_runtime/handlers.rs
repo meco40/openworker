@@ -72,7 +72,6 @@ async fn save_memory(
         content: &input.content,
         platform: input.platform,
         external_chat_id: &input.external_chat_id,
-        memory_enabled: input.memory_enabled,
     };
     let outcome = handle_memory_save(memory, &*send, params).await?;
     Ok(outcome.message)
@@ -163,7 +162,6 @@ mod tests {
                 content: "hallo".into(),
                 platform: ChannelType::WebChat,
                 external_chat_id: "web-h".into(),
-                memory_enabled: true,
             },
             Arc::new(NoSend),
         )
@@ -184,7 +182,6 @@ mod tests {
                 content: "Speichere ab: Max mag Kaffee".into(),
                 platform: ChannelType::WebChat,
                 external_chat_id: "web-h".into(),
-                memory_enabled: true,
             },
             Arc::new(StoreReply(repo.clone())),
         )

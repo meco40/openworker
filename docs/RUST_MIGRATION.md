@@ -319,8 +319,17 @@ fassen Memory, Knowledge und Stats an und gehören in S5 bis S7.
 - **Inline-Wissensaufnahme standardmäßig an.** `KNOWLEDGE_INLINE_INGESTION_ENABLED`
   ist ohne Wert `true`. Das wirkt nur bei eingeschalteter Knowledge-Schicht. Eine
   Zusammenfassung erreicht Episoden und Ledger dann sofort statt erst beim nächsten Loop.
-- **Agent-Room-Reste bleiben.** Sie halten alte Raum-Daten aus Inbox, Memory und Recall
-  heraus. Entfernen ginge nur zusammen mit einer Migration, die diese Daten löscht.
+- **Agent-Room-Reste entfernt.** Migration 2 des Messages-Stores
+  (`messages_store_migrations`, `remove_agent_rooms`) löscht Gespräche mit dem Kanal
+  `AgentRoom` samt Nachrichten, Kontext, Projektstand und Knowledge-Zeilen. Danach wirft
+  sie `agent_room_swarms` weg. Zuvor baut sie den FTS-Index einmal neu, sonst trifft der
+  Delete-Trigger fehlende Einträge. Ein normales Gespräch, auf das eine Swarm-Zeile zeigte,
+  bleibt erhalten. Entfallen sind die Filter in Inbox und Gesprächsliste,
+  `is_agent_room_conversation`, `ChannelType::AgentRoom` und die ganze
+  `memory_enabled`-Kette (Recall-Gate, Strict-Evidence, Memory-Save). Memory gilt jetzt für
+  jedes Gespräch.
+  Container-Lauf danach 3.618 bestanden, 0 fehlgeschlagen, 6 ignoriert: fünf Room-Tests
+  entfallen, ein Migrationstest kommt hinzu.
 - **Aufräumen.** `channels_wire/webhooks.rs` ist geteilt: `webhooks/whatsapp.rs`,
   `webhooks/agent_completion.rs` und `webhooks/tests.rs`. Die selbst geschriebene
   HMAC-SHA256 ist durch `model_hub::oauth::hmac_sha256` ersetzt.
@@ -587,7 +596,7 @@ Migrationen und die SQLite-Schemata bleiben unverändert.
 
 ### Agent Room entfernt
 
-Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.swarm`, die Swarm-Metriken und der Hintergrunddienst entfallen. Der Gateway bietet 30 WebSocket-Methoden und sechs Kanäle an. Agent-v2-Sitzungen und Master bleiben eigenständig. Das bestehende SQLite-Schema und die Filter für frühere Raumgespräche bleiben erhalten, damit diese Daten weiterhin von Inbox, Memory und Zusammenfassungen getrennt sind. Frühere Einträge zu Swarms beschreiben den historischen Stand.
+Die Oberfläche, die acht Methoden `agent.v2.swarm.*`, das Ereignis `agent.room.swarm`, die Swarm-Metriken und der Hintergrunddienst entfallen. Der Gateway bietet 30 WebSocket-Methoden und sechs Kanäle an. Agent-v2-Sitzungen und Master bleiben eigenständig. Schema, Filter und frühere Raumgespräche entfernt Migration 2 des Messages-Stores (2026-12-20). Frühere Einträge zu Swarms beschreiben den historischen Stand.
 
 ### Master 2.0
 

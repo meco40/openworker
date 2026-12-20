@@ -167,9 +167,6 @@ impl<'a> ConversationQueries<'a> {
     }
 
     /// `listConversations` from `conversations.ts:96-142`.
-    ///
-    /// Excludes Agent Room conversations (including legacy variants) and any
-    /// conversation linked to an Agent Room swarm.
     pub fn list_conversations(
         &self,
         limit: i64,
@@ -185,12 +182,6 @@ impl<'a> ConversationQueries<'a> {
                     SELECT c.*
                     FROM conversations c
                     WHERE c.user_id = ?1
-                      AND LOWER(TRIM(c.channel_type)) NOT IN ('agentroom', 'agent-room', 'agent_room')
-                      AND NOT EXISTS (
-                        SELECT 1
-                        FROM agent_room_swarms s
-                        WHERE s.conversation_id = c.id AND s.user_id = c.user_id
-                      )
                     ORDER BY c.updated_at DESC
                     LIMIT ?2
                   ",
@@ -203,12 +194,6 @@ impl<'a> ConversationQueries<'a> {
                     "
                     SELECT c.*
                     FROM conversations c
-                    WHERE LOWER(TRIM(c.channel_type)) NOT IN ('agentroom', 'agent-room', 'agent_room')
-                      AND NOT EXISTS (
-                        SELECT 1
-                        FROM agent_room_swarms s
-                        WHERE s.conversation_id = c.id
-                      )
                     ORDER BY c.updated_at DESC
                     LIMIT ?1
                   ",

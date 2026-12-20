@@ -14,7 +14,6 @@ use crate::channels::messages::service::inbound::handle_inbound::{
     InboundDeps, InboundParams, InboundResult,
 };
 use crate::channels::messages::service::ports::{MemorySaveInput, ShellInferenceInput};
-use crate::channels::messages::service::routing::model_routing::is_memory_enabled_for_conversation;
 use crate::channels::messages::service::subagent::utils::object;
 use crate::channels::messages::service::types::infer_shell_command_from_natural_language;
 use crate::messages_store::types::{Conversation, StoredMessage};
@@ -41,7 +40,6 @@ pub async fn prepare_dispatch_stage(
 ) -> PortResult<PrepareDispatchOutcome> {
     let platform = params.platform;
     let chat_id = params.external_chat_id.as_str();
-    let memory_enabled = is_memory_enabled_for_conversation(effective, &*deps.repo)?;
 
     let mut effective_user_input = params.content.clone();
     let mut project_created_from_clarification: Option<String> = None;
@@ -83,7 +81,6 @@ pub async fn prepare_dispatch_stage(
                 content: params.content.clone(),
                 platform,
                 external_chat_id: chat_id.to_string(),
-                memory_enabled,
             },
             deps.send.clone(),
         )
@@ -128,24 +125,22 @@ pub async fn prepare_dispatch_stage(
         return Ok(done(user_msg, message));
     }
 
-    if memory_enabled {
-        let strict = deps
-            .recall
-            .build_strict_evidence_reply(effective.clone(), effective_user_input.clone())
+    let strict = deps
+        .recall
+        .build_strict_evidence_reply(effective.clone(), effective_user_input.clone())
+        .await?;
+    if let Some(reply) = strict {
+        let message = deps
+            .send
+            .send_response(
+                effective,
+                &reply.content,
+                platform,
+                chat_id,
+                reply.metadata.map(object),
+            )
             .await?;
-        if let Some(reply) = strict {
-            let message = deps
-                .send
-                .send_response(
-                    effective,
-                    &reply.content,
-                    platform,
-                    chat_id,
-                    reply.metadata.map(object),
-                )
-                .await?;
-            return Ok(done(user_msg, message));
-        }
+        return Ok(done(user_msg, message));
     }
 
     Ok(PrepareDispatchOutcome::Continue {

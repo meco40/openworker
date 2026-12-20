@@ -148,19 +148,18 @@ impl<'a> DeleteQueries<'a> {
 
         // Delete context + knowledge artefacts + conversation
         self.clear_conversation_derived_state(id)?;
-        for table in ["agent_room_swarms", "conversation_project_state"] {
-            // `catch {}` in the source: legacy and isolated test databases do
-            // not necessarily have these tables.
-            let statement = format!("DELETE FROM {table} WHERE conversation_id = ?1");
-            match self.db.execute(&statement, params![id]) {
-                Ok(_) => {}
-                Err(error) => tracing::debug!(
-                    scope = "messages.delete",
-                    table,
-                    error = %crate::safe_error_message(&error),
-                    "skipping table that is not present in this database"
-                ),
-            }
+        // `catch {}` in the source: legacy and isolated test databases do not
+        // necessarily have this table.
+        if let Err(error) = self.db.execute(
+            "DELETE FROM conversation_project_state WHERE conversation_id = ?1",
+            params![id],
+        ) {
+            tracing::debug!(
+                scope = "messages.delete",
+                table = "conversation_project_state",
+                error = %crate::safe_error_message(&error),
+                "skipping table that is not present in this database"
+            );
         }
         self.db.execute(
             "DELETE FROM conversations WHERE id = ?1 AND user_id = ?2",
