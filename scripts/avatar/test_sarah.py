@@ -1,10 +1,10 @@
 """Regression checks for the local voice worker, using synthetic signals only."""
 import struct
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
-from sarah import RATE, align, generate
+from sarah import RATE, align, generate, load_tinyvoca
 
 
 def tone(hz):
@@ -19,10 +19,14 @@ def guide(audio):
 
 class SarahTests(unittest.TestCase):
     def test_german_voice_and_bounded_chunks(self):
-        model = Mock()
+        module = Mock()
+        model = module.KartoffelTinyVocaV4.from_pretrained.return_value
+        model.cfg.sample_rate = RATE
         model.synthesize.return_value = np.ones(10)
+        with patch.dict("sys.modules", kartoffel_tinyvoca_v4=module):
+            synthesize, _ = load_tinyvoca("CPU")
         line = "Guten Morgen! " + "Grüße " * 50
-        audio = generate(model, line)
+        audio = generate(synthesize, line)
         calls = model.synthesize.call_args_list
         self.assertEqual(len(audio), len(calls) * 10)
         self.assertEqual(" ".join(c.args[0] for c in calls), line.strip())
@@ -30,7 +34,7 @@ class SarahTests(unittest.TestCase):
             self.assertLessEqual(len(call.args[0]), 180)
             self.assertEqual(call.kwargs, {"voice": "s05"})
         with self.assertRaises(ValueError):
-            generate(model, "...")
+            generate(synthesize, "...")
 
     def test_longer_internal_pause_and_trimming(self):
         source = np.r_[tone(270), np.zeros(2400), tone(750)]
