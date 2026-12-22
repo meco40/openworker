@@ -16,7 +16,10 @@ from learning_pack import _sha
 from live_shell import avg
 from measure_live import FRAMES, evaluation_frame
 from rig_motion import _poses
-from turn_gnm import TurnRig, motion_track, sample_index
+from turn_gnm import TurnRig, motion_track, sample_index, yaw_signal
+
+# Absolute |yaw| bins in degrees; the last bin is open-ended so no frame is dropped.
+YAW_BINS = (("0-15", 0, 15), ("15-30", 15, 30), ("30-50", 30, 50), ("50+", 50, float("inf")))
 
 
 def landmark_errors(source, rendered, previous=None):
@@ -90,6 +93,53 @@ def summary(rows):
     return result
 
 
+def head_yaw(reference, vertices, head):
+    """Yaw in degrees from the GNM skull transform against the reference.
+
+    Positive means the nose tip moves toward image left. yaw_check compares the
+    sign with turn_gnm.yaw_signal on the same frames.
+    """
+    rotation = _poses(np.concatenate([reference[None], vertices]), head)[1:, :, :3]
+    return np.rad2deg(np.arctan2(rotation[:, 0, 2], rotation[:, 2, 2]))
+
+
+def yaw_report(records, lpips_key):
+    """Every metric group by |yaw| bin, and by image side inside each bin."""
+
+    def report(rows):
+        groups = {}
+        for row in rows:
+            groups.setdefault(row["group"], []).append(row["scores"])
+        return {
+            "frames": len(rows),
+            lpips_key: {g: summary(v) for g, v in groups.items()},
+            "motion": summary([r["motion"] for r in rows]),
+            "mouth_surface": summary([r["surface"] for r in rows if r["surface"]]),
+        }
+
+    absolute, signed = {}, {}
+    for label, low, high in YAW_BINS:
+        near = [r for r in records if low <= abs(r["yaw"]) < high]
+        absolute[label] = report(near)
+        for side in ("image_left", "image_right"):
+            left = side == "image_left"
+            signed[f"{side}_{label}"] = report(
+                [r for r in near if (r["yaw"] >= 0) == left]
+            )
+    return {"abs_deg": absolute, "signed": signed}
+
+
+def yaw_check(records):
+    """Agreement of the geometric yaw with the landmark heuristic (sign sanity check)."""
+    pairs = np.array(
+        [(r["yaw"], r["landmark_yaw"]) for r in records if r["landmark_yaw"] is not None]
+    )
+    result = {"pairs": len(pairs), "pearson_vs_landmark_yaw": None}
+    if len(pairs) >= 3 and pairs[:, 0].std() > 0 and pairs[:, 1].std() > 0:
+        result["pearson_vs_landmark_yaw"] = float(np.corrcoef(pairs.T)[0, 1])
+    return result
+
+
 def mouth_lpips(net, features, target):
     # Match the same 160 x 96 pixels before blending the mouth into the portrait.
     rgb = features[:3, 32:128, 40:200]
@@ -159,10 +209,12 @@ def check(model, reference, track, checkpoints, *, baseline=False):
     poses = None
     if not sweep and rig.teeth is not None:
         poses = _poses(np.concatenate([rig.reference[None], vertices]), rig.head)[1:]
+    yaw = head_yaw(rig.reference, vertices, rig.head)
     net = LPIPS(checkpoints).cuda().eval()
     detector = Landmarks(model / "face_landmarker.task")
     cap = cv.VideoCapture(str(reference))
     groups = {}
+    records = []
     previous = None
     last_hair = None
     movement, surface, missing = [], [], []
@@ -212,25 +264,40 @@ def check(model, reference, track, checkpoints, *, baseline=False):
                 last_hair = hair
             movement.append(row)
             scores = appearance(net, target, rgb, source)
+            face = None
             if poses is not None:
                 patch = oral_patch(rig, frame, v, poses[i])
                 scores["mouth_before_compositing"] = mouth_lpips(net, *patch)
-                surface.append(mouth_surface(*patch))
+                face = mouth_surface(*patch)
+                surface.append(face)
             groups.setdefault(group, []).append(scores)
+            records.append(
+                {
+                    "yaw": float(yaw[i]),
+                    "landmark_yaw": None
+                    if source is None
+                    else float(np.rad2deg(yaw_signal(source))),
+                    "group": group,
+                    "scores": scores,
+                    "motion": row,
+                    "surface": face,
+                }
+            )
     finally:
         cap.release()
         detector.detector.close()
+    lpips_key = "known_pose_lpips" if sweep else "tracked_pose_lpips"
     return {
         "role": role,
         "baseline": baseline,
-        "known_pose_lpips" if sweep else "tracked_pose_lpips": {
-            k: summary(v) for k, v in groups.items()
-        },
+        lpips_key: {k: summary(v) for k, v in groups.items()},
         "motion": summary(movement),
         "mouth_surface": summary(surface),
         "frames": len(movement),
         "missing_pairs": len(missing),
         "missing_indices": missing,
+        "yaw_bins": yaw_report(records, lpips_key),
+        "yaw_check": yaw_check(records),
     }
 
 

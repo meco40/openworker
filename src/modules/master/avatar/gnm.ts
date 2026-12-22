@@ -158,29 +158,32 @@ export async function rest(
   const pull = requestFrames(signal);
   const transition = from.state === state || still ? 0 : lead;
   const count = idleFrames + transition;
-  const packet = Uint8Array.of(from.index, idleControl(still ? state : from.state, state));
-  if (cache.length < idleFrames && !still) cache.length = 0;
-  let index = -transition;
-  const intro = transition ? await pull(0, count, packet) : [];
+  const control = idleControl(still ? state : from.state, state);
+  // A new state restarts the loop. A same-state restart keeps the frames and goes on after the shown one.
+  if (transition && cache.length < idleFrames) cache.length = 0;
+  let index = still
+    ? 0
+    : transition
+      ? -transition
+      : Math.min(from.index + 1, cache.length) % idleFrames;
+  const intro = transition ? await pull(0, count, Uint8Array.of(from.index, control)) : [];
+  // Loop index of the first frame of the current server turn; the cursor counts from there.
+  let origin = -transition;
+  const prefetch = () =>
+    pull(cache.length - origin, count).catch((error) => {
+      if (error instanceof GnmConflictError) throw error;
+      return null;
+    });
   let due = 0;
-  let pending =
-    transition && !cache.length
-      ? pull(transition, count).catch((error) => {
-          if (error instanceof GnmConflictError) throw error;
-          return null;
-        })
-      : undefined;
+  let pending = transition && !cache.length ? prefetch() : undefined;
   while (!signal.aborted) {
     if (index >= cache.length) {
-      const loaded = await (pending ??
-        pull(index + transition, count, transition ? undefined : packet));
+      // A same-state turn starts at the first missing frame, so its pose and yaw continue the loop.
+      if (!pending) origin = index;
+      const loaded = await (pending ?? pull(0, count, Uint8Array.of(index, control)));
       if (!loaded || signal.aborted) throw Error('Ruhebewegung unterbrochen');
-      cache.push(...loaded);
-      if (!still && cache.length < idleFrames)
-        pending = pull(cache.length + transition, count).catch((error) => {
-          if (error instanceof GnmConflictError) throw error;
-          return null;
-        });
+      cache.push(...loaded.slice(0, idleFrames - cache.length));
+      if (!still && cache.length < idleFrames) pending = prefetch();
     }
     const image = await decode(index < 0 ? intro[index + transition] : cache[index], signal);
     try {

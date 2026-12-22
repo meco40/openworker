@@ -3,7 +3,8 @@
 param(
     [ValidateSet('All','Oral','Hair','Tongue')][string]$Target = 'All',
     [ValidateRange(1,10)][int]$MaxRounds = 1,
-    [string]$Model = (Join-Path $PSScriptRoot '../../.local/creator20/10/StudioKopf')
+    [string]$Model = (Join-Path $PSScriptRoot '../../.local/creator20/10/StudioKopf'),
+    [string]$Corpus = (Join-Path $PSScriptRoot '../../.local/creator20/10/proof/corpus447')
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -68,7 +69,7 @@ try {
             $gpu += Get-StudioMount (Join-Path $lab 'gnm-01/dental/learning/combined') learning
             $gpu += Get-StudioMount (Join-Path $lab 'gnm-01/dental/holdout/combined/holdout') unseen
             if ($part -eq 'tongue') {
-                $gpu += Get-StudioMount (Join-Path $lab '10/proof/corpus447') corpus
+                $gpu += Get-StudioMount $Corpus corpus
                 $gpu += Get-StudioMount (Join-Path $lab 'gnm-models/gnm-v4/v4_0') gnm
             } else {
                 $gpu += Get-StudioMount (Join-Path $lab 'ready/hub/checkpoints') checkpoints

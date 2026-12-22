@@ -160,6 +160,7 @@ class GaussianPortrait:
         self.opacity = torch.full((921600,), 0.999, device="cuda")
         self.hair = None
         self.foreground = None
+        self.wall = None  # TurnRig: static backdrop share per lattice cell
         self.crop = k.clone()
 
         y, x = torch.meshgrid(
@@ -193,6 +194,9 @@ class GaussianPortrait:
             p = self.points
             h = (p @ head.T).lerp(p @ self.last.T, self.lag)
             bound = (p @ body.T).lerp(h, self.weight)
+        if self.wall is not None:
+            # Wall cells keep their rest depth, so the head turn does not move their splats.
+            bound = bound.lerp(self.points[..., :3], self.wall[..., None])
         # Preserve outward motion. Only pin the solid sleeve below the shoulder
         # edge (y > 690) so wall and upper hair move freely without comb tearing.
         dx, dy = motion.unbind(-1)

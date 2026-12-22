@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
+import torch._dynamo  # noqa: F401 - patch.dict(sys.modules) would drop a first import and break the next one
 from teacher_detail import (
     PHOTOS,
     VIDEOS,

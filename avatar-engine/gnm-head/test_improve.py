@@ -164,30 +164,52 @@ class ImprovementTest(TestCase):
         self.assertTrue(x.grad.isfinite().all())
         self.assertGreater(x.grad[2].abs().sum(), 0)
 
+    def _touch_extra(self, root, count):
+        (root / "extra").mkdir()
+        for i in range(count):
+            for suffix in ("ref", "bin"):
+                (root / "extra" / f"{i:02d}.{suffix}").touch()
+
     def test_tongue_refit_rejects_relabelled_check_audio(self):
-        source, blind = Path("corpus"), Path("blind")
-        self.assertEqual(len(training_files(source)), 76)
+        with TemporaryDirectory() as tmp:
+            source, blind = Path(tmp), Path("blind")
+            self._touch_extra(source, 32)
+            self.assertEqual(len(training_files(source)), 76)
 
-        def speech(path):
-            held = path.parent == blind or (
-                path.parent == source and int(path.stem) >= 38
-            )
-            return pack("<4Ih", 3, 0, 1, int(held), int(held))
+            def speech(path):
+                held = path.parent == blind or (
+                    path.parent == source and int(path.stem) >= 38
+                )
+                return pack("<4Ih", 3, 0, 1, int(held), int(held))
 
-        with (
-            patch.object(Path, "is_dir", return_value=True),
-            patch.object(Path, "read_bytes", speech),
-        ):
-            self.assertEqual(len(training_files(source, blind)), 140)
-        with (
-            patch.object(
-                Path,
-                "read_bytes",
-                lambda p: pack("<4Ih", 3, 0, 1, int(p.parent == blind), 123),
-            ),
-            self.assertRaisesRegex(ValueError, "training data"),
-        ):
-            training_files(source, blind)
+            with patch.object(Path, "read_bytes", speech):
+                self.assertEqual(len(training_files(source, blind)), 140)
+            with (
+                patch.object(
+                    Path,
+                    "read_bytes",
+                    lambda p: pack("<4Ih", 3, 0, 1, int(p.parent == blind), 123),
+                ),
+                self.assertRaisesRegex(ValueError, "training data"),
+            ):
+                training_files(source, blind)
+
+    def test_extra_pairs_are_counted_from_the_folder(self):
+        with TemporaryDirectory() as tmp:
+            source, blind = Path(tmp), Path("blind")
+            self._touch_extra(source, 40)
+
+            def speech(path):
+                held = path.parent == blind or (
+                    path.parent == source and int(path.stem) >= 38
+                )
+                return pack("<4Ih", 3, 0, 1, int(held), int(held))
+
+            with patch.object(Path, "read_bytes", speech):
+                self.assertEqual(len(training_files(source, blind)), 156)
+                (source / "extra" / "05.ref").unlink()
+                with self.assertRaisesRegex(ValueError, "without gaps"):
+                    training_files(source, blind)
 
     def test_surface_update_preserves_light_and_local_contrast(self):
         x = torch.zeros(1, 3, 48, 80)

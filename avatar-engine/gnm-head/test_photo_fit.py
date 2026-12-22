@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
+import torch._dynamo  # noqa: F401 - patch.dict(sys.modules) would drop a first import and break the next one
 from hair_shell import _VIEWS
 from photo_fit import fit_photos
 from safetensors.torch import load_file

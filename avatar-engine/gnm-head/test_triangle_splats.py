@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import torch
+import torch._dynamo  # noqa: F401 - patch.dict(sys.modules) would drop a first import and break the next one
 from torch.testing import assert_close
 from triangle_splats import TriangleSplats
 

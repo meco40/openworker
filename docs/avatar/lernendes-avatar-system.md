@@ -169,7 +169,7 @@ Geprüft am 21.12.2026 anhand der README-Seiten. Lizenzen der Gewichte sind dort
 | RVM-Masken                                        | Alpha für das Rendernetz                               |
 | StyleUNet aus GUAVA (`detail.safetensors`)        | Ausgangspunkt für die Architektur des Rendernetzes     |
 | Audio2Face-3D, Lautzeiten aus Sarah               | Startwert und Eingabe des Bewegungsmodells             |
-| `turn_control.py` (Branch `avatar/turn45`)        | Vorlage für die Zustandssteuerung                      |
+| `turn_control.py`                                 | Vorlage für die Zustandssteuerung                      |
 | `improve.ps1`, `improve_gate.py`, `pose_check.py` | Prüftor und Messung                                    |
 | Worker, Gateway, Master, Sarah                    | unverändert                                            |
 | `10/StudioKopf`                                   | Rückfallebene, bis das neue System das Prüftor besteht |

@@ -39,6 +39,7 @@ from speech_motion import (
     tongue_weights,
 )
 from strand_gnm import HairCloud
+from turn_control import YawMap, compose, extend_head, head_turn, neck_fade, unturn
 from turn_gnm import (
     MotionGuide,
     TurnRig,
@@ -206,8 +207,8 @@ def read_turn(root):
 
 class Speaker(TurnRig, ExpressionRenderer):
     @torch.inference_mode()
-    def __init__(self, root, turning=False, *, pending=None, performance=False):
-        super().__init__(root, learning=True, yaw=not turning)
+    def __init__(self, root, turning=False, *, pending=None, performance=False, extend=False):
+        super().__init__(root, learning=True, yaw=not turning, backdrop=turning)
         self.load_face(root)
         self.shape, self.offset = voice_basis(load_weights(root, "voice"), self.codes)
         tongue = tongue_weights(root)
@@ -224,12 +225,24 @@ class Speaker(TurnRig, ExpressionRenderer):
         if self.alignment is None:
             raise ValueError("Missing GNM alignment")
         self.turning = turning
+        self.extend_turn = bool(extend) and turning  # opt-in: rigid head turn beyond the calibrated sweep
         self.emphasis = self.slow = 0.0
         if turning:
             self.load(root, pending=pending)
+            # Without the hair layer the extension would carry the backdrop with the skull, so keep the clamp.
+            self.extend_turn = self.extend_turn and self.hair is not None
             if self.markers is None or not np.array_equal(self.reference, self.path[0]):
                 raise ValueError("Mismatched GNM turn anchors")
             self.guide = MotionGuide(self.markers[:, :956], self.samples)
+            # Geometric skull yaw in degrees, so the ±45° limits are real angles.
+            # yaw_signal is a landmark heuristic with a different scale per side.
+            rotation = _poses(
+                np.concatenate([self.reference[None], self.path]), self.head
+            )[1:, :, :3]
+            yaw = np.rad2deg(np.arctan2(rotation[:, 0, 2], rotation[:, 2, 2]))
+            self.turn_map = YawMap(yaw, self.samples)
+            head_y = self.reference[:17821, 1]
+            self.skull_weight = neck_fade(head_y, head_y.max())
         else:
             # The crown can start inside the top 24 px. Let it move with the
             # skull and let Shoulders.fill reveal the calibrated backdrop.
@@ -252,13 +265,60 @@ class Speaker(TurnRig, ExpressionRenderer):
         if turning and self.performance is not None and self.performance.driver is None:
             self.performance = None
 
-    def track(self, frame):
+    def pose_head(self, vertices, skull):
+        # Turned head from the calibrated anchors, with the recorded skull offset applied first.
+        turned = _poses(np.stack([self.reference, vertices]), self.head)[1]
+        out = np.empty((3, 4), np.float32)
+        out[:, :3] = turned[:, :3] @ skull[:, :3]
+        out[:, 3] = turned[:, :3] @ skull[:, 3] + turned[:, 3]
+        return out
+
+    def carry_head(self, pose, skull):
+        """Move skull, hair and neck by the recorded skull offset, as pose_head() moves the face.
+
+        Offsets reach 8 degrees during speech. Moving only the face doubled the nose and brows, so a rig
+        that cannot move the skull (no hair layer or backdrop) drops the offset. Returns the pose and the head.
+        """
+        vertices, (j, t, error, *turn) = pose
+        if self.hair is None or self.turn_weight is None:
+            return pose, self.pose_head(vertices, np.eye(3, 4, dtype=np.float32))
+        head = self.pose_head(vertices, skull)
+        turned = _poses(np.stack([self.reference, vertices]), self.head)[1]
+        # The same offset, expressed in the camera frame of the already turned head.
+        carried = compose(compose(turned, skull), unturn(turned))
+        moved = extend_head(vertices, carried, self.skull_weight)
+        if turn:
+            carried = compose(carried, turn[0])
+        return (moved, (j, t, error, carried)), head
+
+    def extend_pose(self, pose, extra):
+        """Calibrated edge pose plus a rigid head turn of extra degrees about the skull pivot.
+
+        The torso, shoulders and hair anchors stay on the calibrated pose; the turn fades out at the neck.
+        Returns the moved vertices with (j, t, error, turn), and the 2D landmark shift the turn causes.
+        """
+        vertices, (j, t, error) = pose
+        turn = head_turn(extra, self.pivot)
+        moved = extend_head(vertices, turn, self.skull_weight)
+        idx = self.alignment.indices
+        shift = project_points(moved[idx], self.matrix) - project_points(vertices[idx], self.matrix)
+        return (moved, (j, t, error, turn)), shift
+
+    def track(self, frame, turn=None):
         i, (cue, pcm) = frame
+        shift = 0.0
         if self.turning:
-            # Stay on the left/right portion of turns.mp4, before the up/down tilt.
-            phase = 216 - abs(i % 432 - 216)
-            z = sample_index(self.samples, phase)
+            if turn is None:
+                # --turn: the calibrated left/right portion of turns.mp4, forward and back.
+                phase = 216 - abs(i % 432 - 216)
+                z = sample_index(self.samples, phase)
+            else:
+                # Worker-driven yaw in degrees, mapped onto the same calibrated sweep.
+                z = self.turn_map.index(turn)
             pose = self.pose(z)
+            extra = self.turn_map.extra(turn) if self.extend_turn and turn is not None else 0.0
+            if extra:
+                pose, shift = self.extend_pose(pose, extra)
         if self.performance is not None:
             if isinstance(cue, np.ndarray):
                 if self.performance.driver is not None and pcm:
@@ -266,8 +326,9 @@ class Speaker(TurnRig, ExpressionRenderer):
                 else:
                     cue = self.performance.continuous(cue, i)
             if self.turning:
-                # The recorded turn owns skull, shoulders and hair. Only replace its expression.
-                head = _poses(np.stack([self.reference, pose[0]]), self.head)[1]
+                # The turn owns the shoulders. The performance supplies the expression and the
+                # recorded skull offset, which moves the whole head.
+                pose, head = self.carry_head(pose, cue[1])
                 vertices, _, _, p = self.performance.track((cue[0], head, cue[2]))
                 return pose, ExpressionPose(vertices, 1.0, 1.0), p
             vertices, head, body, p = self.performance.track(cue)
@@ -281,7 +342,7 @@ class Speaker(TurnRig, ExpressionRenderer):
         idx = self.alignment.indices
         if self.turning:
             base = pose[0]
-            raw = self.guide.reference(z).reshape(478, 2)
+            raw = self.guide.reference(z).reshape(478, 2) + shift
             c = profile_cue(c, yaw_signal(raw))
             rotation = _poses(np.stack([self.reference, pose[0]]), self.head)[1, :, :3]
         else:
