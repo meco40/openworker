@@ -165,6 +165,9 @@
   .workspace .stage {
     flex: 0 0 clamp(max(320px, 36%), 69cqh, 50%);
   }
+  .workspace .stage:has([data-framing='gnm']) {
+    flex: 0 0 clamp(280px, calc((100cqh - 48px) * 9 / 16), 50%);
+  }
   .workspace .chat {
     flex: 1;
   }
@@ -255,6 +258,9 @@
   container-type: size;
   background: linear-gradient(#858789 34%, #0c1421 66%);
 }
+.preview:has([data-framing='gnm']) {
+  background: #7d8387;
+}
 .preview[data-loading='true'] {
   background: radial-gradient(ellipse at 50% 40%, #344958, #0c1421);
 }
@@ -265,6 +271,9 @@
   background:
     linear-gradient(transparent 74%, #08131ec9),
     radial-gradient(ellipse at 50% 42%, transparent 36%, #13273970 100%);
+}
+.preview:has([data-framing='gnm'])::after {
+  background: linear-gradient(transparent 84%, #08131ea0);
 }
 .state {
   position: absolute;

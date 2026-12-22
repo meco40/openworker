@@ -25,7 +25,7 @@ class StrandTest(unittest.TestCase):
                 rig.color.add_(index)
 
         rig = TurnRig.__new__(TurnRig)
-        rig.hair, rig.idx, rig.previous_chart = Hair(), -1, None
+        rig.hair, rig.idx, rig.previous_chart, rig.wall = Hair(), -1, None, None
         fields = {k: torch.arange(3) for k in ("xyz", "weight", "lag")}
         fields["rgb"] = torch.zeros(3, 3)
         for i in (0, 1, 0, 1, 2, 1, 0):

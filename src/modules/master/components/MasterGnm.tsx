@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { expressionCode, rest, speak, type RestPose } from '../avatar/gnm';
+import {
+  expressionCode,
+  GnmConflictError,
+  rest,
+  speak,
+  speechControl,
+  type RestPose,
+} from '../avatar/gnm';
 import type { Expression } from '../avatar/speechArticulation';
 import type { FaceState, MasterAvatarAudioStream } from '../types';
 import styles from './Master.module.css';
@@ -13,16 +20,38 @@ interface Props {
   onFailure: () => void;
 }
 
+function idleRole(state: FaceState, expression: Expression): number {
+  if (state === 'thinking') return 1;
+  if (state === 'listening') return 2;
+  switch (expression) {
+    case 'thoughtful':
+      return 1;
+    case 'smile':
+      return 3;
+    case 'amazed':
+      return 4;
+    case 'empathetic':
+      return 5;
+    case 'playful':
+      return 6;
+    default:
+      return 0;
+  }
+}
+
 export default function MasterGnm({ stream, state, expression, label, onReady, onFailure }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const mood = useRef(expression);
-  const role = useRef(0);
+  const speakingRef = useRef(state === 'speaking');
+  const role = useRef(idleRole(state, expression));
   const restart = useRef<() => void>(undefined);
   useEffect(() => {
     mood.current = expression;
+    const wasSpeaking = speakingRef.current;
+    speakingRef.current = state === 'speaking';
     if (state === 'speaking') return;
-    const next = state === 'thinking' ? 1 : state === 'listening' ? 2 : 0;
-    if (next !== role.current) {
+    const next = idleRole(state, expression);
+    if (next !== role.current || wasSpeaking) {
       role.current = next;
       restart.current?.();
     }
@@ -35,11 +64,12 @@ export default function MasterGnm({ stream, state, expression, label, onReady, o
       return;
     }
     let idle: AbortController | undefined;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let turn: AbortSignal | undefined;
     let disposed = false;
     let resting: RestPose = { state: 0, index: 0 };
     let ready = false;
-    const cache: Blob[][] = [[], [], []];
+    const cache: Blob[][] = Array.from({ length: 7 }, () => []);
     const visible = () => {
       if (!ready) {
         ready = true;
@@ -48,8 +78,10 @@ export default function MasterGnm({ stream, state, expression, label, onReady, o
       }
     };
     const resume = () => {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
       idle?.abort();
-      if (document.hidden || turn || disposed) return;
+      if (document.hidden || turn || disposed || speakingRef.current) return;
       const controller = new AbortController();
       idle = controller;
       const target = role.current;
@@ -63,17 +95,26 @@ export default function MasterGnm({ stream, state, expression, label, onReady, o
         },
         resting,
         target,
-      ).catch(() => {
-        if (!controller.signal.aborted && !disposed) onFailure();
+      ).catch((error) => {
+        if (controller.signal.aborted || disposed) return;
+        // Another request or tab briefly took ownership of the single GPU worker — retry cleanly.
+        if (error instanceof GnmConflictError) {
+          idleTimer = setTimeout(resume, 450);
+          return;
+        }
+        onFailure();
       });
     };
     restart.current = resume;
     const release = stream.drivePcm(async (pcm, audio, signal, marks, text) => {
+      const chained = idleTimer !== undefined;
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
       idle?.abort();
       turn = signal;
-      setPhase('preparing');
+      if (!chained) setPhase('preparing');
       try {
-        const control = resting.state + 3 * expressionCode(mood.current, text ?? '');
+        const control = speechControl(resting.state, expressionCode(mood.current, text ?? ''));
         await speak(
           ctx,
           pcm,
@@ -95,7 +136,9 @@ export default function MasterGnm({ stream, state, expression, label, onReady, o
           turn = undefined;
           resting = { state: 0, index: 0 };
           setPhase('ready');
-          resume();
+          // Wait until speaking ends (or a short grace window) so chained streaming
+          // sentences never race with idle frames on the single GPU worker.
+          if (!speakingRef.current) idleTimer = setTimeout(resume, 180);
         }
       }
     });
@@ -105,6 +148,7 @@ export default function MasterGnm({ stream, state, expression, label, onReady, o
       disposed = true;
       restart.current = undefined;
       clearTimeout(timer);
+      clearTimeout(idleTimer);
       document.removeEventListener('visibilitychange', resume);
       idle?.abort();
       release();

@@ -270,8 +270,8 @@ export function useMasterConversation(
     setModel(value);
   }
 
-  function send() {
-    const content = draft.trim();
+  function send(overrideText?: string) {
+    const content = (overrideText ?? draft).trim();
     if (!session || !content || busy) return;
     void perform(async (signal) => {
       let id = current;

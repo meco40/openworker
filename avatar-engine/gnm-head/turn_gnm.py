@@ -30,6 +30,7 @@ from live_shell import Graph, avg, ease, project_points, tensor
 from rig_motion import _poses
 from strand_gnm import HairCloud
 from teacher_detail import render_detail
+from turn_control import compose, unturn
 
 
 def motion_track(path, topology, k, identity, seam=None, source=None):
@@ -344,9 +345,29 @@ class Shoulders:
         )
 
 
+# Backdrop colour distance (0..1 scale) below which a cell is backdrop: full below the first, none above the second.
+TURN_WALL = (0.04, 0.086)  # the strict band: a wider one also turns the eyebrows and eye whites static
+
+
+def wall_share(rgb, plate, y, mask=None):
+    """Backdrop share per lattice cell (320x180, 1 = wall) from one chart's colours.
+
+    A pixel is wall when its colour lies within TURN_WALL of the calibrated plate and above the shoulders
+    (y < 740). Cells under calibrated hair (mask > 0) are never wall. Smoothed over 9 cells, so the
+    boundary has no step that could stretch the splats along it.
+    """
+    delta = (rgb.float() / 255 - plate).abs().amax(2)
+    lo, hi = TURN_WALL
+    wall = ease((hi - delta) / (hi - lo)) * ease((740 - y) / 122)
+    share = F.avg_pool2d(wall[None, None], 4)
+    if mask is not None:
+        share = share * (mask == 0)
+    return avg(share, 9)[0, 0]
+
+
 class TurnRig(GaussianPortrait):
     @torch.inference_mode()
-    def __init__(self, root, learning=False, yaw=False, *, use_hair=True):
+    def __init__(self, root, learning=False, yaw=False, *, use_hair=True, backdrop=False):
         data = load_weights(root, "live")
         validate(data)
         super().__init__(root, data)
@@ -357,8 +378,13 @@ class TurnRig(GaussianPortrait):
         self.yuv = False
         self.use_hair = use_hair
         self.shoulders = None
+        # Static backdrop for turns: wall cells stay at rest, the calibrated plate fills what the head uncovers.
+        self.backdrop = None
+        self.turn_weight = None
         if yaw:
             self.shoulders = Shoulders(self.pixels, data["background"].cuda())
+        elif backdrop:
+            self.backdrop = Shoulders(self.pixels, data["background"].cuda())
         self.matrix = data["k"].numpy()
         self.regression = {
             k: v.numpy() for k, v in data.items() if k.startswith("map_") or k == "k"
@@ -404,6 +430,11 @@ class TurnRig(GaussianPortrait):
         self.points = values["xyz"][i]
         self.weight = values["weight"][i]
         self.lag = values["lag"][i]
+        if self.wall is not None:
+            # Wall cells take the rest chart's geometry, so no chart or pose moves them.
+            share = self.wall[..., None]
+            self.points = self.points.lerp(self.wall_xyz, share)
+            self.turn_weight = 1 - share
         # A blended turn often alternates the same two views. Keep one previous
         # binding, sharing its read-only hair tensors. Free speech carries inertia.
         if self.hair is not None and not self.hair.free and self.idx >= 0:
@@ -414,17 +445,42 @@ class TurnRig(GaussianPortrait):
                 return
             self.hair = copy(self.hair)
         self.color = values["rgb"][i].float().reshape(-1, 3) / 255
+        if self.wall is not None:
+            self.color = self.color.lerp(self.wall_rgb, self.wall_full.reshape(-1, 1))
         if self.hair is not None:
             self.hair.bind(self, i)
 
-    def project(self, h, b):
+    def _static_wall(self):
+        """Backdrop cells keep the rest chart's geometry, colour and light at every pose.
+
+        The calibrated sweep, the rigid extension and the shoulders move only the head, hair and neck.
+        Wall splats used to follow the head at weight ~1, which made them shimmer under subpixel motion,
+        and the extension faded them, which left dashed contours. Cells that calibrated hair covers in any
+        chart keep their measured motion. The plate fills what the moving head uncovers.
+        """
+        mask = self.hair.mask.amax(0) if self.hair is not None else None
+        self.wall = wall_share(self.fields["rgb"][0], self.backdrop.plate, self.pixels[..., 1], mask)
+        self.wall_full = F.interpolate(
+            self.wall[None, None], (1280, 720), mode="bilinear", align_corners=False
+        )[0, 0]
+        self.wall_motion = F.interpolate(
+            self.wall[None, None], (640, 360), mode="bilinear", align_corners=False
+        )[0, 0]
+        self.wall_xyz = self.fields["xyz"][0]
+        self.wall_rgb = self.fields["rgb"][0].float().reshape(-1, 3) / 255
+        self.wall_light = upscale(self.fields["light"][0][0], (1280, 720)).reshape(-1, 3) / 510
+
+    def project(self, h, b, turned=None):
+        """Flow of the lattice for head h and body b. turned, if given, is the head with the rigid extension."""
         if self.hair is not None:
-            q = self.hair.deform(h, b, self.weight)
+            q = self.hair.deform(h, b, self.weight, turned, self.turn_weight if turned is not None else None)
             return project_points(q, self.k) - project_points(
                 self.hair.points[..., :3], self.k
             )
         p = self.points
         q = (p @ b.T).lerp(p @ h.T, self.weight)
+        if turned is not None:
+            q = q + (p @ turned.T - p @ h.T) * (self.weight * self.turn_weight)
         return project_points(q, self.k) - project_points(p[:, :, :3], self.k)
 
     def load(self, root, bank="turn", *, pending=None):
@@ -490,6 +546,8 @@ class TurnRig(GaussianPortrait):
         )
         self.idx = -1
         self.previous_chart = None
+        if self.backdrop is not None:
+            self._static_wall()
         if self.shoulders:
             self._motion_fields()
 
@@ -543,7 +601,7 @@ class TurnRig(GaussianPortrait):
         )
 
     def motion_field(self, pose):
-        j, t, _ = pose
+        j, t = pose[:2]
         start = np.clip(j - 2, 0, self.n - 7)
         w = tensor(local_weights(j - start, t))
         field = self.displacements[start : start + 7]
@@ -568,7 +626,9 @@ class TurnRig(GaussianPortrait):
         return vertices, (j, z - j, 0.0)
 
     def surface(self, verts, pose, i, phase, mask, deform=None):
-        j, t, error = pose
+        j, t, error = pose[:3]
+        # An optional fourth item is the rigid turn already applied to verts beyond the calibrated sweep.
+        turn = pose[3] if len(pose) > 3 else None
         start = np.clip(self.centers[i] - 3, 0, self.n - 7)
         w = local_weights(j - start, t, self.curve.tangent[j])
         if i != self.idx:
@@ -576,13 +636,20 @@ class TurnRig(GaussianPortrait):
             self.idx = i
         frames = np.stack((self.base[i], verts))
         confidence = 1 / (1 + error / 12)
-        matrices = []
+        matrices, calibrated = [], None
         for ids, ref, gain in zip(
             (self.head, self.body), self.transform[i], (0.88, 1.0), strict=True
         ):
             current = _poses(frames, ids)[1]
             local = (w @ ref.reshape(7, 12)).reshape(3, 4)
-            matrices.append(tensor(current + (local - current) * (gain * confidence)))
+            if turn is not None and ids is self.head:
+                # Verts were turned as a whole, so the calibrated head transform turns the same way.
+                local = compose(turn, local)
+            pose = current + (local - current) * (gain * confidence)
+            if turn is not None and ids is self.head:
+                # The same head without the rigid extension: backdrop cells stay on it.
+                calibrated = tensor(compose(unturn(turn), pose))
+            matrices.append(tensor(pose))
         head, body = matrices
         self.last = head
         weights = tensor(w)
@@ -604,7 +671,10 @@ class TurnRig(GaussianPortrait):
         observed = interpolate("res")
         if self.hair is not None and 0 < t < 1:
             observed = self.hair.interpolate(observed, t)
-        flow = self.project(head, body).permute(2, 0, 1) + observed
+        if calibrated is None:
+            flow = self.project(head, body).permute(2, 0, 1) + observed
+        else:
+            flow = self.project(calibrated, body, head).permute(2, 0, 1) + observed
         k = j - start
         if self.samples is not None and k > 0 and 0 < t < 1:
             before, here, after = residual[k - 1 : k + 2].float()
@@ -616,6 +686,8 @@ class TurnRig(GaussianPortrait):
             )
         motion = upscale(flow, (640, 360))
         light = upscale(interpolate("light"), (1280, 720)).reshape(-1, 3) / 510
+        if self.wall is not None:
+            light = light.lerp(self.wall_light, self.wall_full.reshape(-1, 1))
         if deform is not None:
             moved = deform(motion)
             motion = (
@@ -623,9 +695,14 @@ class TurnRig(GaussianPortrait):
             )
         if self.shoulders:
             motion = self.shoulders.warp(motion, self.shoulders.delta)
+        if self.wall is not None:
+            # Wall cells stay put in the image plane: only the head, hair and neck move.
+            motion = motion * (1 - self.wall_motion[..., None])
         rgb, z = self.shell(head, body, motion, light)
         if self.shoulders:
             rgb.copy_(self.shoulders.fill(rgb, z))
+        elif self.backdrop is not None:
+            rgb.copy_(self.backdrop.fill(rgb, z))
         return rgb, interpolate("offset") if deform is None else None
 
     @torch.inference_mode()
@@ -635,7 +712,7 @@ class TurnRig(GaussianPortrait):
 
     def layer(self, tracked, deform=None):
         verts, pose = tracked
-        j, t, error = pose
+        j, t, error = pose[:3]
         self.outside += int(error > 4)
         if self.shoulders:
             self.shoulders.advance(self.motion_field(pose))

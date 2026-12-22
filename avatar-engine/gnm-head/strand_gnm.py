@@ -149,7 +149,7 @@ class HairCloud:
         plate = rig.shoulders.plate
         delta = ((rig.color + rig.light).view_as(plate) - plate).abs().amax(2)
         background = ease((22 - 255 * delta) / 12) * ease(
-            (673 - rig.pixels[..., 1]) / 122
+            (740 - rig.pixels[..., 1]) / 122
         )
         wall_depth = F.interpolate(
             surface[None, None],
@@ -175,9 +175,13 @@ class HairCloud:
         roots = hair * upper * ease((0.505 - layer) / 0.025)
         self.points = lift(self.points, attached * (layer - z - 0.022 * roots))
 
-    def deform(self, head, body, weight):
+    def deform(self, head, body, weight, turned=None, turn_weight=None):
         skull = self.points @ head.T
         self.bound = (self.points @ body.T).lerp(skull, weight)
+        if turned is not None:
+            # Rigid extension beyond the calibrated sweep: skull-attached hair follows it, the backdrop
+            # (turn_weight 0) and the shoulders (weight 0) keep the calibrated pose.
+            self.bound.addcmul_(self.points @ turned.T - skull, weight * turn_weight)
         if self.free:
             # Recorded turns already contain strand lag. During free speech the
             # tips instead trail the moving skull, independent of the jaw.

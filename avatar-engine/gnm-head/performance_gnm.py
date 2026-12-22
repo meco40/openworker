@@ -14,6 +14,8 @@ from live_gnm import load_weights
 from speech_motion import MANDIBLE, SHAPES, TONGUE
 
 COUNT = 288
+HALO = 6
+GAZE_LIFT_DEG = -6.5
 
 
 def binding(rig):
@@ -148,6 +150,15 @@ class Performance:
     """A timing path selects complete expressions. Correct the speech observations jointly."""
 
     driver = None
+    _halo = None
+    _expr = 0
+    _join = True
+    eyeballs = ()
+    eye_lift = None
+    idle_upper = None
+    sig_lo = None
+    sig_hi = None
+    moods = None
 
     def __init__(self, root, rig, lip_gap):
         pack = {k: v.numpy() for k, v in load_weights(root, "performance").items()}
@@ -198,17 +209,63 @@ class Performance:
         delta = eye - 0.95 * gauss(eye, 3.8, axis=0)
         z0 = delta @ (self.signals - self.signals.mean(0))
         # Uncertainty of the twelve observations in Studio's 720 px calibration.
+        # Tighter weights on lip width/protrusion preserve O/U rounding from Audio2Face.
         noise = np.array(
-            [0.42, 0.65, 2.4, 1.8, 4.0, 1.35, 2.1, 0.42, 0.42, 0.72, 0.44, 0.68]
+            [0.42, 0.65, 1.1, 1.2, 2.5, 0.70, 1.5, 0.42, 0.42, 0.72, 0.44, 0.68]
         )
         self.gain = np.linalg.solve(z0.T @ z0 + COUNT * np.diag(noise**2), z0.T @ delta)
         self.previous = None
+        eye_v = np.unique(rig.tri[rig.labels == 1])
+        if len(eye_v):
+            ref = rig.reference[:17821]
+            mid_x = ref[eye_v, 0].mean()
+            self.eyeballs = (
+                eye_v[ref[eye_v, 0] < mid_x],
+                eye_v[ref[eye_v, 0] >= mid_x],
+            )
+            self.eye_lift = cv.Rodrigues(
+                np.deg2rad([GAZE_LIFT_DEG, 0.0, 0.0])
+            )[0].astype("f")
+        nose_y = float(self.mean[rig.alignment.indices[1], 1])
+        # Keep eyes/lids/brows (y < nose_y) alive during idle while locking lips/jaw/chin.
+        u_mask = np.clip((nose_y - self.mean[:, 1]) / 0.022, 0.0, 1.0)
+        u_mask = u_mask * u_mask * (3 - 2 * u_mask)
+        u_mask[MANDIBLE.start : TONGUE.stop] = 0.0
+        self.idle_upper = u_mask.astype("f")[None, :, None]
+        self.sig_lo = np.percentile(self.signals, 5, axis=0)
+        self.sig_hi = np.percentile(self.signals, 95, axis=0)
+        if (root / "moods.safetensors").is_file():
+            mp = {k: v.numpy() for k, v in load_weights(root, "moods").items()}
+            if (
+                {"idle", "speech", "active", "binding"} <= set(mp)
+                and mp["idle"].shape == (5, 17821, 3)
+                and mp["speech"].shape == (5, 17821, 3)
+                and mp["active"].shape == (5,)
+                and np.isfinite(mp["idle"]).all()
+                and np.isfinite(mp["speech"]).all()
+            ):
+                self.moods = mp
         if "audio2face" in pack and audio2face.NETWORK.is_file():
             track = pack["audio2face"]
             self.lips = audio2face.fit(track, self.signals)
             self.center = np.median(track, axis=0)
             self.driver = audio2face.Audio2Face()
 
+    def apply_gaze(self, local, pitch_deg=0.0, yaw_deg=0.0):
+        """Rotate 3D eyeballs around their centers by per-frame pitch/yaw offsets."""
+        if not self.eyeballs:
+            return
+        p = np.broadcast_to(np.asarray(pitch_deg, dtype="f"), (len(local),))
+        y = np.broadcast_to(np.asarray(yaw_deg, dtype="f"), (len(local),))
+        for i in range(len(local)):
+            if p[i] == 0.0 and y[i] == 0.0:
+                continue
+            rot_t = cv.Rodrigues(np.deg2rad([float(p[i]), float(y[i]), 0.0]))[0].astype(
+                "f"
+            ).T
+            for ids in self.eyeballs:
+                center = local[i, ids].mean(0, keepdims=True)
+                local[i, ids] = (local[i, ids] - center) @ rot_t + center
     def clearance(self, vertices):
         top = (vertices[:, self.upper] @ self.normal).max(1, keepdims=True)
         bottom = vertices[:, self.lower] @ self.normal
@@ -218,12 +275,30 @@ class Performance:
         local = (w @ self.states).reshape(-1, 17821, 3) + self.mean
         amount = np.logaddexp(self.clearance(local) / 1.4, self.rest / 1.4) * 1.4
         local[:, MANDIBLE.start : TONGUE.stop] += amount[:, None, None] * self.rig.jaw
+        if self.eye_lift is not None and self.eyeballs:
+            # Lift the 3D eyeballs from the speech capture's slight downward gaze
+            # to direct camera eye contact without distorting lids or skin.
+            rot_t = self.eye_lift.T
+            for ids in self.eyeballs:
+                center = local[:, ids].mean(1, keepdims=True)
+                local[:, ids] = (local[:, ids] - center) @ rot_t + center
         if not np.isfinite(local).all():
             raise ValueError("Invalid face geometry")
         return local
 
     def retarget(self, y, old, motion, contact):
         # The speech solve can change expressions, never the Studio head or torso path.
+        halo = self._halo
+        left_m = right_m = left_c = right_c = None
+        if halo is not None:
+            left_m, right_m, left_c, right_c = halo
+        pad_l = len(left_m) if left_m is not None else 0
+        pad_r = len(right_m) if right_m is not None else 0
+        ext_m = (
+            np.concatenate([x for x in (left_m, motion, right_m) if x is not None])
+            if (pad_l or pad_r)
+            else motion
+        )
         lip = motion[:, :7] @ self.lips[:-1] + self.lips[-1]
         free = np.clip((motion[:, 0] + 0.015) / 0.20, 0, 1)
         if contact is not None:
@@ -232,17 +307,31 @@ class Performance:
         lip[:, :2] = np.clip(lip[:, :2], 0, [29, 21]) * free[:, None]
         if contact is not None:
             # Ease the release but never blur a lip contact into an adjacent vowel.
+            # Extend lip[:, :2] across 36-frame block boundaries to eliminate smoothing seams.
             mix = np.clip(1 - contact / 0.60, 0, 1)[:, None]
-            smooth = gauss(lip[:, :2], 0.60, axis=0, mode="nearest")
+            if pad_l or pad_r:
+                ext_lip = ext_m[:, :7] @ self.lips[:-1] + self.lips[-1]
+                ext_free = np.clip((ext_m[:, 0] + 0.015) / 0.20, 0, 1)
+                ext_c = np.concatenate(
+                    [x for x in (left_c, contact, right_c) if x is not None]
+                )
+                ext_free *= 1 - np.clip(ext_c / 0.93, 0, 1)
+                ext_gap = np.clip(ext_lip[:, :2], 0, [29, 21]) * ext_free[:, None]
+                ext_gap[pad_l : pad_l + len(motion)] = lip[:, :2]
+                smooth = gauss(ext_gap, 0.60, axis=0, mode="nearest")[
+                    pad_l : pad_l + len(motion)
+                ]
+            else:
+                smooth = gauss(lip[:, :2], 0.60, axis=0, mode="nearest")
             lip[:, :2] += (smooth - lip[:, :2]) * mix
         lip[:, :2] = np.maximum(lip[:, :2], [0.42, 0.37])
         y[:, :7] = lip
         # Keep the captured blinks. Add the network's brow, cheek and eye changes
         # relative to the neutral style of this voice, not Claire's absolute gaze.
-        delta = motion - self.center
+        delta = ext_m - self.center
         brow, lid, cheek, yaw, pitch = gauss(
             delta[:, 7:12], 1.15, axis=0, mode="nearest"
-        ).T
+        )[pad_l : pad_l + len(motion)].T
         smile = np.clip(cheek * 4.5, -0.22, 1)
         y[:, 2] += 6 * smile
         y[:, 6] += 14 * smile
@@ -252,6 +341,31 @@ class Performance:
             np.clip(np.stack((yaw, pitch), 1) * 0.65, -1.6, 1.6) * eyes[:, None]
         )
         y[:, 11] += np.clip(23 * brow, -2.5, 4)
+        # Keep subtle expression accents strictly inside Nicole's real captured
+        # signal manifold so her face identity and skin texture never distort.
+        expr = self._expr
+        if expr in (2, 3, 4, 5, 6):
+            n = len(motion)
+            ramp = np.clip((np.arange(n, dtype="d") + 1.0) / 7.0, 0.0, 1.0) if self._join else np.ones(n, dtype="d")
+            if expr == 2:  # Lächeln
+                y[:, 6] += 4.5 * ramp
+                y[:, 2] += 2.0 * ramp
+                y[:, 11] += 0.8 * ramp
+            elif expr == 3:  # Erstaunt
+                y[:, 11] += 2.0 * ramp
+                y[:, 7:9] += (0.8 * eyes * ramp)[:, None]
+            elif expr == 4:  # Mitfühlend
+                y[:, 6] -= 2.5 * ramp
+                y[:, 11] -= 0.9 * ramp
+            elif expr == 5:  # Spielerisch
+                y[:, 6] += 5.5 * ramp
+                y[:, 2] += 2.5 * ramp
+                y[:, 11] += 1.4 * ramp
+            elif expr == 6:  # Nachdenklich
+                y[:, 6] -= 1.5 * ramp
+                y[:, 11] -= 1.0 * ramp
+            if self.sig_lo is not None and self.sig_hi is not None:
+                y[:, 6:12] = np.clip(y[:, 6:12], self.sig_lo[6:12], self.sig_hi[6:12])
 
     def weights(self, u, cue, marked, motion=None, contact=None):
         old = u @ self.signals
@@ -295,21 +409,145 @@ class Performance:
             )
             mix = (fade * fade * (3 - 2 * fade))[:, None]
             for values in axes:
-                values *= mix * (0.24, 0.50, 0.40)[state]
-        elif join and self.previous is not None:
-            # Ease in skull space; leave the incoming phonemes on the audio clock.
-            t = (np.arange(min(len(z), 9)) + 1) / 10
-            mix = (t * t * (3 - 2 * t))[:, None]
-            for values, last in zip((u, *axes), self.previous, strict=True):
-                values[: len(t)] = last + (values[: len(t)] - last) * mix
-        w = self.weights(u, cues, marked, motion, contact)
+                values *= mix * (0.24, 0.42, 0.36, 0.28, 0.32, 0.28, 0.36)[state]
+            phase = np.linspace(0.0, 1.0, len(z), dtype="f")
+            env = np.sin(np.pi * phase) * mix[:, 0]
+            hold = mix[:, 0]
+            if state == 1:
+                # Thinking / Nachdenklich: natural rigid head tilt + slight turn + thoughtful gaze.
+                axes[0][:, 0] += -2.4 * hold
+                axes[0][:, 1] += 4.8 * hold
+                axes[0][:, 2] += 4.8 * hold
+            elif state == 2:
+                # Active listening: two subtle, natural attentive nods inside the loop.
+                nod = (
+                    np.exp(-0.5 * ((phase - 0.30) / 0.075) ** 2)
+                    + 0.85 * np.exp(-0.5 * ((phase - 0.72) / 0.075) ** 2)
+                ) * mix[:, 0]
+                axes[0][:, 0] += 3.0 * nod
+            elif state == 3:
+                # Lächeln: gentle warm head tilt.
+                axes[0][:, 0] += 1.5 * hold
+                axes[0][:, 2] -= 2.6 * hold
+            elif state == 4:
+                # Erstaunt: attentive slight head lift + curious tilt.
+                axes[0][:, 0] -= 3.0 * hold
+                axes[0][:, 2] += 3.2 * hold
+            elif state == 5:
+                # Mitfühlend: warm empathetic head tilt + slight turn.
+                axes[0][:, 0] += 2.2 * hold
+                axes[0][:, 1] -= 2.8 * hold
+                axes[0][:, 2] += 5.2 * hold
+            elif state == 6:
+                # Spielerisch: playful opposite tilt + slight turn.
+                axes[0][:, 0] -= 1.4 * hold
+                axes[0][:, 1] -= 3.6 * hold
+                axes[0][:, 2] -= 4.8 * hold
+        else:
+            if join and self.previous is not None:
+                # Ease in skull space; leave the incoming phonemes on the audio clock.
+                t = (np.arange(min(len(z), 9)) + 1) / 10
+                mix = (t * t * (3 - 2 * t))[:, None]
+                for values, last in zip((u, *axes), self.previous, strict=True):
+                    values[: len(t)] = last + (values[: len(t)] - last) * mix
+            if self._expr in (1, 2, 3, 4, 5, 6):
+                n = len(z)
+                ramp = np.clip((np.arange(n, dtype="f") + 1.0) / 8.0, 0.0, 1.0) if join else np.ones(n, dtype="f")
+                if self._expr == 1 and join:
+                    t_sec = np.arange(n, dtype="f") / 24.0
+                    pulse = np.sin(np.pi * np.clip(t_sec / 1.1, 0.0, 1.0)) ** 2
+                    axes[0][:, 0] += 2.0 * pulse
+                elif self._expr == 2:
+                    axes[0][:, 0] += 1.5 * ramp
+                    axes[0][:, 2] -= 2.4 * ramp
+                elif self._expr == 3:
+                    axes[0][:, 0] -= 2.8 * ramp
+                    axes[0][:, 2] += 3.0 * ramp
+                elif self._expr == 4:
+                    axes[0][:, 0] += 2.2 * ramp
+                    axes[0][:, 1] -= 2.6 * ramp
+                    axes[0][:, 2] += 4.8 * ramp
+                elif self._expr == 5:
+                    axes[0][:, 0] -= 1.4 * ramp
+                    axes[0][:, 1] -= 3.4 * ramp
+                    axes[0][:, 2] -= 4.5 * ramp
+                elif self._expr == 6:
+                    axes[0][:, 0] -= 2.4 * ramp
+                    axes[0][:, 1] += 4.5 * ramp
+                    axes[0][:, 2] += 4.5 * ramp
         if idle:
-            # Fade after temporal smoothing so all three loops meet the same face.
+            # Keep the mouth and jaw completely calm at the resting neutral pose;
+            # only take natural blinks and in-manifold expression nuances from Nicole's real states.
             neutral = self.weights(self.basis[78:79], cues[:1], marked)
+            u_rest = np.repeat(self.basis[78:79].astype("d"), len(z), axis=0)
+            old_rest = u_rest @ self.signals
+            old_loop = u @ self.signals
+            y_idle = old_rest.copy()
+            y_idle[:, 0] = 0.42
+            y_idle[:, 1] = 0.37
+            y_idle[:, 7:12] = old_loop[:, 7:12]
+            eyes_idle = np.clip((old_loop[:, 7:9].min(1) - 6) / 8, 0, 1)
+            if state == 1:
+                y_idle[:, 11] -= 1.0 * hold
+            elif state == 2:
+                y_idle[:, 11] += 0.8 * env
+            elif state == 3:
+                y_idle[:, 6] += 4.5 * hold
+                y_idle[:, 2] += 2.0 * hold
+                y_idle[:, 11] += 0.8 * hold
+            elif state == 4:
+                y_idle[:, 11] += 2.0 * hold
+                y_idle[:, 7:9] += (0.8 * eyes_idle * hold)[:, None]
+            elif state == 5:
+                y_idle[:, 6] -= 2.2 * hold
+                y_idle[:, 11] -= 0.9 * hold
+            elif state == 6:
+                y_idle[:, 6] += 5.5 * hold
+                y_idle[:, 2] += 2.5 * hold
+                y_idle[:, 11] += 1.4 * hold
+            if self.sig_lo is not None and self.sig_hi is not None:
+                y_idle[:, 6:12] = np.clip(y_idle[:, 6:12], self.sig_lo[6:12], self.sig_hi[6:12])
+            w = u_rest + (y_idle - old_rest) @ self.gain
+            w -= ((w.sum(1) - 1) / COUNT)[:, None]
+            w = w.astype("f")
             w[:] = neutral + (w - neutral) * mix
         else:
+            self._join = join
+            w = self.weights(u, cues, marked, motion, contact)
             self.previous = [v[-1].copy() for v in (u, *axes)]
         face = self.geometry(w)
+        if idle and self.idle_upper is not None and getattr(face, "ndim", 0) == 3:
+            idle_slot = {1: 0, 3: 1, 4: 2, 5: 3, 6: 4}.get(state)
+            has_gnm_mood = (
+                idle_slot is not None
+                and self.moods is not None
+                and bool(self.moods["active"][idle_slot])
+            )
+            if state in (0, 1, 2, 4) and not has_gnm_mood:
+                rest_face = self.geometry(neutral)
+                face = rest_face + (face - rest_face) * self.idle_upper
+            elif has_gnm_mood:
+                # Start from exact calm neutral mouth + live upper-face blinks, then
+                # apply the real anatomical 383-dim GNM expression delta cleanly.
+                rest_face = self.geometry(neutral)
+                face = rest_face + (face - rest_face) * self.idle_upper
+                face = face + hold[:, None, None] * self.moods["idle"][idle_slot][None]
+            if state == 1:
+                # Pure rigid 3D eyeball glance up/sideways (zero skin distortion).
+                self.apply_gaze(face, pitch_deg=-5.8 * hold, yaw_deg=9.5 * hold)
+        elif not idle and self._expr in (2, 3, 4, 5, 6) and getattr(face, "ndim", 0) == 3:
+            n = len(z)
+            mood_env = np.clip((np.arange(n, dtype="f") + 1.0) / 8.0, 0.0, 1.0) if join else np.ones(n, dtype="f")
+            speech_slot = {6: 0, 2: 1, 3: 2, 4: 3, 5: 4}.get(self._expr)
+            if (
+                speech_slot is not None
+                and self.moods is not None
+                and bool(self.moods["active"][speech_slot])
+            ):
+                # Pure upper-face (200-mode) anatomical GNM delta while Audio2Face drives lips.
+                face = face + mood_env[:, None, None] * self.moods["speech"][speech_slot][None]
+            if self._expr == 6:
+                self.apply_gaze(face, pitch_deg=-5.5 * mood_env, yaw_deg=9.0 * mood_env)
         if motion is not None:
             # NVIDIA gives tongue motion in jaw space. GNM already moves its floor.
             tip = (motion[:, 12:] - self.center[12:]) * np.float32([0.45, 0.68, 2.4])
@@ -345,23 +583,50 @@ class Performance:
                     yield pose, pcm
                 continue
             # Keep the long, uncut Studio path but start rendering after a short lead.
+            # Buffer a 6-frame lookahead/lookbehind within seq so gaussian filters have zero block seams.
             contacts = closure(cues, pcm) if marked else None
+            fetched = 0
+            buffered = []
+            prev_m = None
+            prev_c = None
             for start in range(0, len(seq), 36):
                 block = slice(start, start + 36)
-                motion = np.stack(list(islice(stream, len(seq[block]))))
-                poses = self.solve(
-                    z[block],
-                    cues[block],
-                    marked,
-                    motion=motion,
-                    contact=contacts[block] if marked else None,
-                    join=start == 0,
+                size = len(seq[block])
+                want = min(size + HALO, len(seq) - start)
+                if len(buffered) < want:
+                    pull = min(want - len(buffered), len(seq) - fetched)
+                    buffered.extend(islice(stream, pull))
+                    fetched += pull
+                motion = np.stack(buffered[:size])
+                buffered = buffered[size:]
+                next_m = np.stack(buffered[:HALO]) if buffered else None
+                cur_c = contacts[block] if marked else None
+                next_c = (
+                    contacts[start + size : start + size + HALO]
+                    if marked and next_m is not None
+                    else None
                 )
+                self._halo = (prev_m, next_m, prev_c, next_c)
+                self._expr = expression if isinstance(expression, int) else 0
+                try:
+                    poses = self.solve(
+                        z[block],
+                        cues[block],
+                        marked,
+                        motion=motion,
+                        contact=cur_c,
+                        join=start == 0,
+                    )
+                finally:
+                    self._halo = None
+                    self._expr = 0
+                prev_m = motion[-HALO:]
+                prev_c = cur_c[-HALO:] if cur_c is not None else None
                 for pose, (_, pcm) in zip(poses, seq[block], strict=True):
                     yield pose, pcm
 
     def idle(self, state=0):
-        start = (16, 56, 156)[state]
+        start = (16, 56, 156, 16, 56, 156, 16)[state]
         z = np.arange(start, start + 96, dtype="f")
         return self.solve(
             z, np.tile(SHAPES[0], (len(z), 1)), True, idle=True, state=state
@@ -378,6 +643,29 @@ class Performance:
                 values[:] = last + (values - last) / (10 - t)
         self.previous = [v[0].copy() for v in (u, *axes)]
         local = self.geometry(self.weights(u, cue[None], False))[0]
+        head, body = (
+            frames(v, center)[0] for v, center in zip(axes, self.pivots, strict=True)
+        )
+        return local, head, body
+
+    def continuous_pcm(self, pcm, i, expression=0):
+        """Drive live microphone frames directly through Audio2Face when available."""
+        if self.driver is None:
+            return self.continuous(SHAPES[0], i)
+        t = i % 264
+        u = self.basis[t + 6 : t + 7].astype("d")
+        axes = [v[t + 6 : t + 7] - median for v, median in self.axes]
+        if self.previous is not None and t < 10:
+            for values, last in zip((u, *axes), self.previous, strict=True):
+                values[:] = last + (values - last) / (10 - t)
+        self.previous = [v[0].copy() for v in (u, *axes)]
+        obs = self.driver.step_pcm(pcm, expression=expression)[None]
+        w = self.weights(u, SHAPES[0:1], False, motion=obs)
+        local = self.geometry(w)[0]
+        tip = (obs[0, 12:] - self.center[12:]) * np.float32([0.45, 0.68, 2.4])
+        tip = np.clip(tip, [-0.28, -0.20, -0.68], [0.22, 0.27, 1.2]).astype("f")
+        tip *= float(np.clip(obs[0, 0] / 0.35, 0, 1))
+        local[TONGUE] += np.einsum("j,jkl->kl", tip, self.rig.tongue)
         head, body = (
             frames(v, center)[0] for v, center in zip(axes, self.pivots, strict=True)
         )

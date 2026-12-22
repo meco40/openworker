@@ -90,13 +90,21 @@ def packets(root, indices):
     return [root / f"{i:02d}.{suffix}" for i in indices for suffix in ("ref", "bin")]
 
 
+def extra_indices(extra):
+    # Extra pairs are numbered 00, 01, ... without gaps; their count is not fixed.
+    indices = sorted(int(path.stem) for path in extra.glob("*.ref"))
+    if indices != list(range(len(indices))):
+        raise ValueError("Extra training pairs must be numbered from 00 without gaps")
+    return indices
+
+
 def training_files(corpus, blind=None):
     files = packets(corpus, range(38))
     if blind is None:
         return files
     extra = corpus / "extra"
     if extra.is_dir():
-        files.extend(packets(extra, range(32)))
+        files.extend(packets(extra, extra_indices(extra)))
 
     # Ignore the mark table when detecting duplicate audio across the split.
     def digest(path):

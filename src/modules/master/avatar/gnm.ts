@@ -14,9 +14,43 @@ const idleFrames = 96;
 // Only bounded pose codes, the viseme table and PCM leave the browser.
 export type RestPose = { state: number; index: number };
 
+const EMPATHETIC_RE =
+  /\b(?:tut mir leid|schade|keine sorge|verständlich\w*|ich verstehe dich|ich verstehe das|sorry|unfortunately|no worries)\b/iu;
+const PLAYFUL_RE =
+  /\b(?:haha|hehe|witzig|lustig|schmunzel\w*|na klar|klar doch|gerne doch|abgemacht|zwinker\w*|genial)\b/iu;
+const AMAZED_RE =
+  /\b(?:wow|erstaunlich|unglaublich|faszinierend|krass|beeindruckend|wahnsinn|amazing|incredible|fascinating)\b/iu;
+const THOUGHTFUL_RE =
+  /\b(?:gute frage|interessante frage|lass mich|mal überlegen|überlegen wir|hm+|hmm|kommt drauf an|einerseits)\b/iu;
+const NEGATIVE_GUARD_RE = /\b(?:fehler|error|problem|abgebrochen|fehlgeschlagen|leider|aber)\b/iu;
+
 export function expressionCode(mode: Expression, text: string) {
+  if (mode === 'neutral') return 0;
   if (mode === 'smile') return 2;
-  return smileLevel(mode, text, 0, 1) > 0 ? 1 : 0;
+  if (mode === 'amazed') return 3;
+  if (mode === 'empathetic') return 4;
+  if (mode === 'playful') return 5;
+  if (mode === 'thoughtful') return 6;
+  if (smileLevel(mode, text, 0, 1) > 0) return 1;
+  const trimmed = text.trim();
+  const opening = trimmed.split(/[.!?\n]/, 1)[0].slice(0, 140);
+  if (!opening) return 0;
+  if (EMPATHETIC_RE.test(opening)) return 4;
+  if (NEGATIVE_GUARD_RE.test(opening)) return 0;
+  if (PLAYFUL_RE.test(opening)) return 5;
+  if (AMAZED_RE.test(opening)) return 3;
+  if (THOUGHTFUL_RE.test(opening) || /^[^.!?\n]{10,120}\?/.test(trimmed)) return 6;
+  return 0;
+}
+
+export function idleControl(fromState: number, targetState: number) {
+  return fromState < 3 && targetState < 3
+    ? fromState + 3 * targetState
+    : 9 + fromState * 7 + targetState;
+}
+
+export function speechControl(fromState: number, expression: number) {
+  return fromState < 3 ? fromState + 3 * expression : 21 + fromState * 7 + expression;
 }
 
 export function speechPacket(pcm: Int16Array, marks: SpeechMark[], resting: number, control = 0) {
@@ -26,7 +60,7 @@ export function speechPacket(pcm: Int16Array, marks: SpeechMark[], resting: numb
     marks.length > 16000 ||
     !Number.isInteger(control) ||
     control < 0 ||
-    control >= 9 ||
+    control >= 70 ||
     !Number.isInteger(resting) ||
     resting < 0 ||
     resting >= idleFrames
@@ -74,6 +108,12 @@ export function images(data: ArrayBuffer, count: number) {
   return result;
 }
 
+export class GnmConflictError extends Error {
+  constructor() {
+    super('GNM-Konflikt');
+  }
+}
+
 function requestFrames(signal: AbortSignal) {
   const token = crypto.getRandomValues(new Uint8Array(16));
   return async (cursor: number, count: number, packet?: Uint8Array) => {
@@ -89,6 +129,7 @@ function requestFrames(signal: AbortSignal) {
       cache: 'no-store',
       redirect: 'error',
     });
+    if (response.status === 409) throw new GnmConflictError();
     if (!response.ok || response.headers.get('content-type') !== 'application/octet-stream')
       throw Error('GNM nicht verfügbar');
     return images(await response.arrayBuffer(), Math.min(count - cursor, batch));
@@ -117,20 +158,32 @@ export async function rest(
   const pull = requestFrames(signal);
   const transition = from.state === state || still ? 0 : lead;
   const count = idleFrames + transition;
-  const packet = Uint8Array.of(from.index, (still ? state : from.state) + 3 * state);
-  if (cache.length < idleFrames && !still) cache.length = 0;
-  let index = -transition;
-  const intro = transition ? await pull(0, count, packet) : [];
+  const control = idleControl(still ? state : from.state, state);
+  // A new state restarts the loop. A same-state restart keeps the frames and goes on after the shown one.
+  if (transition && cache.length < idleFrames) cache.length = 0;
+  let index = still
+    ? 0
+    : transition
+      ? -transition
+      : Math.min(from.index + 1, cache.length) % idleFrames;
+  const intro = transition ? await pull(0, count, Uint8Array.of(from.index, control)) : [];
+  // Loop index of the first frame of the current server turn; the cursor counts from there.
+  let origin = -transition;
+  const prefetch = () =>
+    pull(cache.length - origin, count).catch((error) => {
+      if (error instanceof GnmConflictError) throw error;
+      return null;
+    });
   let due = 0;
-  let pending = transition && !cache.length ? pull(transition, count).catch(() => null) : undefined;
+  let pending = transition && !cache.length ? prefetch() : undefined;
   while (!signal.aborted) {
     if (index >= cache.length) {
-      const loaded = await (pending ??
-        pull(index + transition, count, transition ? undefined : packet));
+      // A same-state turn starts at the first missing frame, so its pose and yaw continue the loop.
+      if (!pending) origin = index;
+      const loaded = await (pending ?? pull(0, count, Uint8Array.of(index, control)));
       if (!loaded || signal.aborted) throw Error('Ruhebewegung unterbrochen');
-      cache.push(...loaded);
-      if (!still && cache.length < idleFrames)
-        pending = pull(cache.length + transition, count).catch(() => null);
+      cache.push(...loaded.slice(0, idleFrames - cache.length));
+      if (!still && cache.length < idleFrames) pending = prefetch();
     }
     const image = await decode(index < 0 ? intro[index + transition] : cache[index], signal);
     try {

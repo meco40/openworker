@@ -20,7 +20,10 @@ def request():
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(55)
         client.connect(SOCKET)
-        client.sendall(sys.stdin.buffer.read())
+        # Forward stdin chunks immediately so the server can start synthesis
+        # as soon as the text prefix arrives, overlapping SAPI alignment.
+        while chunk := sys.stdin.buffer.read1(65536):
+            client.sendall(chunk)
         client.shutdown(socket.SHUT_WR)
         result = receive(client)
         if not result:
@@ -133,6 +136,13 @@ def generate(model, text):
     return np.concatenate(audio)
 
 
+def read_exact(reader, count):
+    data = reader.read(count)
+    if len(data) != count:
+        raise ValueError("Incomplete request")
+    return data
+
+
 def serve(device):
     from kartoffel_tinyvoca_v4 import KartoffelTinyVocaV4
     model = KartoffelTinyVocaV4.from_pretrained("/model", device=device.lower(), frontend="own")
@@ -148,11 +158,15 @@ def serve(device):
             client, _ = server.accept()
             with client:
                 try:
-                    client.settimeout(10)
-                    payload = receive(client)
-                    length, = struct.unpack_from("<I", payload)
-                    text = payload[4:4+length].decode("utf-8")
-                    client.sendall(align(payload[4+length:], generate(model, text)))
+                    client.settimeout(20)
+                    with client.makefile("rb") as reader:
+                        (length,) = struct.unpack("<I", read_exact(reader, 4))
+                        if length == 0 or length > 16384:
+                            raise ValueError("Invalid text length")
+                        text = read_exact(reader, length).decode("utf-8")
+                        audio = generate(model, text)
+                        guide = reader.read(6_100_000)
+                    client.sendall(align(guide, audio))
                 except Exception as exc:  # noqa: BLE001 - isolate each request without logging private text
                     # Never log spoken text, reference audio or the client payload.
                     print("Synthesis failed", type(exc).__name__, flush=True)

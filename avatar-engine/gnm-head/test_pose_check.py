@@ -5,11 +5,14 @@ import torch
 
 from pose_check import (
     appearance,
+    head_yaw,
     hair_residual,
     landmark_errors,
     mouth_lpips,
     mouth_surface,
     summary,
+    yaw_check,
+    yaw_report,
 )
 
 
@@ -75,3 +78,50 @@ class PoseCheckTest(unittest.TestCase):
         self.assertEqual(row["hair_windows"], 0.25)
         self.assertEqual(row["shoulders"], 0)
         self.assertNotIn("mouth", row)
+
+    def test_head_yaw_is_the_signed_angle_about_the_vertical_axis(self):
+        rng = np.random.default_rng(0)
+        reference = rng.normal(size=(40, 3))
+
+        def rot_y(deg):
+            t = np.deg2rad(deg)
+            return np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
+
+        moved = np.stack(
+            [reference @ rot_y(30).T + [0, 0, 5], reference @ rot_y(-45).T + [0, 0, 5]]
+        )
+        yaw = head_yaw(reference, moved, np.arange(40))
+        self.assertAlmostEqual(yaw[0], 30, places=3)
+        self.assertAlmostEqual(yaw[1], -45, places=3)
+
+    def test_yaw_report_splits_absolute_and_signed_bins(self):
+        records = [
+            {"yaw": 5.0, "group": "g", "scores": {"crown": 1.0}, "motion": {"face_px": 1.0}, "surface": {}},
+            {
+                "yaw": -20.0,
+                "group": "g",
+                "scores": {"crown": 3.0},
+                "motion": {"face_px": 2.0},
+                "surface": {"lip_brightness_error": 4.0},
+            },
+            {"yaw": 49.9, "group": "g", "scores": {"crown": 0.0}, "motion": {}, "surface": {}},
+            {"yaw": -60.0, "group": "g", "scores": {"crown": 0.0}, "motion": {}, "surface": {}},
+        ]
+        report = yaw_report(records, "tracked_pose_lpips")
+        absolute = report["abs_deg"]
+        self.assertEqual([absolute[k]["frames"] for k in ("0-15", "15-30", "30-50", "50+")], [1, 1, 1, 1])
+        self.assertEqual(absolute["15-30"]["tracked_pose_lpips"]["g"]["crown"]["mean"], 3.0)
+        self.assertEqual(absolute["15-30"]["mouth_surface"]["lip_brightness_error"]["mean"], 4.0)
+        self.assertEqual(absolute["0-15"]["mouth_surface"], {})
+        self.assertEqual(report["signed"]["image_left_0-15"]["frames"], 1)
+        self.assertEqual(report["signed"]["image_right_15-30"]["frames"], 1)
+        self.assertEqual(report["signed"]["image_right_50+"]["frames"], 1)
+        self.assertEqual(report["signed"]["image_left_15-30"]["frames"], 0)
+
+    def test_yaw_check_ignores_frames_without_landmarks(self):
+        records = [{"yaw": v, "landmark_yaw": 0.5 * v} for v in (-30, -10, 0, 10, 30)]
+        records.append({"yaw": 5.0, "landmark_yaw": None})
+        check = yaw_check(records)
+        self.assertEqual(check["pairs"], 5)
+        self.assertAlmostEqual(check["pearson_vs_landmark_yaw"], 1.0)
+        self.assertIsNone(yaw_check([])["pearson_vs_landmark_yaw"])

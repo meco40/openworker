@@ -3,7 +3,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use std::{io, path::Path, process::Stdio, time::Duration};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -47,17 +47,25 @@ fn word(bytes: &[u8]) -> usize {
     u32::from_le_bytes(bytes[..4].try_into().expect("checked four-byte field")) as usize
 }
 
-// Control = starting idle state + 3 * (target idle state or speech expression).
+// Control byte:
+// - 2-byte idle: 0..8 = legacy from(0..2) + 3*target(0..2); 9..57 = 9 + from(0..6)*7 + target(0..6)
+// - speech: 0..20 = legacy from(0..2) + 3*expr(0..6); 21..69 = 21 + from(0..6)*7 + expr(0..6)
 // The local worker receives no chat text. Speech follows the two pose bytes.
 fn start_frames(data: &[u8]) -> Option<usize> {
     if data.is_empty() {
         return Some(IDLE);
     }
-    if data.len() < 2 || data[0] as usize >= IDLE || data[1] >= 9 {
+    let limit = if data.len() == 2 { 58 } else { 70 };
+    if data.len() < 2 || data[0] as usize >= IDLE || data[1] >= limit {
         return None;
     }
     if data.len() == 2 {
-        let changed = data[1] % 3 != data[1] / 3;
+        let changed = if data[1] < 9 {
+            data[1] % 3 != data[1] / 3
+        } else {
+            let ext = data[1] - 9;
+            ext / 7 != ext % 7
+        };
         return Some(IDLE + if changed { LEAD } else { 0 });
     }
     if data.len() < 8 {
@@ -115,13 +123,23 @@ impl Worker {
         let mut command = Command::new("docker");
         #[cfg(windows)]
         command.creation_flags(0x08000000);
-        let child = command
+        let mut child = command
             .args(args)
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()?;
+        // Drain stderr so the worker never blocks on a full pipe. It carries model
+        // and CUDA diagnostics only; the worker receives no chat text.
+        if let Some(stderr) = child.stderr.take() {
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    tracing::info!(target: "gnm_worker", "{line}");
+                }
+            });
+        }
         Ok(Self {
             child,
             owner: [0; TOKEN],
@@ -184,11 +202,10 @@ async fn batch(data: Bytes) -> Result<Vec<u8>, StatusCode> {
     if cursor == 0 {
         let end = start_frames(body).ok_or(StatusCode::BAD_REQUEST)?;
         if slot.is_none() {
-            *slot = Some(
-                Worker::start()
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-            );
+            *slot = Some(Worker::start().await.map_err(|error| {
+                tracing::warn!(%error, "GNM worker did not start");
+                StatusCode::SERVICE_UNAVAILABLE
+            })?);
         }
         let worker = slot.as_mut().expect("started");
         worker.owner.copy_from_slice(&data[..TOKEN]);
@@ -208,10 +225,10 @@ async fn batch(data: Bytes) -> Result<Vec<u8>, StatusCode> {
     } else {
         body
     };
-    let frames = worker
-        .frames(payload)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let frames = worker.frames(payload).await.map_err(|error| {
+        tracing::warn!(%error, "GNM worker batch failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
     *slot = Some(worker);
     Ok(frames)
 }
@@ -251,7 +268,9 @@ mod tests {
         assert_eq!(start_frames(&[51, 3]), Some(102));
         assert_eq!(start_frames(&[24, 8]), Some(96));
         assert_eq!(start_frames(&[96, 0]), None);
-        assert_eq!(start_frames(&[5, 9]), None);
+        assert_eq!(start_frames(&[5, 58]), None);
+        assert_eq!(start_frames(&[5, 9]), Some(96)); // extended 0 -> 0
+        assert_eq!(start_frames(&[5, 15]), Some(102)); // extended 0 -> 6
         let mut packet = vec![0; 6 + 12 + 2002];
         packet[1] = 7;
         packet[2] = 3;
@@ -263,7 +282,7 @@ mod tests {
         assert_eq!(start_frames(&packet[..2019]), None);
         for (at, value) in [
             (0, 96),
-            (1, 9),
+            (1, 70),
             (2, 4),
             (3, 255),
             (9, 255),
