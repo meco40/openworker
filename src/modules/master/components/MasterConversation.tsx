@@ -235,6 +235,10 @@ export function Stage({
                   <option value="auto">Auto</option>
                   <option value="neutral">Neutral</option>
                   <option value="smile">Lächeln</option>
+                  <option value="amazed">Erstaunt</option>
+                  <option value="empathetic">Mitfühlend</option>
+                  <option value="playful">Spielerisch</option>
+                  <option value="thoughtful">Nachdenklich</option>
                 </select>
               </label>
             )}
@@ -353,9 +357,24 @@ export function MasterConversation({
   const chat = useMasterConversation(showApprovals, onApprovalCount);
   const personal = useActivePortrait(personaId);
   const preview = useMasterPreview() && !companion;
+  const [voiceDialog, setVoiceDialog] = useState(false);
+  const voiceDialogRef = useRef(false);
+  const draftRef = useRef(chat.draft);
+  const sendRef = useRef(chat.send);
+  useEffect(() => {
+    draftRef.current = chat.draft;
+    sendRef.current = chat.send;
+  }, [chat.draft, chat.send]);
   const speech = useMasterSpeech(
     active,
-    (text) => chat.setDraft((previous) => [previous.trim(), text].filter(Boolean).join(' ')),
+    (text) => {
+      if (voiceDialogRef.current) {
+        const combined = [draftRef.current.trim(), text].filter(Boolean).join(' ');
+        if (combined) sendRef.current(combined);
+        return;
+      }
+      chat.setDraft((previous) => [previous.trim(), text].filter(Boolean).join(' '));
+    },
     personaId,
     preview,
   );
@@ -369,7 +388,67 @@ export function MasterConversation({
   const input = useRef<HTMLTextAreaElement>(null);
   const lastReply = [...chat.lines].reverse().find((line) => line.role === 'agent')?.content;
   const [studio, setStudio] = useState(false);
-  const reaction = useReplyReaction(chat.reply, active && !studio, speech);
+  const reaction = useReplyReaction(
+    chat.reply,
+    active && !studio,
+    speech,
+    chat.partial,
+    Boolean(chat.pending),
+  );
+  // Stage 4: In hands-free Sprachgespräch mode, return to listening right after Nicole finishes speaking.
+  const voiceDialogActive = voiceDialog && !speech.error;
+  const { toggleDictation } = speech;
+  useEffect(() => {
+    voiceDialogRef.current = voiceDialogActive;
+  }, [voiceDialogActive]);
+  const wasSpeaking = useRef(false);
+  useEffect(() => {
+    if (speech.speaking) {
+      wasSpeaking.current = true;
+      return;
+    }
+    if (
+      !voiceDialogActive ||
+      !wasSpeaking.current ||
+      !active ||
+      studio ||
+      chat.busy ||
+      chat.pending ||
+      speech.listening ||
+      speech.transcribing ||
+      !speech.canDictate
+    ) {
+      return;
+    }
+    wasSpeaking.current = false;
+    const timer = window.setTimeout(() => {
+      if (voiceDialogRef.current) toggleDictation();
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    voiceDialogActive,
+    active,
+    studio,
+    chat.busy,
+    chat.pending,
+    speech.speaking,
+    speech.listening,
+    speech.transcribing,
+    speech.canDictate,
+    toggleDictation,
+  ]);
+  const toggleVoiceDialog = (enabled: boolean) => {
+    setVoiceDialog(enabled);
+    wasSpeaking.current = false;
+    if (enabled) {
+      if (!reaction.auto) reaction.toggle(true);
+      if (!speech.listening && !speech.speaking && !chat.busy && speech.canDictate) {
+        speech.toggleDictation();
+      }
+    } else if (speech.listening) {
+      speech.stop();
+    }
+  };
   const ready = reaction.visible && !speech.listening;
   const state = speech.listening
     ? 'listening'
@@ -650,7 +729,11 @@ export function MasterConversation({
         )}
         {speech.transcribing && <output className={styles.hint}>Diktat wird verarbeitet …</output>}
         {speech.listening && (
-          <output className={styles.hint}>Diktat läuft · Text vor dem Senden prüfen</output>
+          <output className={styles.hint}>
+            {voiceDialogActive
+              ? 'Sprachgespräch aktiv · Sprich einfach los'
+              : 'Diktat läuft · Text vor dem Senden prüfen'}
+          </output>
         )}
         <form
           className={styles.composer}
@@ -713,15 +796,35 @@ export function MasterConversation({
                   Auto-Vorlesen
                 </label>
               )}
+              {reaction.local && speech.canDictate && (
+                <label title="Freisprechen: Gesprochenes wird sofort gesendet und Nicole hört nach der Antwort automatisch wieder zu">
+                  <input
+                    type="checkbox"
+                    checked={voiceDialogActive}
+                    onChange={(event) => toggleVoiceDialog(event.target.checked)}
+                  />
+                  Sprachgespräch
+                </label>
+              )}
             </div>
           )}
           {speech.canDictate && (
             <button
               type="button"
-              aria-label={speech.listening ? 'Diktat beenden' : 'Diktieren'}
-              title="Browser-Diktat kann Sprache extern verarbeiten"
+              aria-label={
+                speech.listening
+                  ? 'Diktat beenden'
+                  : speech.speaking
+                    ? 'Unterbrechen und sprechen'
+                    : 'Diktieren'
+              }
+              title={
+                speech.speaking
+                  ? 'Nicole unterbrechen und sofort sprechen'
+                  : 'Browser-Diktat kann Sprache extern verarbeiten'
+              }
               aria-pressed={speech.listening}
-              disabled={chat.busy || speech.speaking}
+              disabled={chat.busy}
               onClick={speech.toggleDictation}
             >
               <Icon name={speech.listening ? 'stop' : 'mic'} />
@@ -744,7 +847,10 @@ export function MasterConversation({
               type="button"
               aria-label="Antwort abbrechen"
               disabled={chat.stopping}
-              onClick={() => void chat.interrupt()}
+              onClick={() => {
+                speech.stop();
+                void chat.interrupt();
+              }}
             >
               <Icon name="stop" />
             </button>

@@ -105,9 +105,10 @@ async fn speak(
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt;
     static BUSY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let _permit = BUSY
-        .try_acquire()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let _permit = tokio::time::timeout(std::time::Duration::from_secs(15), BUSY.acquire())
+        .await
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let run = async {
         let mut command = tokio::process::Command::new("pwsh.exe");
         #[cfg(windows)]
@@ -128,21 +129,30 @@ async fn speak(
         if let Some(mut stdin) = process.stdin.take() {
             stdin.write_all(text.as_bytes()).await?;
         }
-        let guide = process.wait_with_output().await?;
-        if name != "voice-sarah" || !guide.status.success() || guide.stdout.len() < 6 {
-            return Ok::<_, std::io::Error>(guide);
+        if name != "voice-sarah" {
+            return process.wait_with_output().await;
         }
-        // SAPI provides a private timing guide. Return only the neural voice
-        // and its re-aligned marks in the existing 24 kHz preview format.
+        // Overlap Sarah synthesis with SAPI timing guide generation: send the
+        // text prefix immediately so Sarah starts while Hedda computes marks.
         let mut worker = sarah_command()
             .args(["python", "-B", "/sarah.py", "request"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        if let Some(mut stdin) = worker.stdin.take() {
+        let mut worker_stdin = worker.stdin.take();
+        if let Some(stdin) = worker_stdin.as_mut() {
             stdin.write_u32_le(text.len() as u32).await?;
             stdin.write_all(text.as_bytes()).await?;
+            stdin.flush().await?;
+        }
+        let guide = process.wait_with_output().await?;
+        if !guide.status.success() || guide.stdout.len() < 6 {
+            drop(worker_stdin);
+            let _ = worker.kill().await;
+            return Ok::<_, std::io::Error>(guide);
+        }
+        if let Some(mut stdin) = worker_stdin {
             stdin.write_all(&guide.stdout).await?;
         }
         worker.wait_with_output().await

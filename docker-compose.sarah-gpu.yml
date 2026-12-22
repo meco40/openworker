@@ -2,15 +2,25 @@ services:
   sarah:
     build:
       args:
-        BASE: pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel
+        BASE: pytorch/pytorch:2.13.0-cuda13.0-cudnn9-runtime
         TORCH: installed
+        # faster-qwen3-tts 0.5.4 fails to load the speech tokenizer with transformers 5.24.
+        VOICE_PACKAGES: faster-qwen3-tts==0.5.4 transformers==5.15.1 soundfile
     gpus: all
-    command: ['CUDA']
+    # Nicole: Qwen3-TTS 0.6B voice clone. 'CUDA' runs Kartoffel-TinyVoca on the GPU instead.
+    command: ['NICOLE']
     environment:
       CUDA_CACHE_PATH: /cuda-cache
       CUDA_CACHE_MAXSIZE: '1073741824'
+      # /tmp is a noexec tmpfs; Triton loads compiled helpers from its cache.
+      TRITON_CACHE_DIR: /cuda-cache/triton
+      HOME: /tmp
+      HF_HUB_OFFLINE: '1'
+      NUMBA_CACHE_DIR: /tmp/numba
     volumes:
       - sarah-cuda:/cuda-cache
+      - ./.local/lam-test/sarah/qwen3-tts-0.6b-base:/qwen:ro
+      - ./.local/lam-test/sarah/nicole:/voice:ro
 
 volumes:
   sarah-cuda:

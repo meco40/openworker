@@ -193,9 +193,12 @@ class GaussianPortrait:
             p = self.points
             h = (p @ head.T).lerp(p @ self.last.T, self.lag)
             bound = (p @ body.T).lerp(h, self.weight)
-        # Preserve outward motion. Slide exposed edge samples along the shoulder.
+        # Preserve outward motion. Only pin the solid sleeve below the shoulder
+        # edge (y > 690) so wall and upper hair move freely without comb tearing.
         dx, dy = motion.unbind(-1)
-        edge = torch.where(dx * self.inward > 0, dx * (1 - self.border), 0)
+        y_half = self.pixels[::2, ::2, 1]
+        pin = (1 - self.border) * ease((y_half - 690) / 30)
+        edge = torch.where(dx * self.inward > 0, dx * pin, 0)
         flow = torch.stack((dx - edge, (dy + edge * self.slope) * self.bottom), -1)
         low = torch.cat(
             [
@@ -219,8 +222,21 @@ class GaussianPortrait:
         uv = self.pixels + 0.5 + full[..., :2]
         xyz = (F.pad(uv, (0, 1), value=1) @ self.inv * full[..., 2:]).reshape(-1, 3)
         dv, du = torch.gradient(uv, dim=(0, 1))
-        spread = torch.stack((du.norm(dim=-1), dv.norm(dim=-1)), dim=-1).clamp(1, 2.4)
+        # On the 7 px stretched shirt border, expand splats isotropically to
+        # match the local step so no background stripes leak through gaps.
+        edge_full = F.interpolate(
+            pin[None, None],
+            (1280, 720),
+            mode="bilinear",
+            align_corners=False,
+        )[0, 0, :, :, None]
+        blend_edge = ease((edge_full - 0.05) / 0.25)
+        raw_spread = torch.stack((du.norm(dim=-1), dv.norm(dim=-1)), dim=-1).clamp_min(1)
+        iso = raw_spread.amax(-1, keepdim=True).clamp_max(8.0)
+        spread = raw_spread.clamp_max(2.4).lerp(iso, blend_edge)
         radii = self.hair.radii if self.hair is not None else 0.368
+        if self.hair is not None:
+            radii = radii.lerp(torch.full_like(radii, 0.42), blend_edge)
         scale = (
             xyz[:, 2:]
             * F.pad((radii * spread).reshape(-1, 2), (0, 1), value=0.15)
@@ -229,9 +245,12 @@ class GaussianPortrait:
         color = self.color + light
         if self.foreground is not None:
             color = torch.cat((color * self.foreground, self.foreground), 1)
+        quat = self.hair.quat if self.hair is not None else self.quat
+        if self.hair is not None:
+            quat = quat.lerp(self.quat, blend_edge.reshape(-1, 1))
         pix, mask, _ = rasterization(
             xyz.contiguous(),
-            self.hair.quat if self.hair is not None else self.quat,
+            quat,
             scale,
             self.opacity,
             color.clamp(0, 1),

@@ -33,6 +33,7 @@ from actor_gnm import (
     follow_face,
     frame_landmarks,
     guide_binding,
+    head_shift,
     mouth_guide,
     open_lips,
     oral_detail,
@@ -1183,3 +1184,14 @@ class LiveTest(unittest.TestCase):
         field, light = fitter(fitter.a, torch.zeros((160, 90, 2), device="cuda"))
         self.assertLess(float(field.abs().max()), 0.01)
         self.assertLess(float(light.abs().max()), 0.001)
+
+    def test_head_shift_preserves_full_vertical_crown_translation(self):
+        k = torch.tensor([[1000.0, 0.0, 360.0], [0.0, 1000.0, 640.0], [0.0, 0.0, 1.0]])
+        rig = SimpleNamespace(k=k, inv=torch.linalg.inv(k).T)
+        grid = torch.tensor([[[360.0, 100.0], [360.0, 350.0]]])
+        depth = torch.full((1, 2), 0.5)
+        change = torch.tensor([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.02], [0.0, 0.0, 1.0, 0.0]])
+        shift = head_shift(rig, grid, grid, depth, change)
+        # 0.02 m at z=0.5 m projects to +40 px at both crown (y=100) and face (y=350).
+        self.assertAlmostEqual(float(shift[0, 0, 1]), 40.0, delta=0.5)
+        self.assertAlmostEqual(float(shift[0, 1, 1]), 40.0, delta=0.5)

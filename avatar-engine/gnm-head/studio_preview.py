@@ -67,9 +67,20 @@ class Preview:
         return self.idle[state]
 
     def poses(self, request):
-        if len(request) < 2 or request[0] >= len(self.idle[0]) or request[1] >= 9:
+        idle_req = len(request) == 2
+        limit = 58 if idle_req else 70
+        if len(request) < 2 or request[0] >= len(self.idle[0]) or request[1] >= limit:
             raise ValueError("Unknown resting pose")
-        target, state = divmod(request[1], 3)
+        code = request[1]
+        if idle_req:
+            if code < 9:
+                target, state = divmod(code, 3)
+            else:
+                state, target = divmod(code - 9, 7)
+        elif code < 21:
+            target, state = divmod(code, 3)
+        else:
+            state, target = divmod(code - 21, 7)
         origin = self.resting(state)[request[0]]
         self.rig.last = tensor(origin[1])
         self.rig.hair.state = None
@@ -93,13 +104,15 @@ class Preview:
                     self.audio = AudioModel(self.root, Path("/voice"))
                 source = audio_frames(io.BytesIO(data[4:]), self.audio)
         self.rig.performance.previous = None
+        last = origin
         for i, (pose, _) in enumerate(
             self.rig.performance.plan(source, marked, target)
         ):
             if i == 0:
                 yield from transition(origin, pose, LEAD)
+            last = pose
             yield pose
-        yield from transition(pose, self.idle[0][0], TAIL)
+        yield from transition(last, self.idle[0][0], TAIL)
 
     def serve(self, stream, out):
         poses = iter(())

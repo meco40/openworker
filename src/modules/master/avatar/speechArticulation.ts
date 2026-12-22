@@ -3,13 +3,15 @@ import { acousticReader, driveSpeech, type SpeechModel } from './speechModel';
 import { OUTPUT_SAMPLE_RATE, speechEnvelope, speechReference } from '../voice/pcm/output';
 import { articulation } from '../voice/windowsSpeech';
 
-export type Expression = 'auto' | 'neutral' | 'smile';
+export type Expression =
+  'auto' | 'neutral' | 'smile' | 'amazed' | 'empathetic' | 'playful' | 'thoughtful';
 
 // Keep ambiguous replies neutral. Automatic cues apply only to the opening,
 // never to a later quote or to an entire long reply.
 const samples = 23040;
 export function smileLevel(mode: Expression, text: string, offset: number, length: number) {
-  if (mode === 'neutral' || offset >= length) return 0;
+  if (mode === 'neutral' || mode === 'empathetic' || mode === 'thoughtful' || offset >= length)
+    return 0;
   const block = offset / samples;
   if (mode === 'auto') {
     const opening = text

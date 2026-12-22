@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from audio2face import Audio2Face, fit, jaw_travel, joy
+from audio2face import Audio2Face, emotion_curve, fit, jaw_travel, joy
 from model_cache import A2F, verify
 from speech_motion import STEP, pcm_frames
 
@@ -100,3 +100,35 @@ class Audio2FaceTest(unittest.TestCase):
         w = fit(track, signals)
         np.testing.assert_array_equal(w[:-1], 0)
         np.testing.assert_allclose(w[-1], signals[:, :7].mean(0))
+
+    def test_emotion_curve_supports_named_claire_channels_and_clears_stale_ones(self):
+        t = np.linspace(0, 2, 10)
+        curve = emotion_curve(t, {"amazement": 0.4, "joy": 1.5, "sadness": -0.2})
+        self.assertEqual(curve.shape, (10, 10))
+        np.testing.assert_allclose(curve[:, 0], 0.4)
+        np.testing.assert_allclose(curve[:, 6], 1.0)
+        np.testing.assert_allclose(curve[:, 9], 0.0)
+        self.assertEqual(float(curve[:, 1].max()), 0.0)
+        with self.assertRaisesRegex(ValueError, "Unknown emotion"):
+            emotion_curve(t, {"happy": 0.5})
+        with self.assertRaisesRegex(ValueError, "Nonfinite"):
+            emotion_curve(t, {"joy": float("nan")})
+
+    def test_rich_emotion_presets_and_live_step_pcm(self):
+        t = np.linspace(0, 1.5, 10)
+        amazed = emotion_curve(t, 3)
+        empathetic = emotion_curve(t, 4)
+        playful = emotion_curve(t, 5)
+        thoughtful = emotion_curve(t, 6)
+        self.assertGreater(float(amazed[-1, 0]), 0.4)  # amazement
+        self.assertGreater(float(empathetic[-1, 9]), 0.3)  # sadness
+        self.assertGreater(float(playful[-1, 2]), 0.3)  # cheekiness
+        self.assertGreater(float(thoughtful[-1, 0]), 0.15)  # amazement (subtle)
+        self.assertLess(float(amazed[0, 0]), float(amazed[-1, 0]))  # smooth ease-in
+        with self.assertRaises(ValueError):
+            emotion_curve(t, 7)
+
+        driver = clock_driver()
+        out = [driver.step_pcm(np.zeros(1000, dtype="f"), expression=5) for _ in range(3)]
+        self.assertEqual(len(out), 3)
+        self.assertEqual(out[-1].shape, (15,))

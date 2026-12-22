@@ -1,4 +1,7 @@
-"""Local Kartoffel-TinyVoca v0.4 worker. Only the socket client reads and writes speech on stdio."""
+"""Local speech worker: Nicole (Qwen3-TTS 0.6B voice clone) or Kartoffel-TinyVoca v0.4.
+
+Only the socket client reads and writes speech on stdio.
+"""
 import re
 import socket
 import struct
@@ -20,7 +23,10 @@ def request():
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(55)
         client.connect(SOCKET)
-        client.sendall(sys.stdin.buffer.read())
+        # Forward stdin chunks immediately so the server can start synthesis
+        # as soon as the text prefix arrives, overlapping SAPI alignment.
+        while chunk := sys.stdin.buffer.read1(65536):
+            client.sendall(chunk)
         client.shutdown(socket.SHUT_WR)
         result = receive(client)
         if not result:
@@ -114,7 +120,7 @@ def align(reference, audio):
     return struct.pack("<I", count) + marks.tobytes() + pcm.tobytes()
 
 
-def generate(model, text):
+def generate(synthesize, text):
     # Bound attention memory for long replies, retaining punctuation and word boundaries.
     audio = []
     size = 0
@@ -123,7 +129,7 @@ def generate(model, text):
     for part in parts:
         if not any(c.isalnum() for c in part):
             continue
-        wav = model.synthesize(part, voice="s05")
+        wav = synthesize(part)
         size += len(wav)
         if size > LIMIT:
             raise ValueError("Invalid duration")
@@ -133,26 +139,60 @@ def generate(model, text):
     return np.concatenate(audio)
 
 
-def serve(device):
+def read_exact(reader, count):
+    data = reader.read(count)
+    if len(data) != count:
+        raise ValueError("Incomplete request")
+    return data
+
+
+def load_nicole():
+    # Voice clone from a Take1 reference clip. faster-qwen3-tts caches the
+    # reference prompt after the first call and replays CUDA graphs per step.
+    from faster_qwen3_tts import FasterQwen3TTS
+    model = FasterQwen3TTS.from_pretrained("/qwen", local_files_only=True)
+    model.warmup()
+    reference = "/voice/ref.wav"
+    reference_text = Path("/voice/ref.txt").read_text(encoding="utf-8").strip()
+
+    def synthesize(part):
+        wavs, rate = model.generate_voice_clone(
+            text=part, language="German", ref_audio=reference, ref_text=reference_text)
+        if rate != RATE:
+            raise RuntimeError("Unexpected sample rate")
+        return np.asarray(wavs[0], dtype=np.float32).reshape(-1)
+    return synthesize, "Nicole Qwen3-TTS 0.6B"
+
+
+def load_tinyvoca(device):
     from kartoffel_tinyvoca_v4 import KartoffelTinyVocaV4
     model = KartoffelTinyVocaV4.from_pretrained("/model", device=device.lower(), frontend="own")
     if model.cfg.sample_rate != RATE:
         raise RuntimeError("Unexpected sample rate")
-    generate(model, "Guten Tag.")
+    return (lambda part: model.synthesize(part, voice="s05")), "Kartoffel-TinyVoca v0.4 s05"
+
+
+def serve(device):
+    synthesize, name = load_nicole() if device == "NICOLE" else load_tinyvoca(device)
+    generate(synthesize, "Guten Tag.")
     with socket.socket(socket.AF_UNIX) as server:
         Path(SOCKET).unlink(missing_ok=True)
         server.bind(SOCKET)
         server.listen(1)
-        print("Kartoffel-TinyVoca v0.4 s05 ready", device, flush=True)
+        print(name, "ready", device, flush=True)
         while True:
             client, _ = server.accept()
             with client:
                 try:
-                    client.settimeout(10)
-                    payload = receive(client)
-                    length, = struct.unpack_from("<I", payload)
-                    text = payload[4:4+length].decode("utf-8")
-                    client.sendall(align(payload[4+length:], generate(model, text)))
+                    client.settimeout(20)
+                    with client.makefile("rb") as reader:
+                        (length,) = struct.unpack("<I", read_exact(reader, 4))
+                        if length == 0 or length > 16384:
+                            raise ValueError("Invalid text length")
+                        text = read_exact(reader, length).decode("utf-8")
+                        audio = generate(synthesize, text)
+                        guide = reader.read(6_100_000)
+                    client.sendall(align(guide, audio))
                 except Exception as exc:  # noqa: BLE001 - isolate each request without logging private text
                     # Never log spoken text, reference audio or the client payload.
                     print("Synthesis failed", type(exc).__name__, flush=True)

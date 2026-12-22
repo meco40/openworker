@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { expressionCode, images, rest, speechPacket, speak } from '@/modules/master/avatar/gnm';
+import { extractCompleteSentences, splitForSpeech } from '@/modules/master/voice/sentenceQueue';
 
 describe('Nicole · GNM', () => {
   it('passes only the selected PCM16 data and bounds the last viseme to the final sample', () => {
@@ -11,8 +12,8 @@ describe('Nicole · GNM', () => {
     expect([2, 6, 10, 14].map((at) => view.getUint32(at, true))).toEqual([3, 1, 2, 21]);
     expect([18, 20, 22].map((at) => view.getInt16(at, true))).toEqual([-2, 7, 9]);
     expect(speechPacket(pcm, [], 0).length).toBe(12);
-    expect(speechPacket(pcm, [], 0, 8)[1]).toBe(8);
-    expect(() => speechPacket(pcm, [], 0, 9)).toThrow('Ungültige Sprachdaten');
+    expect(speechPacket(pcm, [], 0, 69)[1]).toBe(69);
+    expect(() => speechPacket(pcm, [], 0, 70)).toThrow('Ungültige Sprachdaten');
     expect(() => speechPacket(pcm, [], 96)).toThrow('Ungültige Sprachdaten');
     expect(() => speechPacket(pcm, [{ sample: 4, length: 0, id: 0 }], 0)).toThrow(
       'Ungültige Lautzeit',
@@ -21,12 +22,35 @@ describe('Nicole · GNM', () => {
       'Ungültige Lautzeit',
     );
   });
-  it('sends a bounded expression for a welcome or a manual override', () => {
+  it('sends a bounded expression for a welcome, rich emotions, or a manual override', () => {
     expect(expressionCode('auto', 'Hi ich bin Nicole.')).toBe(1);
     expect(expressionCode('auto', 'Das ist ein Fehler.')).toBe(0);
     expect(expressionCode('auto', 'Super, aber leider zu spät.')).toBe(0);
+    expect(expressionCode('auto', 'Wow, das ist ja unglaublich!')).toBe(3);
+    expect(expressionCode('auto', 'Tut mir leid, das war sicher nervig.')).toBe(4);
+    expect(expressionCode('auto', 'Na klar, das machen wir sofort!')).toBe(5);
+    expect(expressionCode('auto', 'Gute Frage, lass mich kurz überlegen.')).toBe(6);
+    expect(expressionCode('auto', 'Welche Option passt dir am besten?')).toBe(6);
     expect(expressionCode('neutral', 'Prima!')).toBe(0);
     expect(expressionCode('smile', '')).toBe(2);
+    expect(expressionCode('amazed', '')).toBe(3);
+    expect(expressionCode('empathetic', '')).toBe(4);
+    expect(expressionCode('playful', '')).toBe(5);
+    expect(expressionCode('thoughtful', '')).toBe(6);
+  });
+  it('splits streamed German sentences without breaking abbreviations or code fences', () => {
+    const first = extractCompleteSentences('Hallo! Ich prüfe z. B. den Status. Und dann', 0);
+    expect(first.sentences).toEqual(['Hallo! Ich prüfe z. B. den Status.']);
+    const second = extractCompleteSentences(
+      'Hallo! Ich prüfe z. B. den Status. Und dann **starten** wir sofort! Noch',
+      first.nextOffset,
+    );
+    expect(second.sentences).toEqual(['Und dann starten wir sofort!']);
+    const chunks = splitForSpeech(
+      'Erster kurzer Satz zur schnellen Antwort. Zweiter Satz mit weiteren Details zum Vorgang und allen Schritten. Dritter Satz als Abschluss des gesamten Ablaufs.',
+    );
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    expect(chunks[0]).toBe('Erster kurzer Satz zur schnellen Antwort.');
   });
   it('rejects short frames and extra bytes before decoding', () => {
     const data = Uint8Array.of(2, 0, 0, 0, 4, 5);

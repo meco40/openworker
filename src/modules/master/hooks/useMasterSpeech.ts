@@ -4,7 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { startPcmCapture, type PcmCapture } from '../voice/pcm/capture';
 import { createPcmOutput, readPcmResponse } from '../voice/pcm/output';
 import { createBrowserVisemes } from '../voice/browserVisemes';
+import { cleanForSpeech, splitForSpeech } from '../voice/sentenceQueue';
 import { windowsSpeech } from '../voice/windowsSpeech';
+
+type QueuedSpeech = {
+  text: string;
+  controller?: AbortController;
+  audio?: Promise<Awaited<ReturnType<typeof windowsSpeech>>>;
+};
 
 type MasterSpeechProvider = 'browser' | 'server';
 
@@ -114,6 +121,9 @@ export function useMasterSpeech(
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const capture = useRef<PcmCapture | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const queue = useRef<QueuedSpeech[]>([]);
+  const draining = useRef(false);
+  const ttsBusy = useRef(false);
   const generation = useRef(0);
   const enabled = useRef(false);
   const dictationCallback = useRef(onDictation);
@@ -153,6 +163,11 @@ export function useMasterSpeech(
     const request = pending.current;
     pending.current = null;
     request?.abort();
+
+    for (const item of queue.current) item.controller?.abort();
+    queue.current = [];
+    draining.current = false;
+    ttsBusy.current = false;
 
     const recording = capture.current;
     capture.current = null;
@@ -505,6 +520,112 @@ export function useMasterSpeech(
     }
   }, [active, cancel, startServerDictation, stop, transcribing]);
 
+  const prefetchLocalQueue = useCallback(() => {
+    const voice = modeRef.current.output;
+    if (ttsBusy.current || (voice !== 'de' && voice !== 'en' && voice !== 'sarah')) return;
+    // The local TTS worker processes one utterance at a time. Start only the
+    // next unfetched sentence once the previous TTS request has completed so
+    // sentence N+1 synthesizes while sentence N plays on Nicole without 429s.
+    const nextIndex = queue.current.findIndex((item) => !item.audio);
+    if (nextIndex === -1) return;
+    const target = queue.current[nextIndex];
+    const controller = new AbortController();
+    ttsBusy.current = true;
+    const audio = windowsSpeech(voice, target.text, controller.signal).finally(() => {
+      ttsBusy.current = false;
+    });
+    // Avoid unhandled rejection warnings if cancelled before the consumer awaits it.
+    void audio.catch(() => {});
+    queue.current = queue.current.map((item, idx) =>
+      idx === nextIndex ? { ...item, controller, audio } : item,
+    );
+  }, []);
+
+  const drainLocalQueue = useCallback(
+    async (token: number) => {
+      if (draining.current) return;
+      draining.current = true;
+      setSpeaking(true);
+      try {
+        while (queue.current.length > 0 && isCurrent(token)) {
+          prefetchLocalQueue();
+          const item = queue.current.shift()!;
+          const turnId = newTurnId();
+          const controller = item.controller ?? new AbortController();
+          pending.current = controller;
+          const voice = modeRef.current.output;
+          if (voice !== 'de' && voice !== 'en' && voice !== 'sarah') break;
+          let audioPromise = item.audio;
+          if (!audioPromise) {
+            ttsBusy.current = true;
+            audioPromise = windowsSpeech(voice, item.text, controller.signal).finally(() => {
+              ttsBusy.current = false;
+            });
+          }
+          await output.prepare(turnId);
+          if (!isCurrent(token)) return;
+          const { pcm, marks } = await audioPromise;
+          if (!isCurrent(token)) return;
+          if (pending.current === controller) pending.current = null;
+          // Current TTS finished so the local voice worker is free — prefetch
+          // the next sentence while Nicole speaks this one.
+          prefetchLocalQueue();
+          await new Promise<void>((resolve, reject) => {
+            output.play(
+              turnId,
+              pcm,
+              resolve,
+              () => reject(new Error('Lokale Wiedergabe fehlgeschlagen.')),
+              marks,
+              item.text,
+            );
+          });
+        }
+      } catch (cause) {
+        if (isCurrent(token)) {
+          console.error('[master-speech]', cause);
+          for (const item of queue.current) item.controller?.abort();
+          queue.current = [];
+          ttsBusy.current = false;
+          output.cancel();
+          setError('Lokale Wiedergabe fehlgeschlagen.');
+        }
+      } finally {
+        if (isCurrent(token)) {
+          draining.current = false;
+          setSpeaking(false);
+        }
+      }
+    },
+    [isCurrent, output, prefetchLocalQueue],
+  );
+
+  const enqueue = useCallback(
+    (text: string) => {
+      const content = cleanForSpeech(text);
+      const voice = modeRef.current.output;
+      if (
+        !content ||
+        !active ||
+        !enabled.current ||
+        document.hidden ||
+        !canSpeak ||
+        (voice !== 'de' && voice !== 'en' && voice !== 'sarah')
+      ) {
+        return;
+      }
+      if (Array.from(content).length > MAX_TEXT_CHARS) return;
+      if (!draining.current && queue.current.length === 0) {
+        // Ensure any leftover dictation/recognition is stopped cleanly before speaking.
+        if (recognition.current || capture.current) stop();
+      }
+      queue.current.push({ text: content });
+      prefetchLocalQueue();
+      void drainLocalQueue(generation.current);
+    },
+    [active, canSpeak, drainLocalQueue, prefetchLocalQueue, stop],
+  );
+
   const speakServer = useCallback(
     async (content: string, suppliedTurnId?: string) => {
       const voice = modeRef.current.output;
@@ -520,6 +641,15 @@ export function useMasterSpeech(
 
       if (suppliedTurnId !== undefined && !/^[a-zA-Z0-9._:-]{1,128}$/.test(suppliedTurnId)) {
         setError('Ungültige Turn-ID.');
+        return;
+      }
+
+      if (voice === 'de' || voice === 'en' || voice === 'sarah') {
+        const chunks = splitForSpeech(content);
+        if (!chunks.length) return;
+        for (const chunk of chunks) queue.current.push({ text: chunk });
+        prefetchLocalQueue();
+        await drainLocalQueue(generation.current);
         return;
       }
 
@@ -541,21 +671,6 @@ export function useMasterSpeech(
         // AudioContext während der Benutzergeste freischalten.
         await output.prepare(turnId);
         if (!isCurrent(token)) return;
-        if (voice === 'de' || voice === 'en' || voice === 'sarah') {
-          const { pcm, marks } = await windowsSpeech(voice, content, controller.signal);
-          if (!isCurrent(token)) return;
-          output.play(
-            turnId,
-            pcm,
-            () => {
-              if (isCurrent(token)) setSpeaking(false);
-            },
-            () => fail('Lokale Wiedergabe fehlgeschlagen.'),
-            marks,
-            content,
-          );
-          return;
-        }
 
         const response = await fetch(`${SPEECH_PATH}/synthesize`, {
           method: 'POST',
@@ -594,7 +709,7 @@ export function useMasterSpeech(
         if (pending.current === controller) pending.current = null;
       }
     },
-    [canSpeak, isCurrent, output, personaId],
+    [canSpeak, drainLocalQueue, isCurrent, output, personaId, prefetchLocalQueue],
   );
 
   const speak = useCallback(
@@ -671,6 +786,7 @@ export function useMasterSpeech(
     canSpeak,
     toggleDictation,
     speak,
+    enqueue,
     stop,
     error,
   };

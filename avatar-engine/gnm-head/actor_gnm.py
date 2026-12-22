@@ -965,10 +965,10 @@ def head_shift(rig, grid, p, depth, change):
     xyz = (rays * depth[..., None]) @ change[:, :3].T + change[:, 3]
     dx, dy = (project_points(xyz, rig.k) - p).unbind(-1)
     tx = ease(torch.where(dx < 0, 720 - x, x) / (dx.abs() * 1.25 + 24))
-    # Profile foreshortening can look like a sudden change in distance to the tracker.
-    ty = 1 - 0.52 * ease((250 - y) / 160)
+    # Preserve the full projected vertical displacement at the crown so lower
+    # framings never leave the top hair stretched upward.
     gain = (0.9 * ease((790 - y) / 335) + 0.1 * ease((1200 - y) / 500))[..., None]
-    return gain * torch.stack((dx * tx, dy * ty), -1)
+    return gain * torch.stack((dx * tx, dy), -1)
 
 
 class Outline:

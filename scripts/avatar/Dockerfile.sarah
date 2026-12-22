@@ -1,7 +1,12 @@
 ARG BASE=python:3.11-slim
 FROM ${BASE}
 ARG TORCH=cpu
+# The PyTorch 2.13 images use the Debian system Python (PEP 668); this container is the environment.
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
 RUN if [ "$TORCH" = cpu ]; then python -m pip install --no-cache-dir torch==2.7.1+cpu --index-url https://download.pytorch.org/whl/cpu; fi && \
     python -m pip install --no-cache-dir packaging==25.0 safetensors==0.6.2 numpy==2.2.6 scipy==1.15.3
+# Extra packages for the Nicole voice (GPU build only, see docker-compose.sarah-gpu.yml).
+ARG VOICE_PACKAGES=
+RUN if [ -n "$VOICE_PACKAGES" ]; then python -m pip install --no-cache-dir $VOICE_PACKAGES; fi
 ENV PYTHONPATH=/model OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 CUDA_CACHE_PATH=/tmp/cuda
 ENTRYPOINT ["python", "-Bu", "/sarah.py"]

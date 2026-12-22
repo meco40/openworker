@@ -261,7 +261,10 @@ class Speaker(TurnRig, ExpressionRenderer):
             pose = self.pose(z)
         if self.performance is not None:
             if isinstance(cue, np.ndarray):
-                cue = self.performance.continuous(cue, i)
+                if self.performance.driver is not None and pcm:
+                    cue = self.performance.continuous_pcm(pcm, i)
+                else:
+                    cue = self.performance.continuous(cue, i)
             if self.turning:
                 # The recorded turn owns skull, shoulders and hair. Only replace its expression.
                 head = _poses(np.stack([self.reference, pose[0]]), self.head)[1]
@@ -515,10 +518,11 @@ def main():
     del pending
     if args.audio:
         if (
-            not args.microphone
-            and rig.performance is not None
+            rig.performance is not None
             and rig.performance.driver is not None
         ):
+            if args.microphone:
+                rig.performance.driver.step_pcm(bytes(2000))
             frames = pcm_frames(source)
         else:
             model = AudioModel(args.model, args.audio)

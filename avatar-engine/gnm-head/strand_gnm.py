@@ -149,7 +149,7 @@ class HairCloud:
         plate = rig.shoulders.plate
         delta = ((rig.color + rig.light).view_as(plate) - plate).abs().amax(2)
         background = ease((22 - 255 * delta) / 12) * ease(
-            (673 - rig.pixels[..., 1]) / 122
+            (740 - rig.pixels[..., 1]) / 122
         )
         wall_depth = F.interpolate(
             surface[None, None],

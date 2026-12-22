@@ -146,3 +146,49 @@ class PerformanceTest(unittest.TestCase):
             np.testing.assert_allclose(points, face * t)
             np.testing.assert_allclose(head, pose(t), atol=1e-6)
             np.testing.assert_allclose(body, pose(-t), atol=1e-6)
+
+    def test_retarget_halo_matches_uninterrupted_smoothing_across_block_boundary(self):
+        motion = Performance.__new__(Performance)
+        motion.lips = np.zeros((8, 7), dtype="d")
+        motion.lips[:7, :7] = np.eye(7)
+        motion.center = np.zeros(15, dtype="d")
+        rng = np.random.default_rng(7)
+        full_m = rng.normal(0, 0.25, (72, 15))
+        full_m[:, 0] = np.abs(full_m[:, 0]) + 0.1
+        full_old = np.full((72, 12), 16.0)
+        y_full = full_old.copy()
+        motion.retarget(y_full, full_old, full_m, None)
+        y_a = full_old[:36].copy()
+        motion._halo = (None, full_m[36:42], None, None)
+        motion.retarget(y_a, full_old[:36], full_m[:36], None)
+        y_b = full_old[36:].copy()
+        motion._halo = (full_m[30:36], None, None, None)
+        motion.retarget(y_b, full_old[36:], full_m[36:], None)
+        motion._halo = None
+        np.testing.assert_allclose(np.vstack([y_a, y_b]), y_full, atol=1e-6)
+
+    def test_idle_locks_mouth_vertices_while_preserving_upper_face_blinks(self):
+        motion = Performance.__new__(Performance)
+        motion.basis = np.eye(COUNT, dtype="f")
+        motion.axes = [(np.zeros((COUNT, 6), "f"), np.zeros(6, "f"))] * 2
+        motion.pivots = (np.zeros(3, "f"),) * 2
+        motion.signals = np.zeros((COUNT, 12), dtype="d")
+        motion.signals[:, 2] = np.linspace(110, 145, COUNT)  # speaking lip width
+        motion.signals[:, 7:9] = 16.0
+        motion.signals[60:66, 7:9] = 2.0  # blink inside idle(0)
+        motion.lip_gap = np.zeros(len(SHAPES[0]))
+        motion.proto = np.zeros((14, 12))
+        motion.gain = np.eye(12, COUNT)
+        # 2 vertices: index 0 = eyelid (upper), index 1 = lip (lower)
+        motion.idle_upper = np.array([[[1.0], [0.0]]], dtype="f")
+        motion.geometry = lambda w: np.stack(
+            [w[:, :3] * 10.0, w[:, :3] * 10.0], axis=1
+        )
+        seq = list(motion.idle(0))
+        faces = np.stack([p[0] for p in seq])
+        # Lower-face vertex (lip) has zero movement across all 96 idle frames.
+        np.testing.assert_allclose(
+            faces[:, 1], np.broadcast_to(faces[0:1, 1], faces[:, 1].shape), atol=1e-6
+        )
+        # Upper-face vertex (eyelid) still moves during the blink.
+        self.assertGreater(float(np.ptp(faces[:, 0])), 0.01)

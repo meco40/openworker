@@ -33,6 +33,18 @@ SKIN = [
 TIP = [1096, 2951, 2957, 1098, 992, 447, 2965]
 MOUTH = 7
 CHANNELS = 15
+EMOTIONS = (
+    "amazement",
+    "anger",
+    "cheekiness",
+    "disgust",
+    "fear",
+    "grief",
+    "joy",
+    "outofbreath",
+    "pain",
+    "sadness",
+)
 
 
 def jaw_travel(neutral, delta):
@@ -80,7 +92,7 @@ def fit(track, signals):
     scale = x.std(0).clip(0.01)
     x = (x - mean) / scale
     weights = (
-        np.linalg.solve(x.T @ x + 0.14 * len(x) * np.eye(MOUTH), x.T @ (y - y.mean(0)))
+        np.linalg.solve(x.T @ x + 0.08 * len(x) * np.eye(MOUTH), x.T @ (y - y.mean(0)))
         / scale[:, None]
     )
     return np.vstack((weights, y.mean(0) - mean @ weights))
@@ -94,6 +106,36 @@ def joy(times, expression):
     if expression != 0:
         raise ValueError("Invalid expression")
     return np.zeros_like(times)
+
+
+PRESETS = {
+    3: {"amazement": 0.78, "joy": 0.20},
+    4: {"sadness": 0.65},
+    5: {"cheekiness": 0.72, "joy": 0.45},
+    6: {"amazement": 0.18, "sadness": 0.20},
+}
+
+
+def emotion_curve(times, expression):
+    """Map preset code (0..6) or named emotion intensities to the 10 Claire channels."""
+    curve = np.zeros((len(times), len(EMOTIONS)), dtype="f")
+    if isinstance(expression, dict):
+        for name, level in expression.items():
+            if name not in EMOTIONS:
+                raise ValueError(f"Unknown emotion: {name}")
+            value = float(level)
+            if not np.isfinite(value):
+                raise ValueError("Nonfinite emotion level")
+            curve[:, EMOTIONS.index(name)] = np.clip(value, 0.0, 1.0)
+        return curve
+    if expression in PRESETS:
+        # Ease in gently over 0.35 s so mood changes never pop on frame 0.
+        envelope = np.clip((times + 0.15) / 0.35, 0.0, 1.0).astype("f")
+        for name, level in PRESETS[expression].items():
+            curve[:, EMOTIONS.index(name)] = level * envelope
+        return curve
+    curve[:, 6] = joy(times, expression)
+    return curve
 
 
 class Audio2Face:
@@ -173,7 +215,7 @@ class Audio2Face:
             times = (step * 30 + np.arange(30) - 45) / 60
             buf["window"][0].copy_(torch.from_numpy(resample_poly(samples, 2, 3)))
             buf["noise"].normal_(generator=noise)
-            buf["emotion"][0, :, 6].copy_(torch.from_numpy(joy(times, expression)))
+            buf["emotion"][0].copy_(torch.from_numpy(emotion_curve(times, expression)))
             self.net.run_with_iobinding(self.io)
             buf["input_latents"].copy_(buf["output_latents"])
             step += 1
@@ -200,3 +242,36 @@ class Audio2Face:
             yield from observations(
                 track[index] + alpha * (track[index + 1] - track[index]), self.jaw
             )
+
+    @torch.inference_mode()
+    def step_pcm(self, pcm, *, expression=0):
+        """Low-latency sliding-window inference for live 24 kHz microphone frames."""
+        if self.net is None:
+            self._load()
+        if not hasattr(self, "_live_ring"):
+            self._live_ring = np.zeros(24000, dtype="f")
+            self._live_noise = torch.Generator(
+                device=self.buffers["noise"].device
+            ).manual_seed(77)
+            self._live_t = 0.0
+            self.buffers["input_latents"].zero_()
+        samples = np.frombuffer(pcm, "<i2").astype("f") / 32768
+        n = min(len(samples), len(self._live_ring))
+        if n:
+            self._live_ring = np.roll(self._live_ring, -n)
+            self._live_ring[-n:] = samples[-n:]
+        buf = self.buffers
+        buf["window"][0].copy_(
+            torch.from_numpy(resample_poly(self._live_ring, 2, 3))
+        )
+        buf["noise"].normal_(generator=self._live_noise)
+        times = self._live_t + np.arange(30, dtype="f") / 60
+        self._live_t += max(n, 1000) / 24000
+        buf["emotion"][0].copy_(torch.from_numpy(emotion_curve(times, expression)))
+        self.net.run_with_iobinding(self.io)
+        buf["input_latents"].copy_(buf["output_latents"])
+        # Sample the latest stable causal frame near the end of the center window.
+        frame = buf["prediction"][0, 44:45].index_select(1, self.indices).cpu().numpy()
+        if not np.isfinite(frame).all():
+            raise ValueError("Nonfinite Audio2Face live motion")
+        return observations(frame, self.jaw)[0]
