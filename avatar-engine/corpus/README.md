@@ -1,6 +1,6 @@
 # Korpus Take1: Tracking in den gemeinsamen GNM-Parameterraum
 
-Phase 2 des Plans in `docs/avatar/lernendes-avatar-system.md` (Abschnitt 4.1 und 7). Jeder Take1-Clip wird mit der festen Identität des Studio-v2-Modells in GNM-Parameter (Kopfpose, Ausdruck, Kamera pro Bild) übersetzt. Alle Clips liegen dadurch in einem gemeinsamen Parameterraum.
+Phase 2 des Plans in [`docs/avatar/lernendes-avatar-system.md`](../../docs/avatar/lernendes-avatar-system.md) (Abschnitt 4.1 und 7). Jeder Take1-Clip wird mit der festen Identität des Studio-v2-Modells in GNM-Parameter (Kopfpose, Ausdruck, Kamera pro Bild) übersetzt. Alle Clips liegen dadurch in einem gemeinsamen Parameterraum.
 
 Alles läuft in Docker (`betaclaw-gnm:tracker`, ohne Netz, Wurzelverzeichnis schreibgeschützt). Die Eingaben werden nur gelesen. Ausgaben liegen unter `.local/corpus/`.
 

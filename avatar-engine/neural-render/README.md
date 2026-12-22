@@ -1,6 +1,6 @@
 # Rendernetz, Phase 1: Machbarkeitsbeweis
 
-Phase 1 aus `clawtest-avatar/docs/avatar/lernendes-avatar-system.md` (Abschnitt 7). Das
+Phase 1 aus [`docs/avatar/lernendes-avatar-system.md`](../../docs/avatar/lernendes-avatar-system.md) (Abschnitt 7). Das
 Gerüst (StudioKopf-Splats auf den GNM-Dreiecken) rendert ein G-Buffer. Ein personen-
 spezifisches Netz macht daraus ein Bild mit Alpha. Es erhält das vorherige Bild als
 Eingabe und arbeitet deterministisch.
