@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      upload_artifacts:
+        description: Save reports as GitHub artifacts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,7 +61,7 @@ jobs:
         run: pnpm run test:e2e:browser:ci
 
       - name: Upload Playwright artifacts
-        if: always()
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_artifacts }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-artifacts

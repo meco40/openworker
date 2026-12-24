@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '15 3 * * *'
   workflow_dispatch:
+    inputs:
+      upload_artifacts:
+        description: Save reports as GitHub artifacts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
         run: node scripts/ci/engineering-metrics-snapshot.mjs
 
       - name: Upload snapshot artifact
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_artifacts }}
         uses: actions/upload-artifact@v4
         with:
           name: engineering-metrics-snapshot
